@@ -1,0 +1,250 @@
+#include "ImageViewerWindow.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QGraphicsPixmapItem>
+#include <QGraphicsScene>
+#include <QGraphicsView>
+#include <QHBoxLayout>
+#include <QImageReader>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMessageBox>
+#include <QNativeGestureEvent>
+#include <QPixmap>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+
+#include <cmath>
+
+ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
+  // Tooltips are top-level widgets, so styling them on the toolbar does not
+  // reliably reach the native tooltip window on every Qt platform.
+  qApp->setStyleSheet(qApp->styleSheet() +
+      QStringLiteral("QToolTip { color: #FCFCFC; background-color: #2B2D33; "
+                     "border: 1px solid #535762; border-radius: 4px; "
+                     "padding: 5px 8px; font-size: 12px; }"));
+
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
+  auto* toolbar = new QToolBar(this);
+  toolbar->setMovable(false);
+  toolbar->setIconSize(QSize(20, 20));
+  toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+  toolbar->setStyleSheet("QToolBar { background: #202124; color: white; border: 0; spacing: 4px; padding: 5px; }"
+                         "QToolButton { color: white; border: 0; border-radius: 16px; padding: 0; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; }"
+                         "QToolButton:hover { background: rgba(255,255,255,30); }");
+  const auto addIconAction = [toolbar, this](const QString& icon, const QString& text,
+                                             auto slot) {
+    QAction* action = toolbar->addAction(QIcon(icon), text);
+    connect(action, &QAction::triggered, this, slot);
+    return action;
+  };
+  previousAction_ = addIconAction(":/player-icons/image-previous.svg", tr("Previous image"), &ImageViewerWindow::previousImage);
+  nextAction_ = addIconAction(":/player-icons/image-next.svg", tr("Next image"), &ImageViewerWindow::nextImage);
+  toolbar->addSeparator();
+  addIconAction(":/player-icons/zoom-out.svg", tr("Zoom out"), &ImageViewerWindow::zoomOut);
+  addIconAction(":/player-icons/zoom-in.svg", tr("Zoom in"), &ImageViewerWindow::zoomIn);
+  zoomLabel_ = new QLabel(toolbar);
+  zoomLabel_->setAlignment(Qt::AlignCenter);
+  zoomLabel_->setMinimumWidth(52);
+  zoomLabel_->setStyleSheet("color: #FCFCFC; font-size: 13px; padding: 0 3px;");
+  toolbar->addWidget(zoomLabel_);
+  addIconAction(":/player-icons/fit.svg", tr("Fit to window"), &ImageViewerWindow::fitImage);
+  addIconAction(":/player-icons/actual-size.svg", tr("Actual size"), &ImageViewerWindow::actualSize);
+  toolbar->addSeparator();
+  addIconAction(":/player-icons/rotate-left.svg", tr("Rotate left"), &ImageViewerWindow::rotateLeft);
+  addIconAction(":/player-icons/rotate-right.svg", tr("Rotate right"), &ImageViewerWindow::rotateRight);
+  toolbar->addSeparator();
+  copyAction_ = addIconAction(":/player-icons/copy.svg", tr("Copy image"), &ImageViewerWindow::copyImage);
+  saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save image as"), &ImageViewerWindow::saveImageAs);
+  addIconAction(":/player-icons/folder.svg", tr("Open images"), &ImageViewerWindow::openImages);
+  layout->addWidget(toolbar);
+
+  scene_ = new QGraphicsScene(this);
+  pixmapItem_ = scene_->addPixmap({});
+  // Use high-quality image rendering:
+  // the view and item both use high quality interpolation while scaling.
+  pixmapItem_->setTransformationMode(Qt::SmoothTransformation);
+  view_ = new QGraphicsView(scene_, this);
+  view_->setBackgroundBrush(QColor(18, 18, 20));
+  view_->setFrameShape(QFrame::NoFrame);
+  // The image is panned with the hand cursor; native scrollbars are visual
+  // noise while zooming, especially with a trackpad.
+  view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  view_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  view_->setRenderHint(QPainter::SmoothPixmapTransform);
+  view_->setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
+  view_->setResizeAnchor(QGraphicsView::AnchorViewCenter);
+  view_->setDragMode(QGraphicsView::ScrollHandDrag);
+  view_->viewport()->installEventFilter(this);
+  layout->addWidget(view_, 1);
+
+  infoLabel_ = new QLabel(this);
+  infoLabel_->setAlignment(Qt::AlignCenter);
+  infoLabel_->setStyleSheet("background: #202124; color: rgba(255,255,255,210); padding: 6px;");
+  layout->addWidget(infoLabel_);
+  updateActions();
+}
+
+bool ImageViewerWindow::isSupportedImage(const QString& filePath) {
+  static const QSet<QString> extensions = {"jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif"};
+  return extensions.contains(QFileInfo(filePath).suffix().toLower());
+}
+
+void ImageViewerWindow::showImages(const QStringList& files, const QString& currentFile) {
+  QStringList images;
+  for (const QString& file : files) {
+    const QFileInfo info(file);
+    if (info.exists() && info.isFile() && isSupportedImage(info.absoluteFilePath()) && !images.contains(info.absoluteFilePath()))
+      images << info.absoluteFilePath();
+  }
+  if (images.isEmpty()) return;
+  files_ = images;
+  currentIndex_ = currentFile.isEmpty() ? 0 : files_.indexOf(QFileInfo(currentFile).absoluteFilePath());
+  if (currentIndex_ < 0) currentIndex_ = 0;
+  loadCurrentImage();
+}
+
+void ImageViewerWindow::setCurrentIndex(int index) {
+  if (index < 0 || index >= files_.size() || index == currentIndex_) return;
+  currentIndex_ = index;
+  loadCurrentImage();
+}
+
+void ImageViewerWindow::keyPressEvent(QKeyEvent* event) {
+  if (event->key() == Qt::Key_Left) previousImage();
+  else if (event->key() == Qt::Key_Right) nextImage();
+  else if (event->key() == Qt::Key_Plus || event->key() == Qt::Key_Equal) zoomIn();
+  else if (event->key() == Qt::Key_Minus) zoomOut();
+  else if (event->key() == Qt::Key_0) fitImage();
+  else QWidget::keyPressEvent(event);
+}
+
+void ImageViewerWindow::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  if (pixmapItem_ && !pixmapItem_->pixmap().isNull()) fitImage();
+}
+
+void ImageViewerWindow::previousImage() { if (currentIndex_ > 0) { --currentIndex_; loadCurrentImage(); } }
+void ImageViewerWindow::nextImage() { if (currentIndex_ + 1 < files_.size()) { ++currentIndex_; loadCurrentImage(); } }
+void ImageViewerWindow::zoomIn() { zoom_ = qMin(zoom_ * 1.25, 5.0); applyTransform(); }
+void ImageViewerWindow::zoomOut() { zoom_ = qMax(zoom_ / 1.25, 0.1); applyTransform(); }
+void ImageViewerWindow::actualSize() { zoom_ = 1.0; applyTransform(); }
+void ImageViewerWindow::rotateLeft() { rotation_ = (rotation_ + 270) % 360; applyTransform(); }
+void ImageViewerWindow::rotateRight() { rotation_ = (rotation_ + 90) % 360; applyTransform(); }
+
+void ImageViewerWindow::fitImage() {
+  const QPixmap pixmap = pixmapItem_->pixmap();
+  if (pixmap.isNull() || view_->viewport()->size().isEmpty()) return;
+  view_->resetTransform();
+  view_->rotate(rotation_);
+  const QRectF bounds = view_->transform().mapRect(QRectF(pixmap.rect()));
+  zoom_ = qBound(0.1, qMin(view_->viewport()->width() / bounds.width(),
+                            view_->viewport()->height() / bounds.height()) * 0.94, 5.0);
+  applyTransform();
+}
+
+bool ImageViewerWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == view_->viewport() && event->type() == QEvent::Wheel) {
+    auto* wheel = static_cast<QWheelEvent*>(event);
+    // On macOS, two-finger scrolling pans the image;
+    // zoom is reserved for the system pinch gesture or Command + wheel.
+    // Qt exposes Command as ControlModifier on macOS.
+    if (!(wheel->modifiers() & Qt::ControlModifier)) {
+      return QWidget::eventFilter(watched, event);
+    }
+    const QPoint delta = !wheel->pixelDelta().isNull() ? wheel->pixelDelta()
+                                                         : wheel->angleDelta();
+    if (delta.y() == 0) return QWidget::eventFilter(watched, event);
+    // A Mac trackpad sends a stream of fine-grained pixel deltas. The same
+    // exponential curve also keeps a mouse wheel responsive but controlled.
+    const qreal factor = std::pow(1.0018, delta.y());
+    zoom_ = qBound(0.1, zoom_ * factor, 5.0);
+    applyTransform();
+    event->accept();
+    return true;
+  }
+#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
+  if (watched == view_->viewport() && event->type() == QEvent::NativeGesture) {
+    auto* gesture = static_cast<QNativeGestureEvent*>(event);
+    if (gesture->gestureType() == Qt::ZoomNativeGesture) {
+      zoom_ = qBound(0.1, zoom_ * (1.0 + gesture->value()), 5.0);
+      applyTransform();
+      event->accept();
+      return true;
+    }
+  }
+#endif
+  return QWidget::eventFilter(watched, event);
+}
+
+void ImageViewerWindow::openImages() {
+  const QStringList files = QFileDialog::getOpenFileNames(this, tr("Open images"), {},
+      tr("Images (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)"));
+  if (!files.isEmpty()) emit openImagesRequested(files);
+}
+
+void ImageViewerWindow::copyImage() {
+  if (!pixmapItem_->pixmap().isNull()) QApplication::clipboard()->setPixmap(pixmapItem_->pixmap());
+}
+
+void ImageViewerWindow::saveImageAs() {
+  if (currentIndex_ < 0) return;
+  const QString source = files_.at(currentIndex_);
+  const QString target = QFileDialog::getSaveFileName(this, tr("Save image as"), QFileInfo(source).fileName(),
+                                                       tr("Images (*.png *.jpg *.jpeg *.bmp *.webp);;All files (*)"));
+  if (!target.isEmpty() && !QFile::copy(source, target)) QMessageBox::warning(this, tr("Save image"), tr("Save failed."));
+}
+
+void ImageViewerWindow::loadCurrentImage() {
+  QImageReader reader(files_.at(currentIndex_));
+  reader.setAutoTransform(true);
+  const QImage image = reader.read();
+  if (image.isNull()) { QMessageBox::warning(this, tr("Open image"), reader.errorString()); return; }
+  QPixmap pixmap = QPixmap::fromImage(image, Qt::AutoColor);
+  // Image files contain physical pixels, not UI assets.  Treating a regular
+  // image as an @2x asset makes its logical size half as large on Retina
+  // screens and forces an unnecessary blurry upscale during fitting.
+  pixmap.setDevicePixelRatio(1.0);
+  pixmapItem_->setPixmap(pixmap);
+  scene_->setSceneRect(pixmapItem_->boundingRect());
+  rotation_ = 0;
+  updateTitle();
+  updateActions();
+  fitImage();
+  emit currentIndexChanged(currentIndex_);
+}
+
+void ImageViewerWindow::updateActions() {
+  const bool hasImage = currentIndex_ >= 0 && currentIndex_ < files_.size();
+  previousAction_->setEnabled(currentIndex_ > 0);
+  nextAction_->setEnabled(currentIndex_ >= 0 && currentIndex_ + 1 < files_.size());
+  copyAction_->setEnabled(hasImage);
+  saveAction_->setEnabled(hasImage);
+}
+
+void ImageViewerWindow::updateTitle() {
+  const QPixmap pixmap = pixmapItem_->pixmap();
+  const QFileInfo info(files_.at(currentIndex_));
+  infoLabel_->setText(tr("%1  •  %2 × %3  •  %4 / %5").arg(info.fileName()).arg(pixmap.width()).arg(pixmap.height()).arg(currentIndex_ + 1).arg(files_.size()));
+}
+
+void ImageViewerWindow::applyTransform() {
+  view_->resetTransform();
+  view_->scale(zoom_, zoom_);
+  view_->rotate(rotation_);
+  view_->centerOn(pixmapItem_);
+  updateZoomLabel();
+}
+
+void ImageViewerWindow::updateZoomLabel() {
+  if (zoomLabel_) zoomLabel_->setText(QStringLiteral("%1%").arg(qRound(zoom_ * 100.0)));
+}

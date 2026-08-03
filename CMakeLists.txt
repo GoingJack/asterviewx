@@ -1,0 +1,95 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(AsterViewX VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_INCLUDE_CURRENT_DIR ON)
+
+find_package(Qt6 QUIET COMPONENTS Widgets OpenGL OpenGLWidgets)
+if(Qt6_FOUND)
+  set(QT_PACKAGE Qt6)
+else()
+  find_package(Qt5 5.12 REQUIRED COMPONENTS Widgets OpenGL)
+  set(QT_PACKAGE Qt5)
+endif()
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+find_package(LibVLC REQUIRED)
+
+add_executable(asterviewx
+  src/main.cpp
+  src/CommonWindow.cpp
+  src/CommonWindow.h
+  src/MainWindow.cpp
+  src/MainWindow.h
+  src/ImageViewerWindow.cpp
+  src/ImageViewerWindow.h
+  src/PlaylistModel.cpp
+  src/PlaylistModel.h
+  src/PlaylistPanel.cpp
+  src/PlaylistPanel.h
+  src/ScreenRecorderService.cpp
+  src/ScreenRecorderService.h
+  src/ScreenRecordOptions.h
+  src/ScreenRecordCheckBox.cpp
+  src/ScreenRecordCheckBox.h
+  src/ScreenRecordRadioButton.cpp
+  src/ScreenRecordRadioButton.h
+  src/ScreenRecordSetupDialog.cpp
+  src/ScreenRecordSetupDialog.h
+  src/ScreenSelectionOverlay.cpp
+  src/ScreenSelectionOverlay.h
+  src/VideoEngine.cpp
+  src/VideoEngine.h
+  src/VideoFrame.h
+  src/YuvOpenGLWidget.cpp
+  src/YuvOpenGLWidget.h
+  resources/player-icons.qrc
+)
+
+if(APPLE)
+  target_sources(asterviewx PRIVATE
+    src/ScreenRecorderService_mac.mm
+    src/ScreenSelectionOverlay_mac.mm
+  )
+  target_link_libraries(asterviewx PRIVATE
+    "-framework AVFoundation"
+    "-framework CoreGraphics"
+    "-framework CoreMedia"
+    "-framework CoreVideo"
+    "-framework ScreenCaptureKit"
+    "-framework VideoToolbox"
+  )
+endif()
+
+target_include_directories(asterviewx PRIVATE ${LIBVLC_INCLUDE_DIRS})
+target_link_libraries(asterviewx PRIVATE
+  ${QT_PACKAGE}::Widgets
+  ${QT_PACKAGE}::OpenGL
+  LibVLC::LibVLC
+)
+
+if(TARGET Qt6::OpenGLWidgets)
+  target_link_libraries(asterviewx PRIVATE Qt6::OpenGLWidgets)
+endif()
+
+if(LIBVLC_PLUGIN_DIR)
+  target_compile_definitions(asterviewx PRIVATE
+    ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH="${LIBVLC_PLUGIN_DIR}")
+endif()
+
+if(APPLE)
+  set_target_properties(asterviewx PROPERTIES
+    BUILD_RPATH "${LIBVLC_LIBRARY_DIR}"
+    INSTALL_RPATH "@executable_path/../Frameworks"
+  )
+elseif(UNIX)
+  set_target_properties(asterviewx PROPERTIES
+    BUILD_RPATH "${LIBVLC_LIBRARY_DIR}"
+  )
+endif()
+
+install(TARGETS asterviewx RUNTIME DESTINATION bin BUNDLE DESTINATION .)

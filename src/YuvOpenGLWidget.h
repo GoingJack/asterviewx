@@ -1,0 +1,43 @@
+#pragma once
+
+#include "VideoFrame.h"
+
+#include <QMutex>
+#include <QOpenGLBuffer>
+#include <QOpenGLFunctions>
+#include <QOpenGLShaderProgram>
+#include <QOpenGLWidget>
+
+class YuvOpenGLWidget final : public QOpenGLWidget, protected QOpenGLFunctions {
+  Q_OBJECT
+
+ public:
+  explicit YuvOpenGLWidget(QWidget* parent = nullptr);
+  ~YuvOpenGLWidget() override;
+
+ public slots:
+  void present(VideoFramePtr frame);
+  void clearFrame();
+
+ protected:
+  void initializeGL() override;
+  void paintGL() override;
+  void resizeGL(int width, int height) override;
+
+ private:
+  void initializeShader();
+  void initializeTextures(const QSize& size);
+  void destroyTextures();
+  void uploadPlane(int index, const VideoFrame& frame);
+  QRect fittedViewport(const QSize& frameSize) const;
+
+  QOpenGLShaderProgram shader_;
+  QOpenGLBuffer vertexBuffer_;
+  GLuint textures_[3]{};
+  GLenum planeFormat_ = GL_RED;
+  QSize textureSize_;
+
+  QMutex pendingMutex_;
+  VideoFramePtr pendingFrame_;
+  VideoFramePtr displayedFrame_;
+};

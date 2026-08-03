@@ -1,0 +1,147 @@
+#pragma once
+
+#include "CommonWindow.h"
+#include "ScreenRecordOptions.h"
+#include "ScreenRecorderService.h"
+#include "VideoEngine.h"
+
+#include <QHash>
+#include <QModelIndex>
+#include <QStringList>
+
+class QCheckBox;
+class QCloseEvent;
+class QComboBox;
+class QDragEnterEvent;
+class QDropEvent;
+class QEvent;
+class QGraphicsOpacityEffect;
+class QKeyEvent;
+class QLabel;
+class ImageViewerWindow;
+class QListView;
+class PlaylistModel;
+class PlaylistPanel;
+class QPushButton;
+class QPropertyAnimation;
+class QScreen;
+class QSlider;
+class QStackedWidget;
+class QTimer;
+class ScreenSelectionOverlay;
+class YuvOpenGLWidget;
+
+class MainWindow final : public CommonWindow {
+  Q_OBJECT
+
+ public:
+  explicit MainWindow(QWidget* parent = nullptr);
+  void openMediaFiles(const QStringList& files);
+
+ protected:
+  void closeEvent(QCloseEvent* event) override;
+  void dragEnterEvent(QDragEnterEvent* event) override;
+  void dropEvent(QDropEvent* event) override;
+  void keyPressEvent(QKeyEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
+ private slots:
+  void openFiles();
+  void openImages(const QStringList& files);
+  void playCurrent();
+  void previousMedia();
+  void nextMedia();
+  void togglePlayback();
+  void stopPlayback();
+  void switchRenderer(int index);
+  void updatePosition(qint64 timeMs, qint64 durationMs, double position);
+  void updateState(int state);
+  void beginSeek();
+  void finishSeek();
+  void updateVolume(int value);
+  void takeSnapshotToClipboard();
+  void saveSnapshot();
+  void copyCurrentFile();
+  void saveCurrentFileAs();
+  void openWithSystemPlayer();
+  void showVideoMenu(const QPoint& position);
+  void showControlsTemporarily();
+  void addFolder();
+  void togglePlaylistPanel();
+  void recordScreenArea();
+  void stopScreenRecording();
+
+ private:
+  void buildUi();
+  void connectSignals();
+  void addToPlaylist(const QStringList& files, bool playFirstAdded);
+  void addToImageList(const QStringList& files, bool showFirstAdded);
+  void playPlaylistIndex(int index, bool forcePlay = true);
+  void showImageIndex(int index);
+  void setListMode(bool images);
+  void removePlaylistItems(const QModelIndexList& indexes);
+  void clearPlaylist();
+  void loadCurrent(qint64 restoreTime = -1, bool forcePlay = false);
+  void handlePlaybackEnded();
+  int adjacentIndex(bool forward, bool automatic) const;
+  void restoreSettings();
+  void saveSettings();
+  void toggleFullScreen();
+  QString formattedTime(qint64 milliseconds) const;
+  VideoEngine::RenderMode selectedRenderMode() const;
+  void layoutControls();
+  void syncControlAvailability();
+  void showVideoMenuAtGlobal(const QPoint& globalPosition);
+  void updateControlsVisibility();
+  void fadeControls(bool visible);
+  void updatePlaylistPanelMinimumWidth();
+  void showRecordNotice(const QString& text);
+  void createScreenSelectionOverlay();
+  void destroyScreenSelectionOverlay();
+  void startScreenRecording(QScreen* screen, const QRect& screenRect,
+                            const ScreenRecordOptions& options);
+
+  VideoEngine engine_;
+  ScreenRecorderService screenRecorder_;
+  ScreenSelectionOverlay* screenSelectionOverlay_ = nullptr;
+  bool restoreWindowAfterRecording_ = false;
+  YuvOpenGLWidget* yuvWidget_ = nullptr;
+  QWidget* nativeWidget_ = nullptr;
+  QStackedWidget* videoStack_ = nullptr;
+  QWidget* controls_ = nullptr;
+  QLabel* recordNotice_ = nullptr;
+  QPushButton* openButton_ = nullptr;
+  QPushButton* previousMediaButton_ = nullptr;
+  QPushButton* playButton_ = nullptr;
+  QPushButton* nextMediaButton_ = nullptr;
+  QPushButton* snapshotButton_ = nullptr;
+  QPushButton* recordButton_ = nullptr;
+  QPushButton* muteButton_ = nullptr;
+  QPushButton* fullScreenButton_ = nullptr;
+  QPushButton* moreButton_ = nullptr;
+  QPushButton* playlistButton_ = nullptr;
+  QSlider* positionSlider_ = nullptr;
+  QSlider* volumeSlider_ = nullptr;
+  QLabel* timeLabel_ = nullptr;
+  QComboBox* rendererCombo_ = nullptr;
+  QCheckBox* autoPlayCheck_ = nullptr;
+  QTimer* controlsHideTimer_ = nullptr;
+  QGraphicsOpacityEffect* controlsOpacity_ = nullptr;
+  QPropertyAnimation* controlsAnimation_ = nullptr;
+  PlaylistModel* playlistModel_ = nullptr;
+  PlaylistModel* imageModel_ = nullptr;
+  PlaylistPanel* playlistPanel_ = nullptr;
+  ImageViewerWindow* imageViewer_ = nullptr;
+  bool showingImage_ = false;
+  bool showingImageList_ = false;
+
+  enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
+  PlayMode playMode_ = PlayMode::Sequential;
+  QHash<QString, qint64> resumePositions_;
+  bool seeking_ = false;
+  bool resumeAfterSeek_ = false;
+  QPoint lastControlsCursorPosition_;
+  int controlsIdleTimeMs_ = 0;
+  int collapsedMinimumWidth_ = 640;
+  bool restoringSettings_ = false;
+};

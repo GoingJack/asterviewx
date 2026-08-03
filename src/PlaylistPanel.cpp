@@ -1,0 +1,284 @@
+#include "PlaylistPanel.h"
+
+#include "PlaylistModel.h"
+
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QColor>
+#include <QDesktopServices>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHelpEvent>
+#include <QLabel>
+#include <QListView>
+#include <QMenu>
+#include <QPainter>
+#include <QPushButton>
+#include <QStyledItemDelegate>
+#include <QStyle>
+#include <QToolTip>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace {
+
+QString durationText(qint64 milliseconds) {
+  if (milliseconds <= 0) return QStringLiteral("--:--");
+  const qint64 seconds = milliseconds / 1000;
+  const qint64 hours = seconds / 3600;
+  const qint64 minutes = (seconds % 3600) / 60;
+  const qint64 remainder = seconds % 60;
+  if (hours > 0) {
+    return QStringLiteral("%1:%2:%3")
+        .arg(hours, 2, 10, QLatin1Char('0'))
+        .arg(minutes, 2, 10, QLatin1Char('0'))
+        .arg(remainder, 2, 10, QLatin1Char('0'));
+  }
+  return QStringLiteral("%1:%2")
+      .arg(minutes, 2, 10, QLatin1Char('0'))
+      .arg(remainder, 2, 10, QLatin1Char('0'));
+}
+
+class PlaylistItemDelegate final : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  QSize sizeHint(const QStyleOptionViewItem& option,
+                 const QModelIndex& index) const override {
+    QSize size = QStyledItemDelegate::sizeHint(option, index);
+    size.setHeight(54);
+    if (option.widget) size.setWidth(option.widget->width());
+    return size;
+  }
+
+  void paint(QPainter* painter, const QStyleOptionViewItem& sourceOption,
+             const QModelIndex& index) const override {
+    QStyleOptionViewItem option(sourceOption);
+    initStyleOption(&option, index);
+    option.text.clear();
+    const QWidget* widget = option.widget;
+    QStyle* style = widget ? widget->style() : QApplication::style();
+    style->drawControl(QStyle::CE_ItemViewItem, &option, painter, widget);
+
+    const bool selected = option.state.testFlag(QStyle::State_Selected);
+    const bool missing = index.data(PlaylistModel::MissingRole).toBool();
+    const bool current = index.data(PlaylistModel::CurrentRole).toBool();
+    const bool imageList = widget && widget->property("imageList").toBool();
+    QRect content = sourceOption.rect.adjusted(10, 5, -8, -5);
+    if (widget) content.setRight(std::min(content.right(), widget->width() - 12));
+    const QRect titleRect(content.left(), content.top(), content.width(), 24);
+    const QRect detailRect(content.left(), content.top() + 25, content.width(), 18);
+    const QString fileName = QFileInfo(
+        index.data(PlaylistModel::FilePathRole).toString()).fileName();
+    const QString title = (current ? QStringLiteral("▶  ") : QString()) + fileName;
+
+    painter->save();
+    painter->setPen(selected ? option.palette.highlightedText().color()
+                             : option.palette.text().color());
+    painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
+                      option.fontMetrics.elidedText(title, Qt::ElideRight,
+                                                    titleRect.width()));
+    painter->setPen(missing ? QColor(255, 112, 112)
+                            : (selected ? option.palette.highlightedText().color()
+                                        : QColor(170, 172, 180)));
+    painter->drawText(detailRect, Qt::AlignLeft | Qt::AlignVCenter,
+                      missing ? QObject::tr("File missing")
+                              : (imageList ? QObject::tr("Image")
+                                           : durationText(index.data(PlaylistModel::DurationRole).toLongLong())));
+    painter->restore();
+  }
+
+  bool helpEvent(QHelpEvent* event, QAbstractItemView* view,
+                 const QStyleOptionViewItem& option,
+                 const QModelIndex& index) override {
+    if (!event || !view || !index.isValid() || event->type() != QEvent::ToolTip) {
+      return QStyledItemDelegate::helpEvent(event, view, option, index);
+    }
+    const QString fileName = QFileInfo(
+        index.data(PlaylistModel::FilePathRole).toString()).fileName();
+    const bool current = index.data(PlaylistModel::CurrentRole).toBool();
+    const QString title = (current ? QStringLiteral("▶  ") : QString()) + fileName;
+    const int availableWidth = std::max(0, view->viewport()->width() - 30);
+    if (option.fontMetrics.horizontalAdvance(title) <= availableWidth) {
+      QToolTip::hideText();
+      return true;
+    }
+    QToolTip::showText(event->globalPos(), fileName, view, option.rect);
+    return true;
+  }
+};
+
+}  // namespace
+
+PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
+    : QWidget(parent), model_(model) {
+  setObjectName("playlistPanel");
+  setMinimumWidth(260);
+  setMaximumWidth(360);
+  setStyleSheet(
+      "#playlistPanel { background: #17181c; border-left: 1px solid #2b2d34; }"
+      "#playlistTitle { color: #f4f4f5; font-size: 15px; font-weight: 600; }"
+      "QListView { background: transparent; border: none; color: #d7d8dc;"
+      " outline: none; padding: 4px; }"
+      "QListView::item { min-height: 48px; border-radius: 7px; padding: 5px 8px; }"
+      "QListView::item:hover { background: rgba(255,255,255,18); }"
+      "QListView::item:selected { background: rgba(107,125,255,58); color: white; }"
+      "QPushButton { color: #e7e7e9; background: #282a30; border: none;"
+      " border-radius: 6px; min-height: 28px; padding: 0 9px; }"
+      "QPushButton:hover { background: #353840; }"
+      "QPushButton#playlistIconButton { border-radius: 16px; min-width: 32px; max-width: 32px;"
+      " min-height: 32px; max-height: 32px; padding: 0; }"
+      "QPushButton#playlistCloseButton { background: transparent; padding: 0; }"
+      "QPushButton#playlistCloseButton:hover { background: rgba(255,255,255,28); }");
+
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(12, 12, 12, 12);
+  layout->setSpacing(8);
+  auto* header = new QHBoxLayout;
+  title_ = new QLabel(tr("Media list"), this);
+  title_->setObjectName("playlistTitle");
+  auto* close = new QPushButton(this);
+  close->setObjectName("playlistCloseButton");
+  close->setIcon(QIcon(":/player-icons/close.svg"));
+  close->setIconSize(QSize(18, 18));
+  close->setToolTip(tr("Close playlist"));
+  close->setFixedSize(28, 28);
+  header->addWidget(title_, 1);
+  header->addWidget(close);
+  layout->addLayout(header);
+
+  auto* tabs = new QHBoxLayout;
+  videoListButton_ = new QPushButton(tr("Videos"), this);
+  imageListButton_ = new QPushButton(tr("Images"), this);
+  videoListButton_->setCheckable(true);
+  imageListButton_->setCheckable(true);
+  tabs->addWidget(videoListButton_);
+  tabs->addWidget(imageListButton_);
+  layout->addLayout(tabs);
+
+  view_ = new QListView(this);
+  view_->setModel(model_);
+  view_->setItemDelegate(new PlaylistItemDelegate(view_));
+  view_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+  view_->setDragDropMode(QAbstractItemView::InternalMove);
+  view_->setDefaultDropAction(Qt::MoveAction);
+  view_->setDropIndicatorShown(true);
+  view_->setContextMenuPolicy(Qt::CustomContextMenu);
+  view_->setTextElideMode(Qt::ElideRight);
+  view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  view_->setWrapping(false);
+  view_->setResizeMode(QListView::Adjust);
+  layout->addWidget(view_, 1);
+
+  const auto makeIconButton = [this](const QString& icon, const QString& tooltip) {
+    auto* button = new QPushButton(this);
+    button->setObjectName("playlistIconButton");
+    button->setIcon(QIcon(icon));
+    button->setIconSize(QSize(18, 18));
+    button->setToolTip(tooltip);
+    button->setCursor(Qt::PointingHandCursor);
+    return button;
+  };
+  auto* actionsRow = new QHBoxLayout;
+  actionsRow->setContentsMargins(0, 0, 0, 0);
+  actionsRow->setSpacing(8);
+  addFilesButton_ = makeIconButton(":/player-icons/add.svg", tr("Add files"));
+  addFolderButton_ = makeIconButton(":/player-icons/folder.svg", tr("Add folder"));
+  removeButton_ = makeIconButton(":/player-icons/remove.svg", tr("Remove selected"));
+  playbackFooter_ = new QWidget(this);
+  auto* footer = actionsRow;
+  modeButton_ = makeIconButton(":/player-icons/repeat.svg", tr("Playback order"));
+  modeButton_->setToolTip(tr("Playback order"));
+  auto* modeMenu = new QMenu(modeButton_);
+  const QStringList modeNames = {
+      tr("Play in order"), tr("Repeat one"), tr("Repeat all"), tr("Shuffle")};
+  for (int mode = 0; mode < modeNames.size(); ++mode) {
+    QAction* action = modeMenu->addAction(modeNames[mode]);
+    action->setData(mode);
+    connect(action, &QAction::triggered, this, [this, mode, modeNames] {
+      playMode_ = mode;
+      modeButton_->setToolTip(modeNames[mode]);
+      emit playModeChanged(mode);
+    });
+  }
+  connect(modeButton_, &QPushButton::clicked, this, [this, modeMenu] {
+    modeMenu->exec(modeButton_->mapToGlobal(QPoint(0, modeButton_->height())));
+  });
+  clearButton_ = makeIconButton(":/player-icons/clear.svg", tr("Clear list"));
+  footer->addWidget(modeButton_);
+  footer->addWidget(addFilesButton_);
+  footer->addWidget(addFolderButton_);
+  footer->addWidget(removeButton_);
+  footer->addWidget(clearButton_);
+  playbackFooter_->setLayout(actionsRow);
+  layout->addWidget(playbackFooter_);
+
+  connect(close, &QPushButton::clicked, this, &PlaylistPanel::closeRequested);
+  connect(videoListButton_, &QPushButton::clicked, this, [this] { emit listModeRequested(false); });
+  connect(imageListButton_, &QPushButton::clicked, this, [this] { emit listModeRequested(true); });
+  connect(addFilesButton_, &QPushButton::clicked, this, &PlaylistPanel::addFilesRequested);
+  connect(addFolderButton_, &QPushButton::clicked, this, &PlaylistPanel::addFolderRequested);
+  connect(removeButton_, &QPushButton::clicked, this, [this] {
+    emit removeRequested(view_->selectionModel()->selectedRows());
+  });
+  connect(clearButton_, &QPushButton::clicked, this, &PlaylistPanel::clearRequested);
+  connect(view_, &QListView::doubleClicked, this,
+          [this](const QModelIndex& index) { emit playRequested(index.row()); });
+  connect(view_, &QListView::customContextMenuRequested,
+          this, &PlaylistPanel::showContextMenu);
+}
+
+QListView* PlaylistPanel::view() const { return view_; }
+
+void PlaylistPanel::setModel(PlaylistModel* model) {
+  if (!model || model_ == model) return;
+  model_ = model;
+  view_->setModel(model_);
+}
+
+void PlaylistPanel::setImageListActive(bool active) {
+  title_->setText(active ? tr("Image list") : tr("Video playlist"));
+  videoListButton_->setChecked(!active);
+  imageListButton_->setChecked(active);
+  view_->setProperty("imageList", active);
+  // The shared media actions remain available for both lists. Only the video
+  // playback-order control is not applicable while browsing images.
+  playbackFooter_->show();
+  modeButton_->setEnabled(!active);
+  modeButton_->setVisible(!active);
+}
+
+void PlaylistPanel::setPlayMode(int mode) {
+  static const char* names[] = {
+      QT_TR_NOOP("Play in order"), QT_TR_NOOP("Repeat one"),
+      QT_TR_NOOP("Repeat all"), QT_TR_NOOP("Shuffle")};
+  playMode_ = std::clamp(mode, 0, 3);
+  modeButton_->setToolTip(tr(names[playMode_]));
+}
+
+int PlaylistPanel::playMode() const { return playMode_; }
+
+void PlaylistPanel::scrollToCurrent() {
+  const int row = model_->currentIndex();
+  if (row >= 0) {
+    const QModelIndex index = model_->index(row);
+    view_->setCurrentIndex(index);
+    view_->scrollTo(index, QAbstractItemView::PositionAtCenter);
+  }
+}
+
+void PlaylistPanel::showContextMenu(const QPoint& position) {
+  const QModelIndex index = view_->indexAt(position);
+  if (!index.isValid()) return;
+  QMenu menu(this);
+  menu.addAction(tr("Play"), this, [this, index] { emit playRequested(index.row()); });
+  menu.addAction(tr("Remove"), this, [this, index] { emit removeRequested({index}); });
+  menu.addSeparator();
+  menu.addAction(tr("Show in folder"), this, [this, index] {
+    const QString path = model_->data(index, PlaylistModel::FilePathRole).toString();
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+  });
+  menu.exec(view_->viewport()->mapToGlobal(position));
+}

@@ -1,0 +1,1165 @@
+#include "MainWindow.h"
+
+#include "ImageViewerWindow.h"
+#include "PlaylistModel.h"
+#include "PlaylistPanel.h"
+#include "ScreenSelectionOverlay.h"
+#include "ScreenRecordSetupDialog.h"
+#include "YuvOpenGLWidget.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QDir>
+#include <QDateTime>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QDirIterator>
+#include <QGraphicsOpacityEffect>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QPropertyAnimation>
+#include <QRandomGenerator>
+#include <QSettings>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QStorageInfo>
+#include <QStyle>
+#include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <climits>
+
+#ifdef Q_OS_WIN
+#include <basetsd.h>
+typedef SSIZE_T ssize_t;
+#endif
+extern "C" {
+#include <libvlc.h>
+#include <libvlc_renderer_discoverer.h>
+#include <libvlc_media.h>
+#include <libvlc_media_player.h>
+}
+
+MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
+  buildUi();
+  connectSignals();
+  setAcceptDrops(true);
+  resize(1100, 700);
+  setWindowTitle(tr("AsterViewX"));
+  qApp->installEventFilter(this);
+  restoreSettings();
+}
+
+void MainWindow::openMediaFiles(const QStringList& files) {
+  QStringList videos;
+  QStringList images;
+  for (const QString& file : files) {
+    if (PlaylistModel::isSupportedImage(file)) images << file;
+    else videos << file;
+  }
+  if (!videos.isEmpty()) addToPlaylist(videos, true);
+  if (!images.isEmpty()) addToImageList(images, true);
+}
+
+void MainWindow::buildUi() {
+  auto* root = new QWidget(this);
+  auto* rootLayout = new QHBoxLayout(root);
+  rootLayout->setContentsMargins(0, 0, 0, 0);
+  rootLayout->setSpacing(0);
+
+  videoStack_ = new QStackedWidget(root);
+  videoStack_->setStyleSheet("background: black;");
+  videoStack_->setContextMenuPolicy(Qt::CustomContextMenu);
+  videoStack_->setMouseTracking(true);
+
+  yuvWidget_ = new YuvOpenGLWidget(videoStack_);
+  yuvWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
+  yuvWidget_->setMouseTracking(true);
+  nativeWidget_ = new QWidget(videoStack_);
+  nativeWidget_->setAttribute(Qt::WA_NativeWindow);
+  nativeWidget_->setStyleSheet("background: black;");
+  nativeWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
+  nativeWidget_->setMouseTracking(true);
+  imageViewer_ = new ImageViewerWindow(videoStack_);
+  imageViewer_->setContextMenuPolicy(Qt::CustomContextMenu);
+  videoStack_->addWidget(yuvWidget_);
+  videoStack_->addWidget(nativeWidget_);
+  videoStack_->addWidget(imageViewer_);
+
+  // Overlay controls keep the video unobstructed while playing, like the
+  // player controller.
+  controls_ = new QWidget(videoStack_);
+  controls_->setObjectName("controls");
+  controls_->setAttribute(Qt::WA_StyledBackground);
+  controls_->setStyleSheet(
+      "#controls { background: rgba(20, 20, 22, 218); border-radius: 10px; color: white; }"
+      "QPushButton#videoControlButton { border: none; border-radius: 16px;"
+      " background: transparent; min-width: 32px; max-width: 32px;"
+      " min-height: 32px; max-height: 32px; }"
+      "QPushButton#videoControlButton:hover { background: rgba(255, 255, 255, 32); }"
+      "QPushButton#videoControlButton:pressed { background: rgba(255, 255, 255, 54); }"
+      "QSlider { padding-left: 10px; padding-right: 10px; background: transparent; }"
+      "QSlider::groove:horizontal { height: 4px; border: none; border-radius: 2px;"
+      " background: transparent; }"
+      "QSlider::sub-page:horizontal { border-radius: 2px;"
+      " background: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0,"
+      " stop:0 #8793ff, stop:1 #4ec8fc); }"
+      "QSlider::add-page:horizontal { border: none; border-radius: 2px;"
+      " background: rgba(255, 255, 255, 62); }"
+      "QSlider::handle:horizontal { width: 12px; height: 12px; margin: -4px 0;"
+      " border-radius: 6px; background: #ffffff; }"
+      "QSlider::groove:horizontal:disabled { height: 4px; border-radius: 2px;"
+      " background: transparent; }"
+      "QSlider::sub-page:horizontal:disabled { border-radius: 2px;"
+      " background: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0,"
+      " stop:0 #8793ff, stop:1 #4ec8fc); }"
+      "QSlider::add-page:horizontal:disabled { border-radius: 2px;"
+      " background: rgba(255, 255, 255, 62); }"
+      "QSlider::handle:horizontal:disabled { width: 12px; height: 12px;"
+      " margin: -4px 0; border-radius: 6px; background: #ffffff; }"
+      "QLabel { background: transparent; color: rgba(255, 255, 255, 230); font-size: 12px; }");
+  auto* controlsLayout = new QHBoxLayout(controls_);
+  controlsLayout->setContentsMargins(10, 8, 10, 8);
+  controlsLayout->setSpacing(4);
+
+  openButton_ = new QPushButton(controls_);
+  previousMediaButton_ = new QPushButton(controls_);
+  playButton_ = new QPushButton(controls_);
+  nextMediaButton_ = new QPushButton(controls_);
+  snapshotButton_ = new QPushButton(controls_);
+  recordButton_ = new QPushButton(controls_);
+  muteButton_ = new QPushButton(controls_);
+  fullScreenButton_ = new QPushButton(controls_);
+  moreButton_ = new QPushButton(controls_);
+  playlistButton_ = new QPushButton(controls_);
+
+  const auto setControlIcon = [](QPushButton* button, const QString& icon,
+                                 const QString& tooltip) {
+    button->setObjectName("videoControlButton");
+    button->setIcon(QIcon(icon));
+    button->setIconSize(QSize(18, 18));
+    button->setToolTip(tooltip);
+    button->setCursor(Qt::PointingHandCursor);
+  };
+  setControlIcon(openButton_, ":/player-icons/folder.svg", tr("Open media"));
+  setControlIcon(previousMediaButton_, ":/player-icons/previous.svg", tr("Previous video"));
+  setControlIcon(playButton_, ":/player-icons/play.svg", tr("Play"));
+  setControlIcon(nextMediaButton_, ":/player-icons/next.svg", tr("Next video"));
+  setControlIcon(snapshotButton_, ":/player-icons/capture.svg", tr("Capture frame"));
+  setControlIcon(recordButton_, ":/player-icons/record.svg", tr("Record screen area"));
+  setControlIcon(muteButton_, ":/player-icons/volume.svg", tr("Mute"));
+  setControlIcon(fullScreenButton_, ":/player-icons/fullscreen.svg", tr("Full screen"));
+  setControlIcon(moreButton_, ":/player-icons/more.svg", tr("More actions"));
+  setControlIcon(playlistButton_, ":/player-icons/playlist.svg", tr("Media list"));
+
+  positionSlider_ = new QSlider(Qt::Horizontal, controls_);
+  positionSlider_->setRange(0, 1000);
+  positionSlider_->setMinimumWidth(180);
+  volumeSlider_ = new QSlider(Qt::Horizontal, controls_);
+  volumeSlider_->setRange(0, 180);
+  volumeSlider_->setValue(90);
+  volumeSlider_->setFixedWidth(82);
+  timeLabel_ = new QLabel("00:00 / 00:00", controls_);
+  timeLabel_->setMinimumWidth(94);
+  rendererCombo_ = new QComboBox(controls_);
+  rendererCombo_->addItem(tr("OpenGL YUV"));
+  rendererCombo_->addItem(tr("VLC native"));
+  rendererCombo_->hide();
+  autoPlayCheck_ = new QCheckBox(tr("Auto play"), controls_);
+  autoPlayCheck_->setChecked(true);
+  autoPlayCheck_->hide();
+
+  controlsLayout->addWidget(previousMediaButton_);
+  controlsLayout->addWidget(playButton_);
+  controlsLayout->addWidget(nextMediaButton_);
+  controlsLayout->addWidget(timeLabel_);
+  controlsLayout->addWidget(positionSlider_, 1);
+  controlsLayout->addWidget(muteButton_);
+  controlsLayout->addWidget(volumeSlider_);
+  controlsLayout->addWidget(snapshotButton_);
+  controlsLayout->addWidget(recordButton_);
+  controlsLayout->addWidget(fullScreenButton_);
+  controlsLayout->addWidget(openButton_);
+  controlsLayout->addWidget(playlistButton_);
+  controlsLayout->addWidget(moreButton_);
+
+  rootLayout->addWidget(videoStack_, 1);
+  playlistModel_ = new PlaylistModel(this);
+  imageModel_ = new PlaylistModel(this);
+  playlistPanel_ = new PlaylistPanel(playlistModel_, root);
+  playlistPanel_->setImageListActive(false);
+  playlistPanel_->hide();
+  rootLayout->addWidget(playlistPanel_);
+  setWindowContent(root);
+
+  recordNotice_ = new QLabel(videoStack_);
+  recordNotice_->setStyleSheet("background: rgba(28, 31, 38, 224); color: white; border-radius: 6px; padding: 8px 12px; font-size: 12px;");
+  recordNotice_->hide();
+  collapsedMinimumWidth_ = minimumWidth();
+
+  controlsHideTimer_ = new QTimer(this);
+  controlsHideTimer_->setInterval(100);
+  controlsOpacity_ = new QGraphicsOpacityEffect(controls_);
+  controlsOpacity_->setOpacity(1.0);
+  controls_->setGraphicsEffect(controlsOpacity_);
+  controlsAnimation_ = new QPropertyAnimation(controlsOpacity_, "opacity", this);
+  controlsAnimation_->setDuration(300);
+  controlsAnimation_->setEasingCurve(QEasingCurve::InOutQuad);
+  connect(controlsAnimation_, &QPropertyAnimation::finished, this, [this] {
+    if (controlsOpacity_->opacity() <= 0.01) controls_->hide();
+  });
+  controlsHideTimer_->start();
+  videoStack_->installEventFilter(this);
+  yuvWidget_->installEventFilter(this);
+  nativeWidget_->installEventFilter(this);
+  imageViewer_->installEventFilter(this);
+  positionSlider_->installEventFilter(this);
+  volumeSlider_->installEventFilter(this);
+  layoutControls();
+  syncControlAvailability();
+}
+
+void MainWindow::connectSignals() {
+  connect(openButton_, &QPushButton::clicked, this, &MainWindow::openFiles);
+  connect(previousMediaButton_, &QPushButton::clicked, this, &MainWindow::previousMedia);
+  connect(nextMediaButton_, &QPushButton::clicked, this, &MainWindow::nextMedia);
+  connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
+  connect(snapshotButton_, &QPushButton::clicked, this, &MainWindow::takeSnapshotToClipboard);
+  connect(recordButton_, &QPushButton::clicked, this, &MainWindow::recordScreenArea);
+  connect(fullScreenButton_, &QPushButton::clicked, this, &MainWindow::toggleFullScreen);
+  connect(moreButton_, &QPushButton::clicked, this, [this] {
+    showVideoMenuAtGlobal(moreButton_->mapToGlobal(QPoint(0, moreButton_->height())));
+  });
+  connect(playlistButton_, &QPushButton::clicked, this, &MainWindow::togglePlaylistPanel);
+  connect(&screenRecorder_, &ScreenRecorderService::recordingStarted, this, [this] {
+    if (screenSelectionOverlay_) screenSelectionOverlay_->setRecording(true);
+    recordButton_->setEnabled(true);
+    recordButton_->setIcon(QIcon(":/player-icons/stop.svg"));
+    recordButton_->setToolTip(tr("Stop screen recording"));
+  });
+  connect(&screenRecorder_, &ScreenRecorderService::recordingFinished, this,
+          [this](const QString& path) {
+            destroyScreenSelectionOverlay();
+            recordButton_->setEnabled(true);
+            if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
+            recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
+            recordButton_->setToolTip(tr("Record screen area"));
+            addToPlaylist({path}, true);
+            showRecordNotice(tr("Recording saved: %1").arg(path));
+          });
+  connect(&screenRecorder_, &ScreenRecorderService::recordingCancelled, this,
+          [this] {
+            destroyScreenSelectionOverlay();
+            recordButton_->setEnabled(true);
+            if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
+            recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
+            recordButton_->setToolTip(tr("Record screen area"));
+          });
+  connect(&screenRecorder_, &ScreenRecorderService::recordingFailed, this,
+          [this](const QString& message) {
+            destroyScreenSelectionOverlay();
+            recordButton_->setEnabled(true);
+            if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
+            recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
+            recordButton_->setToolTip(tr("Record screen area"));
+            QMessageBox::warning(this, tr("Screen recording"), message);
+          });
+  connect(muteButton_, &QPushButton::clicked, this, [this] {
+    engine_.toggleMute();
+    volumeSlider_->setValue(engine_.volume());
+  });
+  connect(volumeSlider_, &QSlider::valueChanged, this, &MainWindow::updateVolume);
+  connect(rendererCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
+          this, &MainWindow::switchRenderer);
+  connect(positionSlider_, &QSlider::sliderPressed, this, &MainWindow::beginSeek);
+  connect(positionSlider_, &QSlider::sliderReleased, this, &MainWindow::finishSeek);
+
+  connect(&engine_, &VideoEngine::frameReady, yuvWidget_, &YuvOpenGLWidget::present,
+          Qt::QueuedConnection);
+  connect(&engine_, &VideoEngine::positionChanged, this, &MainWindow::updatePosition);
+  connect(&engine_, &VideoEngine::stateChanged, this, &MainWindow::updateState);
+  connect(&engine_, &VideoEngine::loaded, this, [this](const QString& file) {
+    Q_UNUSED(file);
+    syncControlAvailability();
+    showControlsTemporarily();
+  });
+  connect(&engine_, &VideoEngine::loadFailed, this, [this](const QString& message) {
+    syncControlAvailability();
+    QMessageBox::critical(this, tr("Load failed"), message);
+  });
+  connect(&engine_, &VideoEngine::errorOccurred, this, [this](const QString& message) {
+    QMessageBox::warning(this, tr("Playback error"), message);
+  });
+  connect(&engine_, &VideoEngine::snapshotFinished, this,
+          [this](bool success, const QString&) {
+            if (!success) QMessageBox::warning(this, tr("Snapshot"), tr("Snapshot failed"));
+          });
+  connect(&engine_, &VideoEngine::playbackEnded, this, &MainWindow::handlePlaybackEnded);
+  connect(playlistModel_, &PlaylistModel::currentIndexChanged, this, [this] {
+    syncControlAvailability();
+    if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
+    if (!restoringSettings_) saveSettings();
+  });
+  const auto persistPlaylist = [this] {
+    if (!restoringSettings_) saveSettings();
+  };
+  connect(playlistModel_, &QAbstractItemModel::rowsInserted, this, persistPlaylist);
+  connect(playlistModel_, &QAbstractItemModel::rowsRemoved, this, persistPlaylist);
+  connect(playlistModel_, &QAbstractItemModel::rowsMoved, this, persistPlaylist);
+  connect(playlistModel_, &QAbstractItemModel::modelReset, this, persistPlaylist);
+  connect(playlistPanel_, &PlaylistPanel::addFilesRequested, this, &MainWindow::openFiles);
+  connect(playlistPanel_, &PlaylistPanel::addFolderRequested, this, &MainWindow::addFolder);
+  connect(playlistPanel_, &PlaylistPanel::playRequested, this,
+          [this](int row) { if (showingImageList_) showImageIndex(row); else playPlaylistIndex(row); });
+  connect(playlistPanel_, &PlaylistPanel::removeRequested,
+          this, [this](const QModelIndexList& indexes) {
+            if (!showingImageList_) { removePlaylistItems(indexes); return; }
+            QList<int> rows;
+            for (const QModelIndex& index : indexes) if (index.isValid() && !rows.contains(index.row())) rows << index.row();
+            std::sort(rows.begin(), rows.end(), std::greater<int>());
+            for (int row : rows) imageModel_->removeRow(row);
+          });
+  connect(playlistPanel_, &PlaylistPanel::clearRequested, this, [this] {
+    if (showingImageList_) imageModel_->clear(); else clearPlaylist();
+  });
+  connect(playlistPanel_, &PlaylistPanel::closeRequested, this, &MainWindow::togglePlaylistPanel);
+  connect(playlistPanel_, &PlaylistPanel::playModeChanged, this, [this](int mode) {
+    playMode_ = static_cast<PlayMode>(std::clamp(mode, 0, 3));
+    if (!restoringSettings_) saveSettings();
+  });
+  connect(playlistPanel_, &PlaylistPanel::listModeRequested, this, &MainWindow::setListMode);
+  connect(imageViewer_, &ImageViewerWindow::openImagesRequested, this,
+          [this](const QStringList& files) { addToImageList(files, true); });
+  connect(imageViewer_, &ImageViewerWindow::currentIndexChanged, this, [this](int index) {
+    if (showingImage_ && imageModel_->currentIndex() != index) imageModel_->setCurrentIndex(index);
+  });
+  connect(imageModel_, &PlaylistModel::currentIndexChanged, this, [this] {
+    if (playlistPanel_->isVisible() && showingImageList_) playlistPanel_->scrollToCurrent();
+    if (!restoringSettings_) saveSettings();
+  });
+  const auto persistImages = [this] { if (!restoringSettings_) saveSettings(); };
+  connect(imageModel_, &QAbstractItemModel::rowsInserted, this, persistImages);
+  connect(imageModel_, &QAbstractItemModel::rowsRemoved, this, persistImages);
+  connect(imageModel_, &QAbstractItemModel::rowsMoved, this, persistImages);
+  connect(imageModel_, &QAbstractItemModel::modelReset, this, persistImages);
+
+  connect(videoStack_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
+  connect(yuvWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
+  connect(nativeWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
+  connect(controlsHideTimer_, &QTimer::timeout,
+          this, &MainWindow::updateControlsVisibility);
+}
+
+void MainWindow::openFiles() {
+  const QStringList files = QFileDialog::getOpenFileNames(
+      this, tr("Open video"), QString(),
+      tr("Media files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;Video files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts);;Image files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)"));
+  if (!files.isEmpty()) openMediaFiles(files);
+}
+
+void MainWindow::openImages(const QStringList& files) {
+  addToImageList(files, true);
+}
+
+void MainWindow::addFolder() {
+  const QString directory = QFileDialog::getExistingDirectory(
+      this, showingImageList_ ? tr("Add image folder") : tr("Add video folder"));
+  if (directory.isEmpty()) return;
+  QStringList files;
+  QDirIterator iterator(directory, QDir::Files, QDirIterator::Subdirectories);
+  while (iterator.hasNext()) {
+    const QString path = iterator.next();
+    if (showingImageList_ ? PlaylistModel::isSupportedImage(path)
+                          : PlaylistModel::isSupportedVideo(path)) files << path;
+  }
+  if (showingImageList_) addToImageList(files, imageModel_->rowCount() == 0);
+  else addToPlaylist(files, playlistModel_->rowCount() == 0);
+}
+
+void MainWindow::addToPlaylist(const QStringList& files, bool playFirstAdded) {
+  const int first = playlistModel_->addFiles(files);
+  if (first < 0) return;
+  syncControlAvailability();
+  if (playFirstAdded) {
+    playPlaylistIndex(first, false);
+  } else {
+    playlistPanel_->scrollToCurrent();
+  }
+}
+
+void MainWindow::addToImageList(const QStringList& files, bool showFirstAdded) {
+  const int first = imageModel_->addFiles(files, false, true);
+  if (first < 0) return;
+  if (showFirstAdded) showImageIndex(first);
+  else if (showingImageList_) playlistPanel_->scrollToCurrent();
+}
+
+void MainWindow::showImageIndex(int index) {
+  if (index < 0 || index >= imageModel_->rowCount()) return;
+  const QString file = imageModel_->fileAt(index);
+  if (!QFileInfo::exists(file)) {
+    QMessageBox::warning(this, tr("Missing file"), tr("This image no longer exists:\n%1").arg(file));
+    return;
+  }
+  engine_.close();
+  yuvWidget_->clearFrame();
+  showingImage_ = true;
+  showingImageList_ = true;
+  imageModel_->setCurrentIndex(index);
+  imageViewer_->showImages(imageModel_->files(), file);
+  videoStack_->setCurrentWidget(imageViewer_);
+  controlsHideTimer_->stop();
+  controlsAnimation_->stop();
+  controlsOpacity_->setOpacity(0.0);
+  controls_->hide();
+  setListMode(true);
+  setWindowTitle(tr("%1 — AsterViewX Image Viewer").arg(QFileInfo(file).fileName()));
+}
+
+void MainWindow::setListMode(bool images) {
+  showingImageList_ = images;
+  playlistPanel_->setModel(images ? imageModel_ : playlistModel_);
+  playlistPanel_->setImageListActive(images);
+  if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
+  // Switching lists is also a media-mode switch: immediately show the
+  // selected item from the destination list when there is one.
+  if (images && imageModel_->currentIndex() >= 0 && !showingImage_) {
+    showImageIndex(imageModel_->currentIndex());
+  } else if (!images && playlistModel_->currentIndex() >= 0 && showingImage_) {
+    playPlaylistIndex(playlistModel_->currentIndex(), false);
+  }
+}
+
+void MainWindow::playPlaylistIndex(int index, bool forcePlay) {
+  if (index < 0 || index >= playlistModel_->rowCount()) return;
+  const QString file = playlistModel_->fileAt(index);
+  if (!QFileInfo::exists(file)) {
+    QMessageBox::warning(this, tr("Missing file"), tr("This video no longer exists:\n%1").arg(file));
+    return;
+  }
+  showingImage_ = false;
+  controlsHideTimer_->start();
+  fadeControls(true);
+  setListMode(false);
+  playlistModel_->setCurrentIndex(index);
+  loadCurrent(-1, forcePlay);
+}
+
+void MainWindow::playCurrent() {
+  const int index = playlistModel_->currentIndex();
+  if (index < 0) return;
+  if (engine_.currentFile() != playlistModel_->fileAt(index)) {
+    playPlaylistIndex(index);
+  } else {
+    engine_.play();
+  }
+}
+
+void MainWindow::previousMedia() {
+  const int index = adjacentIndex(false, false);
+  if (index >= 0) playPlaylistIndex(index);
+}
+
+void MainWindow::nextMedia() {
+  const int index = adjacentIndex(true, false);
+  if (index >= 0) playPlaylistIndex(index);
+}
+
+int MainWindow::adjacentIndex(bool forward, bool automatic) const {
+  const int count = playlistModel_->rowCount();
+  if (count == 0) return -1;
+  const int current = std::max(0, playlistModel_->currentIndex());
+  if (automatic && playMode_ == PlayMode::RepeatOne) return current;
+  if (playMode_ == PlayMode::Shuffle) {
+    if (count == 1) return current;
+    int candidate = current;
+    while (candidate == current) candidate = QRandomGenerator::global()->bounded(count);
+    return candidate;
+  }
+  int candidate = current + (forward ? 1 : -1);
+  if (automatic && playMode_ == PlayMode::Sequential && candidate >= count) return -1;
+  if (candidate < 0) candidate = count - 1;
+  if (candidate >= count) candidate = 0;
+  return candidate;
+}
+
+void MainWindow::handlePlaybackEnded() {
+  const QString endedFile = engine_.currentFile();
+  if (!endedFile.isEmpty()) resumePositions_[endedFile] = 0;
+  const int next = adjacentIndex(true, true);
+  if (next >= 0) {
+    playPlaylistIndex(next);
+  } else {
+    engine_.stop();
+    positionSlider_->setValue(0);
+    playButton_->setIcon(QIcon(":/player-icons/play.svg"));
+  }
+}
+
+void MainWindow::removePlaylistItems(const QModelIndexList& indexes) {
+  if (indexes.isEmpty()) return;
+  const QString playingFile = engine_.currentFile();
+  QList<int> rows;
+  bool removesPlaying = false;
+  for (const QModelIndex& index : indexes) {
+    if (!index.isValid() || rows.contains(index.row())) continue;
+    rows << index.row();
+    removesPlaying |= playlistModel_->fileAt(index.row()) == playingFile;
+  }
+  std::sort(rows.begin(), rows.end(), std::greater<int>());
+  for (int row : rows) playlistModel_->removeRow(row);
+  if (removesPlaying) {
+    engine_.close();
+    yuvWidget_->clearFrame();
+    positionSlider_->setValue(0);
+    timeLabel_->setText(QStringLiteral("00:00 / 00:00"));
+    const int replacement = playlistModel_->currentIndex();
+    if (replacement >= 0) playPlaylistIndex(replacement);
+    else setWindowTitle(tr("AsterViewX"));
+  }
+  syncControlAvailability();
+}
+
+void MainWindow::clearPlaylist() {
+  if (playlistModel_->rowCount() == 0) return;
+  engine_.close();
+  playlistModel_->clear();
+  resumePositions_.clear();
+  yuvWidget_->clearFrame();
+  positionSlider_->setRange(0, 1000);
+  positionSlider_->setValue(0);
+  timeLabel_->setText(QStringLiteral("00:00 / 00:00"));
+  setWindowTitle(tr("AsterViewX"));
+  syncControlAvailability();
+}
+
+void MainWindow::togglePlaylistPanel() {
+  playlistPanel_->setVisible(!playlistPanel_->isVisible());
+  updatePlaylistPanelMinimumWidth();
+  if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
+  QTimer::singleShot(0, this, &MainWindow::layoutControls);
+  saveSettings();
+}
+
+void MainWindow::updatePlaylistPanelMinimumWidth() {
+  const int panelWidth = playlistPanel_ && playlistPanel_->isVisible()
+                             ? playlistPanel_->minimumWidth()
+                             : 0;
+  setMinimumWidth(collapsedMinimumWidth_ + panelWidth);
+}
+
+void MainWindow::togglePlayback() {
+  if (!engine_.isReady()) {
+    playCurrent();
+  } else {
+    engine_.togglePause();
+  }
+}
+
+void MainWindow::stopPlayback() {
+  engine_.stop();
+  playButton_->setIcon(QIcon(":/player-icons/play.svg"));
+  playButton_->setToolTip(tr("Play"));
+  positionSlider_->setValue(0);
+  yuvWidget_->clearFrame();
+  showControlsTemporarily();
+}
+
+VideoEngine::RenderMode MainWindow::selectedRenderMode() const {
+  return rendererCombo_->currentIndex() == 0 ? VideoEngine::RenderMode::OpenGL
+                                             : VideoEngine::RenderMode::NativeWindow;
+}
+
+void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay) {
+  const int currentIndex = playlistModel_->currentIndex();
+  if (currentIndex < 0 || currentIndex >= playlistModel_->rowCount()) return;
+  const QString currentFile = playlistModel_->fileAt(currentIndex);
+  showingImage_ = false;
+  const auto mode = selectedRenderMode();
+  videoStack_->setCurrentWidget(mode == VideoEngine::RenderMode::OpenGL
+                                    ? static_cast<QWidget*>(yuvWidget_)
+                                    : nativeWidget_);
+  yuvWidget_->clearFrame();
+  layoutControls();
+  const WId id = mode == VideoEngine::RenderMode::NativeWindow ? nativeWidget_->winId() : 0;
+  if (!engine_.load(currentFile, mode, id)) return;
+  engine_.setVolume(volumeSlider_->value());
+  if (restoreTime < 0) restoreTime = resumePositions_.value(currentFile, 0);
+  if (restoreTime > 0) engine_.setTime(restoreTime);
+  if (forcePlay || autoPlayCheck_->isChecked()) engine_.play();
+  setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(currentFile).fileName()));
+  playlistPanel_->scrollToCurrent();
+}
+
+void MainWindow::switchRenderer(int) {
+  if (!engine_.isReady() || playlistModel_->currentIndex() < 0) {
+    videoStack_->setCurrentWidget(selectedRenderMode() == VideoEngine::RenderMode::OpenGL
+                                      ? static_cast<QWidget*>(yuvWidget_)
+                                      : nativeWidget_);
+    return;
+  }
+  const qint64 restoreTime = engine_.time();
+  const bool resume = engine_.isPlaying();
+  loadCurrent(restoreTime, resume);
+  if (!resume) engine_.pause();
+}
+
+void MainWindow::updatePosition(qint64 timeMs, qint64 durationMs, double) {
+  const int currentIndex = playlistModel_->currentIndex();
+  if (currentIndex >= 0) {
+    playlistModel_->setDuration(currentIndex, durationMs);
+    if (!engine_.currentFile().isEmpty()) resumePositions_[engine_.currentFile()] = timeMs;
+  }
+  if (!seeking_) {
+    positionSlider_->setRange(0, static_cast<int>(std::min<qint64>(durationMs, INT_MAX)));
+    positionSlider_->setValue(static_cast<int>(std::min<qint64>(timeMs, INT_MAX)));
+  }
+  timeLabel_->setText(formattedTime(timeMs) + " / " + formattedTime(durationMs));
+}
+
+void MainWindow::updateState(int state) {
+  if (state == libvlc_Playing) {
+    playButton_->setIcon(QIcon(":/player-icons/pause.svg"));
+    playButton_->setToolTip(tr("Pause"));
+    showControlsTemporarily();
+  } else if (state == libvlc_Paused || state == libvlc_Stopped || state == libvlc_Ended) {
+    playButton_->setIcon(QIcon(":/player-icons/play.svg"));
+    playButton_->setToolTip(tr("Play"));
+    showControlsTemporarily();
+  } else if (state == libvlc_Error) {
+    playButton_->setIcon(QIcon(":/player-icons/play.svg"));
+    playButton_->setToolTip(tr("Play"));
+  }
+}
+
+void MainWindow::beginSeek() {
+  seeking_ = true;
+  resumeAfterSeek_ = engine_.isPlaying();
+  if (resumeAfterSeek_) engine_.pause();
+}
+
+void MainWindow::finishSeek() {
+  engine_.setTime(positionSlider_->value());
+  seeking_ = false;
+  if (resumeAfterSeek_) engine_.play();
+}
+
+void MainWindow::updateVolume(int value) {
+  engine_.setVolume(value);
+  muteButton_->setIcon(QIcon(value == 0 ? ":/player-icons/volume-off.svg"
+                                        : ":/player-icons/volume.svg"));
+  muteButton_->setToolTip(value == 0 ? tr("Unmute") : tr("Mute"));
+}
+
+void MainWindow::takeSnapshotToClipboard() {
+  engine_.captureFrameToClipboard();
+}
+
+void MainWindow::saveSnapshot() {
+  if (!engine_.isReady()) return;
+  const QString file = QFileDialog::getSaveFileName(
+      this, tr("Save snapshot"), QDir::homePath() + "/snapshot.png",
+      tr("PNG image (*.png);;JPEG image (*.jpg *.jpeg)"));
+  if (!file.isEmpty()) engine_.takeSnapshot(file);
+}
+
+void MainWindow::copyCurrentFile() {
+  if (engine_.currentFile().isEmpty()) return;
+  auto* mime = new QMimeData;
+  mime->setUrls({QUrl::fromLocalFile(engine_.currentFile())});
+  QApplication::clipboard()->setMimeData(mime);
+}
+
+void MainWindow::saveCurrentFileAs() {
+  if (engine_.currentFile().isEmpty()) return;
+  const QString destination = QFileDialog::getSaveFileName(
+      this, tr("Save video as"), QDir::homePath() + "/" + QFileInfo(engine_.currentFile()).fileName());
+  if (destination.isEmpty()) return;
+  QFile::remove(destination);
+  const bool success = QFile::copy(engine_.currentFile(), destination);
+  if (!success) QMessageBox::warning(this, tr("Save video"), tr("Save failed"));
+}
+
+void MainWindow::openWithSystemPlayer() {
+  if (!engine_.currentFile().isEmpty())
+    QDesktopServices::openUrl(QUrl::fromLocalFile(engine_.currentFile()));
+}
+
+void MainWindow::recordScreenArea() {
+  if (screenRecorder_.isActive()) {
+    stopScreenRecording();
+    return;
+  }
+  QString error;
+  if (!screenRecorder_.requestScreenRecordingPermission(&error)) {
+    QMessageBox::warning(this, tr("Screen recording"), error);
+    return;
+  }
+  auto* dialog = new ScreenRecordSetupDialog(this);
+  connect(dialog, &ScreenRecordSetupDialog::recordingConfigured, this,
+          [this](const ScreenRecordOptions& options) {
+            createScreenSelectionOverlay();
+            screenSelectionOverlay_->begin(options);
+          });
+  dialog->exec();
+  dialog->deleteLater();
+}
+
+void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
+                                      const ScreenRecordOptions& options) {
+  const QString directory = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+  const QString outputDirectory = directory.isEmpty() ? QDir::homePath() : directory;
+  const QStorageInfo storage(outputDirectory);
+  constexpr qint64 kMinimumFreeBytes = 512LL * 1024 * 1024;
+  if (!storage.isValid() || storage.bytesAvailable() < kMinimumFreeBytes) {
+    QMessageBox::warning(this, tr("Screen recording"),
+                         tr("At least 512 MB of free disk space is required to start recording."));
+    destroyScreenSelectionOverlay();
+    return;
+  }
+  const QString output = QDir(outputDirectory)
+      .filePath("AsterViewX Recording " + QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss") + ".mp4");
+  if (!screenRecorder_.start(screen, screenRect, output, options.fps, options.showCursor,
+                             screenSelectionOverlay_->winId())) {
+    QMessageBox::warning(this, tr("Screen recording"),
+                         tr("Unable to start screen recording."));
+    destroyScreenSelectionOverlay();
+  } else {
+    screenSelectionOverlay_->setStarting(true);
+    if (options.hideMainWindow && isVisible()) { hide(); restoreWindowAfterRecording_ = true; }
+    recordButton_->setEnabled(false);
+    recordButton_->setToolTip(tr("Preparing screen recording"));
+  }
+}
+
+void MainWindow::stopScreenRecording() {
+  // The selection/mask UI belongs to one recording session. Close it right
+  // away; backend finalization continues asynchronously without it.
+  destroyScreenSelectionOverlay();
+  screenRecorder_.stop();
+}
+
+void MainWindow::createScreenSelectionOverlay() {
+  destroyScreenSelectionOverlay();
+  screenSelectionOverlay_ = new ScreenSelectionOverlay(this);
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::recordingRequested, this,
+          &MainWindow::startScreenRecording);
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::stopRequested, this,
+          &MainWindow::stopScreenRecording);
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::cancelled, this, [this] {
+    destroyScreenSelectionOverlay();
+    if (screenRecorder_.isActive()) screenRecorder_.stop();
+  });
+}
+
+void MainWindow::destroyScreenSelectionOverlay() {
+  if (!screenSelectionOverlay_) return;
+  screenSelectionOverlay_->hide();
+  screenSelectionOverlay_->deleteLater();
+  screenSelectionOverlay_ = nullptr;
+}
+
+void MainWindow::showRecordNotice(const QString& text) {
+  recordNotice_->setText(text);
+  recordNotice_->adjustSize();
+  recordNotice_->move(16, 16);
+  recordNotice_->show();
+  recordNotice_->raise();
+  QTimer::singleShot(5000, recordNotice_, &QWidget::hide);
+}
+
+void MainWindow::showVideoMenu(const QPoint& position) {
+  QWidget* source = qobject_cast<QWidget*>(sender());
+  showVideoMenuAtGlobal((source ? source : videoStack_)->mapToGlobal(position));
+}
+
+void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
+  QMenu menu(this);
+  menu.addAction(tr("Play / Pause"), this, &MainWindow::togglePlayback);
+  menu.addAction(tr("Previous frame"), &engine_, &VideoEngine::previousFrame);
+  menu.addAction(tr("Next frame"), &engine_, &VideoEngine::nextFrame);
+  menu.addAction(tr("Stop"), this, &MainWindow::stopPlayback);
+  menu.addSeparator();
+  menu.addAction(tr("Open media…"), this, &MainWindow::openFiles);
+  menu.addAction(tr("Media list"), this, &MainWindow::togglePlaylistPanel);
+  menu.addAction(tr("Capture to clipboard"), this, &MainWindow::takeSnapshotToClipboard);
+  menu.addAction(tr("Save snapshot…"), this, &MainWindow::saveSnapshot);
+  menu.addSeparator();
+  QAction* recordAction = menu.addAction(screenRecorder_.isActive()
+                                             ? tr("Stop screen recording")
+                                             : tr("Record screen area…"));
+  connect(recordAction, &QAction::triggered, this, &MainWindow::recordScreenArea);
+  menu.addAction(tr("Copy video file"), this, &MainWindow::copyCurrentFile);
+  menu.addAction(tr("Save video as…"), this, &MainWindow::saveCurrentFileAs);
+  menu.addAction(tr("Open with system player"), this, &MainWindow::openWithSystemPlayer);
+  menu.addSeparator();
+  QMenu* rendererMenu = menu.addMenu(tr("Video renderer"));
+  QAction* openGlAction = rendererMenu->addAction(tr("OpenGL YUV"));
+  QAction* nativeAction = rendererMenu->addAction(tr("VLC native"));
+  openGlAction->setCheckable(true);
+  nativeAction->setCheckable(true);
+  openGlAction->setChecked(rendererCombo_->currentIndex() == 0);
+  nativeAction->setChecked(rendererCombo_->currentIndex() == 1);
+  connect(openGlAction, &QAction::triggered, this,
+          [this] { rendererCombo_->setCurrentIndex(0); });
+  connect(nativeAction, &QAction::triggered, this,
+          [this] { rendererCombo_->setCurrentIndex(1); });
+  QAction* autoPlayAction = menu.addAction(tr("Auto play"));
+  autoPlayAction->setCheckable(true);
+  autoPlayAction->setChecked(autoPlayCheck_->isChecked());
+  connect(autoPlayAction, &QAction::toggled, autoPlayCheck_, &QCheckBox::setChecked);
+  menu.addAction(isFullScreen() ? tr("Exit full screen") : tr("Full screen"),
+                 this, &MainWindow::toggleFullScreen);
+  menu.exec(globalPosition);
+}
+
+void MainWindow::toggleFullScreen() {
+  if (isFullScreen()) {
+    showNormal();
+    showControlsTemporarily();
+    unsetCursor();
+  } else {
+    showFullScreen();
+    showControlsTemporarily();
+  }
+}
+
+void MainWindow::showControlsTemporarily() {
+  if (showingImage_) {
+    controlsAnimation_->stop();
+    controlsOpacity_->setOpacity(0.0);
+    controls_->hide();
+    return;
+  }
+  controlsIdleTimeMs_ = 0;
+  lastControlsCursorPosition_ = QCursor::pos();
+  fadeControls(true);
+  unsetCursor();
+}
+
+void MainWindow::updateControlsVisibility() {
+  if (showingImage_) {
+    controls_->hide();
+    return;
+  }
+  if (!engine_.isReady()) {
+    controlsIdleTimeMs_ = 0;
+    fadeControls(true);
+    return;
+  }
+
+  const QPoint cursor = QCursor::pos();
+  const QRect videoRect(videoStack_->mapToGlobal(QPoint(0, 0)), videoStack_->size());
+  const QRect windowRect(mapToGlobal(QPoint(0, 0)), size());
+  const QRect controlsRect(controls_->mapToGlobal(QPoint(0, 0)), controls_->size());
+
+  if (positionSlider_->isSliderDown() || volumeSlider_->isSliderDown() ||
+      controlsRect.contains(cursor)) {
+    controlsIdleTimeMs_ = 0;
+  } else if (videoRect.contains(cursor) && videoStack_->underMouse()) {
+    if (cursor == lastControlsCursorPosition_) {
+      controlsIdleTimeMs_ += 100;
+    } else {
+      controlsIdleTimeMs_ = 0;
+    }
+  } else if (windowRect.contains(cursor)) {
+    controlsIdleTimeMs_ += 100;
+  } else {
+    controlsIdleTimeMs_ = 3000;
+  }
+
+  fadeControls(controlsIdleTimeMs_ < 3000);
+  lastControlsCursorPosition_ = cursor;
+}
+
+void MainWindow::fadeControls(bool visible) {
+  if (showingImage_) {
+    controlsAnimation_->stop();
+    controlsOpacity_->setOpacity(0.0);
+    controls_->hide();
+    return;
+  }
+  const qreal target = visible ? 1.0 : 0.0;
+  if (visible) {
+    controls_->show();
+    controls_->raise();
+  }
+  if (qFuzzyCompare(controlsOpacity_->opacity() + 1.0, target + 1.0) &&
+      controlsAnimation_->state() != QAbstractAnimation::Running) {
+    return;
+  }
+  if (controlsAnimation_->state() == QAbstractAnimation::Running &&
+      qFuzzyCompare(controlsAnimation_->endValue().toReal() + 1.0, target + 1.0)) {
+    return;
+  }
+  controlsAnimation_->stop();
+  controlsAnimation_->setStartValue(controlsOpacity_->opacity());
+  controlsAnimation_->setEndValue(target);
+  controlsAnimation_->start();
+  if (!visible && isFullScreen()) setCursor(Qt::BlankCursor);
+}
+
+void MainWindow::layoutControls() {
+  if (!videoStack_ || !controls_) return;
+  constexpr int kSideMargin = 44;
+  constexpr int kBottomMargin = 18;
+  const int controlsWidth = std::max(320, videoStack_->width() - 2 * kSideMargin);
+  controls_->setGeometry((videoStack_->width() - controlsWidth) / 2,
+                         std::max(0, videoStack_->height() - 58 - kBottomMargin),
+                         controlsWidth, 58);
+  if (recordNotice_ && recordNotice_->isVisible()) recordNotice_->move(16, 16);
+  controls_->raise();
+}
+
+void MainWindow::syncControlAvailability() {
+  const bool hasMedia = engine_.isReady();
+  const bool hasPlaylistItem = playlistModel_ && playlistModel_->rowCount() > 0;
+  const bool hasMultipleMedia = playlistModel_ && playlistModel_->rowCount() > 1;
+  previousMediaButton_->setEnabled(hasMultipleMedia);
+  playButton_->setEnabled(hasMedia || hasPlaylistItem);
+  nextMediaButton_->setEnabled(hasMultipleMedia);
+  snapshotButton_->setEnabled(hasMedia);
+  muteButton_->setEnabled(hasMedia);
+  fullScreenButton_->setEnabled(hasMedia);
+  moreButton_->setEnabled(hasMedia);
+  positionSlider_->setEnabled(hasMedia);
+  volumeSlider_->setEnabled(hasMedia);
+}
+
+void MainWindow::restoreSettings() {
+  restoringSettings_ = true;
+  QSettings settings;
+  QVector<PlaylistModel::Item> items;
+  const int count = settings.beginReadArray(QStringLiteral("playlist/items"));
+  items.reserve(count);
+  for (int i = 0; i < count; ++i) {
+    settings.setArrayIndex(i);
+    const QString path = settings.value(QStringLiteral("path")).toString();
+    if (!path.isEmpty() && PlaylistModel::isSupportedVideo(path)) {
+      items.push_back({path, settings.value(QStringLiteral("duration"), 0).toLongLong()});
+    }
+  }
+  settings.endArray();
+  playlistModel_->setItems(items);
+  playlistModel_->setCurrentIndex(settings.value(QStringLiteral("playlist/currentIndex"),
+                                                  items.isEmpty() ? -1 : 0).toInt());
+  playMode_ = static_cast<PlayMode>(std::clamp(
+      settings.value(QStringLiteral("playlist/playMode"), 0).toInt(), 0, 3));
+  playlistPanel_->setPlayMode(static_cast<int>(playMode_));
+  QVector<PlaylistModel::Item> imageItems;
+  const int imageCount = settings.beginReadArray(QStringLiteral("images/items"));
+  imageItems.reserve(imageCount);
+  for (int i = 0; i < imageCount; ++i) {
+    settings.setArrayIndex(i);
+    const QString path = settings.value(QStringLiteral("path")).toString();
+    if (!path.isEmpty() && PlaylistModel::isSupportedImage(path)) imageItems.push_back({path, 0});
+  }
+  settings.endArray();
+  imageModel_->setItems(imageItems);
+  imageModel_->setCurrentIndex(settings.value(QStringLiteral("images/currentIndex"),
+                                               imageItems.isEmpty() ? -1 : 0).toInt());
+  setListMode(settings.value(QStringLiteral("mediaList/imagesActive"), false).toBool());
+  const bool restoreImage = settings.value(QStringLiteral("media/currentIsImage"), false).toBool();
+  playlistPanel_->setVisible(settings.value(QStringLiteral("playlist/visible"), false).toBool());
+  updatePlaylistPanelMinimumWidth();
+  volumeSlider_->setValue(settings.value(QStringLiteral("player/volume"), 90).toInt());
+  autoPlayCheck_->setChecked(settings.value(QStringLiteral("player/autoPlay"), true).toBool());
+
+  const int resumeCount = settings.beginReadArray(QStringLiteral("playlist/resumePositions"));
+  for (int i = 0; i < resumeCount; ++i) {
+    settings.setArrayIndex(i);
+    const QString path = settings.value(QStringLiteral("path")).toString();
+    if (!path.isEmpty()) resumePositions_[path] = settings.value(QStringLiteral("time"), 0).toLongLong();
+  }
+  settings.endArray();
+  restoringSettings_ = false;
+  syncControlAvailability();
+  QTimer::singleShot(0, this, &MainWindow::layoutControls);
+  // Restore the last visible media without starting playback automatically.
+  // Wait until the main window and stacked image viewport have their final
+  // size; fitting before this point computes from a near-zero viewport.
+  QTimer::singleShot(50, this, [this, restoreImage] {
+    if (restoreImage && imageModel_->currentIndex() >= 0) {
+      showImageIndex(imageModel_->currentIndex());
+      return;
+    }
+    if (!restoreImage && playlistModel_->currentIndex() >= 0) {
+      const bool autoPlay = autoPlayCheck_->isChecked();
+      autoPlayCheck_->setChecked(false);
+      playPlaylistIndex(playlistModel_->currentIndex(), false);
+      autoPlayCheck_->setChecked(autoPlay);
+    }
+  });
+}
+
+void MainWindow::saveSettings() {
+  QSettings settings;
+  settings.beginWriteArray(QStringLiteral("playlist/items"));
+  const QVector<PlaylistModel::Item> items = playlistModel_->items();
+  for (int i = 0; i < items.size(); ++i) {
+    settings.setArrayIndex(i);
+    settings.setValue(QStringLiteral("path"), items[i].filePath);
+    settings.setValue(QStringLiteral("duration"), items[i].durationMs);
+  }
+  settings.endArray();
+  settings.beginWriteArray(QStringLiteral("images/items"));
+  const QVector<PlaylistModel::Item> imageItems = imageModel_->items();
+  for (int i = 0; i < imageItems.size(); ++i) {
+    settings.setArrayIndex(i);
+    settings.setValue(QStringLiteral("path"), imageItems[i].filePath);
+  }
+  settings.endArray();
+  settings.setValue(QStringLiteral("images/currentIndex"), imageModel_->currentIndex());
+  settings.setValue(QStringLiteral("mediaList/imagesActive"), showingImageList_);
+  settings.setValue(QStringLiteral("media/currentIsImage"), showingImage_);
+  settings.setValue(QStringLiteral("playlist/currentIndex"), playlistModel_->currentIndex());
+  settings.setValue(QStringLiteral("playlist/playMode"), static_cast<int>(playMode_));
+  settings.setValue(QStringLiteral("playlist/visible"), playlistPanel_->isVisible());
+  settings.setValue(QStringLiteral("player/volume"), volumeSlider_->value());
+  settings.setValue(QStringLiteral("player/autoPlay"), autoPlayCheck_->isChecked());
+
+  settings.beginWriteArray(QStringLiteral("playlist/resumePositions"));
+  int index = 0;
+  for (auto iterator = resumePositions_.cbegin(); iterator != resumePositions_.cend(); ++iterator) {
+    settings.setArrayIndex(index++);
+    settings.setValue(QStringLiteral("path"), iterator.key());
+    settings.setValue(QStringLiteral("time"), iterator.value());
+  }
+  settings.endArray();
+  settings.sync();
+}
+
+QString MainWindow::formattedTime(qint64 milliseconds) const {
+  const qint64 seconds = std::max<qint64>(0, milliseconds) / 1000;
+  const qint64 hours = seconds / 3600;
+  const qint64 minutes = (seconds % 3600) / 60;
+  const qint64 remainder = seconds % 60;
+  return hours > 0
+      ? QString("%1:%2:%3").arg(hours, 2, 10, QLatin1Char('0'))
+            .arg(minutes, 2, 10, QLatin1Char('0')).arg(remainder, 2, 10, QLatin1Char('0'))
+      : QString("%1:%2").arg(minutes, 2, 10, QLatin1Char('0'))
+            .arg(remainder, 2, 10, QLatin1Char('0'));
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+  saveSettings();
+  engine_.close();
+  CommonWindow::closeEvent(event);
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+  if (event->mimeData()->hasUrls()) event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+  QStringList files;
+  for (const QUrl& url : event->mimeData()->urls()) {
+    if (!url.isLocalFile()) continue;
+    const QString path = url.toLocalFile();
+    if (QFileInfo(path).isDir()) {
+      QDirIterator iterator(path, QDir::Files, QDirIterator::Subdirectories);
+      while (iterator.hasNext()) {
+        const QString child = iterator.next();
+        if (PlaylistModel::isSupportedVideo(child) || PlaylistModel::isSupportedImage(child)) {
+          files << child;
+        }
+      }
+    } else {
+      files << path;
+    }
+  }
+  if (!files.isEmpty()) {
+    openMediaFiles(files);
+    event->acceptProposedAction();
+  }
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* event) {
+  if (showingImage_) {
+    if (event->key() == Qt::Key_Left) { imageViewer_->previousImage(); return; }
+    if (event->key() == Qt::Key_Right) { imageViewer_->nextImage(); return; }
+  }
+  switch (event->key()) {
+    case Qt::Key_Space: togglePlayback(); return;
+    case Qt::Key_D: engine_.previousFrame(); return;
+    case Qt::Key_F: engine_.nextFrame(); return;
+    case Qt::Key_Left: previousMedia(); return;
+    case Qt::Key_Right: nextMedia(); return;
+    case Qt::Key_F10: engine_.toggleMute(); volumeSlider_->setValue(engine_.volume()); return;
+    case Qt::Key_F11: volumeSlider_->setValue(std::max(0, volumeSlider_->value() - 18)); return;
+    case Qt::Key_F12: volumeSlider_->setValue(std::min(180, volumeSlider_->value() + 18)); return;
+    case Qt::Key_Escape:
+      if (isFullScreen()) { toggleFullScreen(); return; }
+      break;
+    default: break;
+  }
+  CommonWindow::keyPressEvent(event);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+  auto* eventWidget = qobject_cast<QWidget*>(watched);
+  const bool eventInsideWindow = eventWidget && eventWidget->window() == this;
+  if (eventInsideWindow &&
+      (event->type() == QEvent::MouseMove || event->type() == QEvent::Enter)) {
+    showControlsTemporarily();
+  }
+
+  if ((watched == positionSlider_ || watched == volumeSlider_) &&
+      !static_cast<QWidget*>(watched)->isEnabled()) {
+    switch (event->type()) {
+      case QEvent::MouseButtonPress:
+      case QEvent::MouseButtonRelease:
+      case QEvent::MouseMove:
+      case QEvent::Wheel:
+      case QEvent::KeyPress:
+      case QEvent::KeyRelease:
+        return true;
+      default:
+        break;
+    }
+  }
+
+  if (watched == positionSlider_ && event->type() == QEvent::MouseButtonPress) {
+    auto* mouse = static_cast<QMouseEvent*>(event);
+    if (mouse->button() == Qt::LeftButton && positionSlider_->maximum() > 0) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      const int x = static_cast<int>(mouse->position().x());
+#else
+      const int x = mouse->pos().x();
+#endif
+      positionSlider_->setValue(QStyle::sliderValueFromPosition(
+          positionSlider_->minimum(), positionSlider_->maximum(), x, positionSlider_->width()));
+      engine_.setTime(positionSlider_->value());
+    }
+  }
+
+  if (watched == videoStack_ || watched == yuvWidget_ || watched == nativeWidget_) {
+    if (watched == videoStack_ && event->type() == QEvent::Resize) {
+      layoutControls();
+    }
+    if (event->type() == QEvent::MouseButtonRelease) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton && engine_.isReady()) {
+        togglePlayback();
+        return true;
+      }
+    }
+  }
+  return CommonWindow::eventFilter(watched, event);
+}

@@ -1,0 +1,48 @@
+#pragma once
+
+#include <QModelIndex>
+#include <QWidget>
+
+class QListView;
+class QLabel;
+class PlaylistModel;
+class QPushButton;
+
+class PlaylistPanel final : public QWidget {
+  Q_OBJECT
+
+ public:
+  explicit PlaylistPanel(PlaylistModel* model, QWidget* parent = nullptr);
+  QListView* view() const;
+  void setModel(PlaylistModel* model);
+  void setImageListActive(bool active);
+  void setPlayMode(int mode);
+  int playMode() const;
+  void scrollToCurrent();
+
+ signals:
+  void addFilesRequested();
+  void addFolderRequested();
+  void playRequested(int row);
+  void removeRequested(const QModelIndexList& indexes);
+  void clearRequested();
+  void playModeChanged(int mode);
+  void closeRequested();
+  void listModeRequested(bool images);
+
+ private:
+  void showContextMenu(const QPoint& position);
+
+  PlaylistModel* model_ = nullptr;
+  QListView* view_ = nullptr;
+  QPushButton* modeButton_ = nullptr;
+  QLabel* title_ = nullptr;
+  QPushButton* videoListButton_ = nullptr;
+  QPushButton* imageListButton_ = nullptr;
+  QWidget* playbackFooter_ = nullptr;
+  QPushButton* addFilesButton_ = nullptr;
+  QPushButton* addFolderButton_ = nullptr;
+  QPushButton* removeButton_ = nullptr;
+  QPushButton* clearButton_ = nullptr;
+  int playMode_ = 0;
+};

@@ -1,0 +1,54 @@
+#pragma once
+
+#include <QMainWindow>
+#include <QPoint>
+
+class QLabel;
+class QPushButton;
+class QVBoxLayout;
+class QResizeEvent;
+
+// Reusable top-level window shell. It owns the frameless title bar and window
+// interactions while derived windows only provide their content widget.
+class CommonWindow : public QMainWindow {
+  Q_OBJECT
+
+ public:
+  explicit CommonWindow(QWidget* parent = nullptr);
+  void setWindowContent(QWidget* content);
+  QWidget* titleBar() const;
+
+ protected:
+  bool event(QEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
+
+ private:
+  enum ResizeEdge {
+    NoEdge = 0,
+    LeftEdge = 1,
+    TopEdge = 2,
+    RightEdge = 4,
+    BottomEdge = 8,
+  };
+
+  int edgesAt(const QPoint& localPosition) const;
+  void updateResizeCursor(int edges);
+  void toggleMaximized();
+  void updateTitleBarVisibility();
+  void updateWindowMask();
+
+  QWidget* shell_ = nullptr;
+  QWidget* titleBar_ = nullptr;
+  QLabel* titleLabel_ = nullptr;
+  QPushButton* minimizeButton_ = nullptr;
+  QPushButton* maximizeButton_ = nullptr;
+  QPushButton* closeButton_ = nullptr;
+  QVBoxLayout* shellLayout_ = nullptr;
+  QWidget* content_ = nullptr;
+
+  bool dragging_ = false;
+  int resizingEdges_ = NoEdge;
+  QPoint pressGlobalPosition_;
+  QRect pressGeometry_;
+};

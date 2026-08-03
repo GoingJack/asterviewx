@@ -1,0 +1,33 @@
+<RCC>
+  <qresource prefix="/player-icons">
+    <file alias="play.svg">icons/play.svg</file>
+    <file alias="pause.svg">icons/pause.svg</file>
+    <file alias="volume.svg">icons/volume.svg</file>
+    <file alias="volume-off.svg">icons/volume-off.svg</file>
+    <file alias="previous.svg">icons/previous.svg</file>
+    <file alias="next.svg">icons/next.svg</file>
+    <file alias="capture.svg">icons/capture.svg</file>
+    <file alias="record.svg">icons/record.svg</file>
+    <file alias="record-settings.svg">icons/record-settings.svg</file>
+    <file alias="fullscreen.svg">icons/fullscreen.svg</file>
+    <file alias="folder.svg">icons/folder.svg</file>
+    <file alias="more.svg">icons/more.svg</file>
+    <file alias="stop.svg">icons/stop.svg</file>
+    <file alias="playlist.svg">icons/playlist.svg</file>
+    <file alias="close.svg">icons/close.svg</file>
+    <file alias="image-previous.svg">icons/image-previous.svg</file>
+    <file alias="image-next.svg">icons/image-next.svg</file>
+    <file alias="zoom-in.svg">icons/zoom-in.svg</file>
+    <file alias="zoom-out.svg">icons/zoom-out.svg</file>
+    <file alias="fit.svg">icons/fit.svg</file>
+    <file alias="actual-size.svg">icons/actual-size.svg</file>
+    <file alias="rotate-left.svg">icons/rotate-left.svg</file>
+    <file alias="rotate-right.svg">icons/rotate-right.svg</file>
+    <file alias="copy.svg">icons/copy.svg</file>
+    <file alias="download.svg">icons/download.svg</file>
+    <file alias="add.svg">icons/add.svg</file>
+    <file alias="remove.svg">icons/remove.svg</file>
+    <file alias="clear.svg">icons/clear.svg</file>
+    <file alias="repeat.svg">icons/repeat.svg</file>
+  </qresource>
+</RCC>
