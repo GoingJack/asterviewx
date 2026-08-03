@@ -51,6 +51,10 @@ add_executable(asterviewx
 )
 
 if(APPLE)
+  set(ASTER_VIEW_X_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.icns")
+  set_source_files_properties("${ASTER_VIEW_X_APP_ICON}" PROPERTIES
+    MACOSX_PACKAGE_LOCATION "Resources")
+  target_sources(asterviewx PRIVATE "${ASTER_VIEW_X_APP_ICON}")
   target_sources(asterviewx PRIVATE
     src/ScreenRecorderService_mac.mm
     src/ScreenSelectionOverlay_mac.mm
@@ -83,6 +87,8 @@ endif()
 
 if(APPLE)
   set_target_properties(asterviewx PROPERTIES
+    MACOSX_BUNDLE TRUE
+    MACOSX_BUNDLE_ICON_FILE "AsterViewX.icns"
     BUILD_RPATH "${LIBVLC_LIBRARY_DIR}"
     INSTALL_RPATH "@executable_path/../Frameworks"
   )
