@@ -1,4 +1,6 @@
 /build/
+/build-vs/
+/third_party/
 /.idea/
 /.vscode/
 .DS_Store

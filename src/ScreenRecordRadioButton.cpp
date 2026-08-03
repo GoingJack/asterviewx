@@ -79,7 +79,11 @@ void ScreenRecordRadioButton::paintEvent(QPaintEvent*) {
                    Qt::AlignVCenter | Qt::AlignLeft, text_);
 }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 void ScreenRecordRadioButton::enterEvent(QEnterEvent* event) { hovered_ = true; update(); QWidget::enterEvent(event); }
+#else
+void ScreenRecordRadioButton::enterEvent(QEvent* event) { hovered_ = true; update(); QWidget::enterEvent(event); }
+#endif
 void ScreenRecordRadioButton::leaveEvent(QEvent* event) { hovered_ = false; update(); QWidget::leaveEvent(event); }
 void ScreenRecordRadioButton::mouseReleaseEvent(QMouseEvent* event) {
   if (event->button() == Qt::LeftButton && rect().contains(event->pos()) && isEnabled()) emit clicked();

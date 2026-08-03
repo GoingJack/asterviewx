@@ -12,7 +12,12 @@ endif()
 if(APPLE)
   list(APPEND _vlc_roots "/Applications/VLC.app/Contents/MacOS" "/opt/homebrew" "/usr/local")
 elseif(WIN32)
-  list(APPEND _vlc_roots "$ENV{ProgramFiles}/VideoLAN/VLC" "$ENV{ProgramFiles(x86)}/VideoLAN/VLC")
+  # CMake cannot parse an environment-variable reference whose name contains
+  # parentheses (for example, ProgramFiles(x86)).  ProgramFiles covers the
+  # native installation location; callers can use VLC_ROOT for custom paths.
+  if(DEFINED ENV{ProgramFiles})
+    list(APPEND _vlc_roots "$ENV{ProgramFiles}/VideoLAN/VLC")
+  endif()
 else()
   list(APPEND _vlc_roots "/usr" "/usr/local")
 endif()
@@ -35,7 +40,11 @@ set(_vlc_include_hints)
 set(_vlc_library_hints)
 set(_vlc_plugin_hints)
 foreach(_root IN LISTS _vlc_roots)
-  list(APPEND _vlc_include_hints "${_root}/include" "${_root}/sdk/include")
+  list(APPEND _vlc_include_hints
+    "${_root}/include"
+    "${_root}/sdk/include"
+    "${_root}/sdk/include/vlc"
+  )
   list(APPEND _vlc_library_hints
     "${_root}/lib"
     "${_root}/lib/${_vlc_arch_dir}"
@@ -48,8 +57,10 @@ foreach(_root IN LISTS _vlc_roots)
 endforeach()
 
 find_path(LIBVLC_INCLUDE_DIR NAMES vlc.h libvlc.h HINTS ${_vlc_include_hints})
-find_library(LIBVLC_LIBRARY NAMES vlc libvlc HINTS ${_vlc_library_hints})
-find_library(LIBVLCCORE_LIBRARY NAMES vlccore libvlccore HINTS ${_vlc_library_hints})
+# VLC's Windows SDK also ships tiny vlc.lib/vlccore.lib placeholder files.
+# Prefer the real MSVC import libraries, libvlc.lib and libvlccore.lib.
+find_library(LIBVLC_LIBRARY NAMES libvlc vlc HINTS ${_vlc_library_hints})
+find_library(LIBVLCCORE_LIBRARY NAMES libvlccore vlccore HINTS ${_vlc_library_hints})
 find_path(LIBVLC_PLUGIN_DIR NAMES libdummy_plugin.dylib libdummy_plugin.so libdummy_plugin.dll
   HINTS ${_vlc_plugin_hints} NO_DEFAULT_PATH)
 

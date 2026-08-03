@@ -119,7 +119,10 @@ class ScreenRecorderImpl {
  private:
   void run() {
     HRESULT result = MFStartup(MF_VERSION);
-    if (FAILED(result)) return fail(hresultMessage(QObject::tr("Unable to start Windows media services"), result));
+    if (FAILED(result)) {
+      fail(hresultMessage(QObject::tr("Unable to start Windows media services"), result));
+      return;
+    }
     bool mediaFoundationStarted = true;
     try {
       winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -341,7 +344,7 @@ class ScreenRecorderImpl {
   std::atomic_bool failed_{false};
   std::atomic_bool failureReported_{false};
   bool writerStarted_ = false;
-  UINT32 streamIndex_ = 0;
+  DWORD streamIndex_ = 0;
   quint64 frameIndex_ = 0;
   winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice direct3dDevice_{nullptr};
   winrt::Windows::Graphics::Capture::GraphicsCaptureItem captureItem_{nullptr};

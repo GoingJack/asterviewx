@@ -89,6 +89,11 @@ elseif(WIN32)
 endif()
 
 target_include_directories(asterviewx PRIVATE ${LIBVLC_INCLUDE_DIRS})
+if(MSVC)
+  # Source files contain UTF-8 UI strings; MSVC otherwise decodes them using
+  # the active Windows code page.
+  target_compile_options(asterviewx PRIVATE /utf-8)
+endif()
 target_link_libraries(asterviewx PRIVATE
   ${QT_PACKAGE}::Widgets
   ${QT_PACKAGE}::OpenGL

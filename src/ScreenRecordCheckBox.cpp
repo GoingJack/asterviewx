@@ -1,5 +1,6 @@
 #include "ScreenRecordCheckBox.h"
 
+#include <QEvent>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -32,7 +33,11 @@ void ScreenRecordCheckBox::paintEvent(QPaintEvent*) {
   p.setPen(isEnabled() ? QColor("#242833") : QColor("#a8aeba"));
   p.drawText(QRect(kBox + kGap, 0, width() - kBox - kGap, height()), Qt::AlignVCenter, text_);
 }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 void ScreenRecordCheckBox::enterEvent(QEnterEvent* e) { hovered_ = true; update(); QWidget::enterEvent(e); }
+#else
+void ScreenRecordCheckBox::enterEvent(QEvent* e) { hovered_ = true; update(); QWidget::enterEvent(e); }
+#endif
 void ScreenRecordCheckBox::leaveEvent(QEvent* e) { hovered_ = false; update(); QWidget::leaveEvent(e); }
 void ScreenRecordCheckBox::mouseReleaseEvent(QMouseEvent* e) {
   if (e->button() == Qt::LeftButton && rect().contains(e->pos()) && isEnabled()) {

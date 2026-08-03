@@ -32,6 +32,7 @@
 #include <QPushButton>
 #include <QPropertyAnimation>
 #include <QRandomGenerator>
+#include <QScreen>
 #include <QSettings>
 #include <QSlider>
 #include <QStackedWidget>
