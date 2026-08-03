@@ -67,6 +67,25 @@ if(APPLE)
     "-framework ScreenCaptureKit"
     "-framework VideoToolbox"
   )
+elseif(WIN32)
+  target_sources(asterviewx PRIVATE
+    src/ScreenRecorderService_win.cpp
+  )
+  # Windows Graphics Capture supplies the desktop frames; Media Foundation
+  # performs the H.264/MP4 encoding without a bundled FFmpeg runtime.
+  target_link_libraries(asterviewx PRIVATE
+    d3d11
+    dxgi
+    windowsapp
+    mfplat
+    mfreadwrite
+    mfuuid
+    ole32
+  )
+  target_compile_definitions(asterviewx PRIVATE
+    WINVER=0x0A00
+    _WIN32_WINNT=0x0A00
+  )
 endif()
 
 target_include_directories(asterviewx PRIVATE ${LIBVLC_INCLUDE_DIRS})

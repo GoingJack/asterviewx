@@ -1,6 +1,6 @@
 #include "ScreenRecorderService.h"
 
-#ifndef Q_OS_MACOS
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 
 class ScreenRecorderImpl {
  public:
@@ -30,4 +30,4 @@ bool ScreenRecorderService::start(QScreen*, const QRect&, const QString&, int, b
 
 void ScreenRecorderService::stop() {}
 
-#endif  // Q_OS_MACOS
+#endif  // !Q_OS_MACOS && !Q_OS_WIN

@@ -20,7 +20,7 @@
 - 保持视频宽高比
 - libVLC 状态、错误、首帧和进度通知
 - Windows、macOS、Linux 平台窗口绑定
-- macOS 选区录屏为 H.264 MP4；完成后自动加入播放列表
+- macOS 与 Windows 选区录屏为 H.264 MP4；完成后自动加入播放列表
 
 不包含下载进度等依赖外部消息业务的界面状态。
 
@@ -75,6 +75,8 @@ export VLC_PLUGIN_PATH=/path/to/vlc/plugins
 
 Windows 可以将 `VLC_ROOT` 指向 VLC SDK 或 VLC 安装目录。Linux 推荐安装发行版的
 `libvlc-dev`/`vlc-devel`，然后直接运行 CMake；也可以显式传入 `VLC_ROOT`。
+Windows 录屏需要 Windows 10 1903（build 18362）或更新版本，以及对应版本的
+Windows SDK（含 C++/WinRT 头文件）。
 
 ## 录屏
 
@@ -83,12 +85,12 @@ Windows 可以将 `VLC_ROOT` 指向 VLC SDK 或 VLC 安装目录。Linux 推荐�
 进入透明选区遮罩；拖拽后可在右下角工具栏开始、取消或停止录制。录制文件保存到
 系统“影片”目录（不可用时保存到用户主目录），并会自动加入播放列表。
 
-当前独立版实现使用 macOS `AVCaptureScreenInput` 采集屏幕，并由
-`AVAssetWriter` 使用系统 H.264 编码器写入 MP4。GIF 选项在初始化窗口中会显示为
+macOS 使用 `ScreenCaptureKit` 采集屏幕，并由 `AVAssetWriter` 使用系统 H.264
+编码器写入 MP4；Windows 使用 Windows Graphics Capture（Windows 10 1903+）采集，
+并由 Media Foundation 写入 H.264 MP4。GIF 选项在初始化窗口中会显示为
 “coming soon”，防止误选不可用的格式。首次使用时需要在系统设置中授予该应用
-“屏幕录制”权限。系统音频、GIF、ScreenCaptureKit 的可选后端，以及
-Windows 的 WGC/WASAPI 后端仍未移植；这些能力依赖额外的 FFmpeg
-发行包和基础设施，不能作为本项目的无依赖代码直接带入。
+“屏幕录制”权限。系统音频与 GIF 暂未实现；旧项目的 WASAPI + FFmpeg 音频混流
+依赖并未引入这个独立工程。
 
 ## 快捷键
 

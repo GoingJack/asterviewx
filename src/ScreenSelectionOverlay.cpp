@@ -113,6 +113,12 @@ void ScreenSelectionOverlay::setRecording(bool recording) {
 #ifdef Q_OS_MACOS
     setScreenRecordingOverlayClickThrough(winId(), true);
 #endif
+#ifdef Q_OS_WIN
+    // WGC cannot exclude an arbitrary Qt window from a monitor capture.  The
+    // small detached toolbar remains available for stopping the recording,
+    // while hiding the selection mask prevents it becoming part of the MP4.
+    hide();
+#endif
   }
   else {
     durationTimer_->stop();
