@@ -188,7 +188,10 @@ bool PlaylistModel::removeRows(int row, int count, const QModelIndex& parent) {
   const QString currentPath = fileAt(currentIndex_);
   const bool removedCurrent = currentIndex_ >= row && currentIndex_ < row + count;
   beginRemoveRows({}, row, row + count - 1);
-  for (int i = 0; i < count; ++i) items_.removeAt(row);
+  for (int i = 0; i < count; ++i) {
+    knownPaths_.remove(items_[row].filePath);
+    items_.removeAt(row);
+  }
   endRemoveRows();
   restoreCurrentPath(removedCurrent ? QString() : currentPath,
                      items_.isEmpty() ? -1 : std::min(row, static_cast<int>(items_.size()) - 1));
@@ -196,15 +199,14 @@ bool PlaylistModel::removeRows(int row, int count, const QModelIndex& parent) {
 }
 
 int PlaylistModel::addFiles(const QStringList& files, bool keepMissing, bool images) {
-  QSet<QString> known;
-  for (const Item& item : items_) known.insert(item.filePath);
   QVector<Item> additions;
+  additions.reserve(files.size());
   for (const QString& path : files) {
     const QString normalized = normalizedPath(path);
-    if (normalized.isEmpty() || known.contains(normalized)) continue;
+    if (normalized.isEmpty() || knownPaths_.contains(normalized)) continue;
     if ((!QFileInfo::exists(normalized) && !keepMissing) ||
         !(images ? isSupportedImage(normalized) : isSupportedVideo(normalized))) continue;
-    known.insert(normalized);
+    knownPaths_.insert(normalized);
     additions.push_back({normalized, 0});
   }
   if (additions.isEmpty()) return -1;
@@ -220,6 +222,7 @@ void PlaylistModel::clear() {
   if (items_.isEmpty()) return;
   beginResetModel();
   items_.clear();
+  knownPaths_.clear();
   currentIndex_ = -1;
   endResetModel();
   emit currentIndexChanged(-1);
@@ -244,6 +247,8 @@ QVector<PlaylistModel::Item> PlaylistModel::items() const { return items_; }
 void PlaylistModel::setItems(const QVector<Item>& items) {
   beginResetModel();
   items_ = items;
+  knownPaths_.clear();
+  for (const Item& item : items_) knownPaths_.insert(item.filePath);
   currentIndex_ = items_.isEmpty() ? -1 : 0;
   endResetModel();
   emit currentIndexChanged(currentIndex_);

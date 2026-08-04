@@ -27,6 +27,8 @@ add_executable(asterviewx
   src/MainWindow.h
   src/ImageViewerWindow.cpp
   src/ImageViewerWindow.h
+  src/FolderScanner.cpp
+  src/FolderScanner.h
   src/PlaylistModel.cpp
   src/PlaylistModel.h
   src/PlaylistPanel.cpp

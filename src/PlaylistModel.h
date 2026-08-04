@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QStringList>
+#include <QSet>
 #include <QVector>
 
 class PlaylistModel final : public QAbstractListModel {
@@ -34,6 +35,8 @@ class PlaylistModel final : public QAbstractListModel {
                 const QModelIndex& destinationParent, int destinationChild) override;
   bool removeRows(int row, int count, const QModelIndex& parent = {}) override;
 
+  // Inserts one model batch. It stores file metadata only and never opens an
+  // image or creates a thumbnail.
   int addFiles(const QStringList& files, bool keepMissing = false, bool images = false);
   void clear();
   QString fileAt(int row) const;
@@ -56,5 +59,6 @@ class PlaylistModel final : public QAbstractListModel {
   void restoreCurrentPath(const QString& path, int fallback = -1);
 
   QVector<Item> items_;
+  QSet<QString> knownPaths_;
   int currentIndex_ = -1;
 };

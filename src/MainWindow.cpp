@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "ImageViewerWindow.h"
+#include "FolderScanner.h"
 #include "PlaylistModel.h"
 #include "PlaylistPanel.h"
 #include "ScreenSelectionOverlay.h"
@@ -35,6 +36,7 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QSettings>
+#include <QSet>
 #include <QSlider>
 #include <QShowEvent>
 #include <QStackedWidget>
@@ -248,6 +250,10 @@ void MainWindow::buildUi() {
     if (controlsOpacity_->opacity() <= 0.01) controls_->hide();
   });
   controlsHideTimer_->start();
+  settingsSaveTimer_ = new QTimer(this);
+  settingsSaveTimer_->setSingleShot(true);
+  settingsSaveTimer_->setInterval(350);
+  connect(settingsSaveTimer_, &QTimer::timeout, this, &MainWindow::saveSettings);
   videoStack_->installEventFilter(this);
   yuvWidget_->installEventFilter(this);
   nativeWidget_->installEventFilter(this);
@@ -337,10 +343,10 @@ void MainWindow::connectSignals() {
   connect(playlistModel_, &PlaylistModel::currentIndexChanged, this, [this] {
     syncControlAvailability();
     if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
-    if (!restoringSettings_) saveSettings();
+    if (!restoringSettings_) scheduleSaveSettings();
   });
   const auto persistPlaylist = [this] {
-    if (!restoringSettings_) saveSettings();
+    if (!restoringSettings_) scheduleSaveSettings();
   };
   connect(playlistModel_, &QAbstractItemModel::rowsInserted, this, persistPlaylist);
   connect(playlistModel_, &QAbstractItemModel::rowsRemoved, this, persistPlaylist);
@@ -364,7 +370,7 @@ void MainWindow::connectSignals() {
   connect(playlistPanel_, &PlaylistPanel::closeRequested, this, &MainWindow::togglePlaylistPanel);
   connect(playlistPanel_, &PlaylistPanel::playModeChanged, this, [this](int mode) {
     playMode_ = static_cast<PlayMode>(std::clamp(mode, 0, 3));
-    if (!restoringSettings_) saveSettings();
+    if (!restoringSettings_) scheduleSaveSettings();
   });
   connect(playlistPanel_, &PlaylistPanel::listModeRequested, this, &MainWindow::setListMode);
   connect(imageViewer_, &ImageViewerWindow::openImagesRequested, this,
@@ -376,9 +382,9 @@ void MainWindow::connectSignals() {
   });
   connect(imageModel_, &PlaylistModel::currentIndexChanged, this, [this] {
     if (playlistPanel_->isVisible() && showingImageList_) playlistPanel_->scrollToCurrent();
-    if (!restoringSettings_) saveSettings();
+    if (!restoringSettings_) scheduleSaveSettings();
   });
-  const auto persistImages = [this] { if (!restoringSettings_) saveSettings(); };
+  const auto persistImages = [this] { if (!restoringSettings_) scheduleSaveSettings(); };
   connect(imageModel_, &QAbstractItemModel::rowsInserted, this, persistImages);
   connect(imageModel_, &QAbstractItemModel::rowsRemoved, this, persistImages);
   connect(imageModel_, &QAbstractItemModel::rowsMoved, this, persistImages);
@@ -406,15 +412,34 @@ void MainWindow::addFolder() {
   const QString directory = QFileDialog::getExistingDirectory(
       this, showingImageList_ ? tr("Add image folder") : tr("Add video folder"));
   if (directory.isEmpty()) return;
-  QStringList files;
-  QDirIterator iterator(directory, QDir::Files, QDirIterator::Subdirectories);
-  while (iterator.hasNext()) {
-    const QString path = iterator.next();
-    if (showingImageList_ ? PlaylistModel::isSupportedImage(path)
-                          : PlaylistModel::isSupportedVideo(path)) files << path;
-  }
-  if (showingImageList_) addToImageList(files, imageModel_->rowCount() == 0);
-  else addToPlaylist(files, playlistModel_->rowCount() == 0);
+  scanFolder(directory, showingImageList_,
+             showingImageList_ ? imageModel_->rowCount() == 0
+                               : playlistModel_->rowCount() == 0);
+}
+
+void MainWindow::scanFolder(const QString& directory, bool images, bool showFirstAdded) {
+  auto* scanner = new FolderScanner(directory, images, this);
+  folderScanners_.insert(scanner);
+  // Delivery to this QObject is queued, so all model mutations happen on the
+  // GUI thread in 256-item batches instead of while the directory is scanned.
+  connect(scanner, &FolderScanner::pathsFound, this,
+          [this, scanner, images, showFirstAdded](const QStringList& paths) {
+            PlaylistModel* model = images ? imageModel_ : playlistModel_;
+            const int first = model->addFiles(paths, false, images);
+            if (first < 0) return;
+            syncControlAvailability();
+            if (showFirstAdded && model->currentIndex() == first) {
+              if (images) showImageIndex(first);
+              else playPlaylistIndex(first, false);
+            } else if (playlistPanel_->isVisible() && showingImageList_ == images) {
+              playlistPanel_->scrollToCurrent();
+            }
+          });
+  connect(scanner, &FolderScanner::scanFinished, this, [this, scanner] {
+    folderScanners_.remove(scanner);
+  });
+  connect(scanner, &QThread::finished, scanner, &QObject::deleteLater);
+  scanner->start(QThread::LowPriority);
 }
 
 void MainWindow::addToPlaylist(const QStringList& files, bool playFirstAdded) {
@@ -1113,6 +1138,14 @@ void MainWindow::saveSettings() {
   settings.sync();
 }
 
+void MainWindow::scheduleSaveSettings() {
+  if (!settingsSaveTimer_) {
+    saveSettings();
+    return;
+  }
+  settingsSaveTimer_->start();
+}
+
 QString MainWindow::formattedTime(qint64 milliseconds) const {
   const qint64 seconds = std::max<qint64>(0, milliseconds) / 1000;
   const qint64 hours = seconds / 3600;
@@ -1126,6 +1159,9 @@ QString MainWindow::formattedTime(qint64 milliseconds) const {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+  for (FolderScanner* scanner : folderScanners_) scanner->requestInterruption();
+  for (FolderScanner* scanner : folderScanners_) scanner->wait();
+  folderScanners_.clear();
   saveSettings();
   engine_.close();
   CommonWindow::closeEvent(event);
@@ -1141,13 +1177,10 @@ void MainWindow::dropEvent(QDropEvent* event) {
     if (!url.isLocalFile()) continue;
     const QString path = url.toLocalFile();
     if (QFileInfo(path).isDir()) {
-      QDirIterator iterator(path, QDir::Files, QDirIterator::Subdirectories);
-      while (iterator.hasNext()) {
-        const QString child = iterator.next();
-        if (PlaylistModel::isSupportedVideo(child) || PlaylistModel::isSupportedImage(child)) {
-          files << child;
-        }
-      }
+      // Folder drops may contain a large number of files; scan each media
+      // type asynchronously instead of blocking the drop event.
+      scanFolder(path, false, playlistModel_->rowCount() == 0);
+      scanFolder(path, true, imageModel_->rowCount() == 0);
     } else {
       files << path;
     }

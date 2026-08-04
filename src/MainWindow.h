@@ -19,6 +19,7 @@ class QGraphicsOpacityEffect;
 class QKeyEvent;
 class QLabel;
 class ImageViewerWindow;
+class FolderScanner;
 class QListView;
 class PlaylistModel;
 class PlaylistPanel;
@@ -80,6 +81,7 @@ class MainWindow final : public CommonWindow {
   void connectSignals();
   void addToPlaylist(const QStringList& files, bool playFirstAdded);
   void addToImageList(const QStringList& files, bool showFirstAdded);
+  void scanFolder(const QString& directory, bool images, bool showFirstAdded);
   void playPlaylistIndex(int index, bool forcePlay = true);
   void showImageIndex(int index);
   void setListMode(bool images);
@@ -91,6 +93,7 @@ class MainWindow final : public CommonWindow {
   int adjacentIndex(bool forward, bool automatic) const;
   void restoreSettings();
   void saveSettings();
+  void scheduleSaveSettings();
   void toggleFullScreen();
   QString formattedTime(qint64 milliseconds) const;
   VideoEngine::RenderMode selectedRenderMode() const;
@@ -150,4 +153,6 @@ class MainWindow final : public CommonWindow {
   int controlsIdleTimeMs_ = 0;
   int collapsedMinimumWidth_ = 640;
   bool restoringSettings_ = false;
+  QTimer* settingsSaveTimer_ = nullptr;
+  QSet<FolderScanner*> folderScanners_;
 };
