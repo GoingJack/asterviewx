@@ -111,8 +111,8 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
   fps_ = 0.0f;
   firstFramePending_ = true;
 
-  const QByteArray nativePath = QFile::encodeName(currentFile_);
-  media_ = libvlc_media_new_path(instance_, nativePath.constData());
+  const QByteArray mediaLocation = QUrl::fromLocalFile(currentFile_).toEncoded();
+  media_ = libvlc_media_new_location(instance_, mediaLocation.constData());
   if (!media_) {
     const QString error = lastError(tr("Unable to create media"));
     emit loadFailed(error);
