@@ -1,6 +1,7 @@
 #include "PlaylistPanel.h"
 
 #include "PlaylistModel.h"
+#include "ThumbnailLoader.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -17,11 +18,14 @@
 #include <QPushButton>
 #include <QStyledItemDelegate>
 #include <QStyle>
+#include <QScrollBar>
+#include <QTimer>
 #include <QToolTip>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
 
 namespace {
 
@@ -44,12 +48,14 @@ QString durationText(qint64 milliseconds) {
 
 class PlaylistItemDelegate final : public QStyledItemDelegate {
  public:
-  using QStyledItemDelegate::QStyledItemDelegate;
+  explicit PlaylistItemDelegate(std::function<QPixmap(const QString&)> thumbnail,
+                                QObject* parent = nullptr)
+      : QStyledItemDelegate(parent), thumbnail_(std::move(thumbnail)) {}
 
   QSize sizeHint(const QStyleOptionViewItem& option,
                  const QModelIndex& index) const override {
     QSize size = QStyledItemDelegate::sizeHint(option, index);
-    size.setHeight(54);
+    size.setHeight(option.widget && option.widget->property("imageList").toBool() ? 60 : 54);
     if (option.widget) size.setWidth(option.widget->width());
     return size;
   }
@@ -69,11 +75,32 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
     const bool imageList = widget && widget->property("imageList").toBool();
     QRect content = sourceOption.rect.adjusted(10, 5, -8, -5);
     if (widget) content.setRight(std::min(content.right(), widget->width() - 12));
-    const QRect titleRect(content.left(), content.top(), content.width(), 24);
-    const QRect detailRect(content.left(), content.top() + 25, content.width(), 18);
     const QString fileName = QFileInfo(
         index.data(PlaylistModel::FilePathRole).toString()).fileName();
     const QString title = (current ? QStringLiteral("▶  ") : QString()) + fileName;
+
+    if (imageList) {
+      const QRect thumbRect(content.left(), content.top(), 48, 48);
+      const QPixmap thumbnail = thumbnail_(index.data(PlaylistModel::FilePathRole).toString());
+      painter->save();
+      painter->setRenderHint(QPainter::SmoothPixmapTransform);
+      painter->setBrush(QColor(43, 45, 52));
+      painter->setPen(Qt::NoPen);
+      painter->drawRoundedRect(thumbRect, 4, 4);
+      if (!thumbnail.isNull()) {
+        const QSize scaled = thumbnail.size().scaled(thumbRect.size(), Qt::KeepAspectRatio);
+        const QRect target(QPoint(thumbRect.center().x() - scaled.width() / 2,
+                                  thumbRect.center().y() - scaled.height() / 2), scaled);
+        painter->drawPixmap(target, thumbnail);
+      } else {
+        painter->setPen(QColor(151, 155, 168));
+        painter->drawText(thumbRect, Qt::AlignCenter, QStringLiteral("▧"));
+      }
+      painter->restore();
+      content.setLeft(thumbRect.right() + 9);
+    }
+    const QRect titleRect(content.left(), content.top(), content.width(), 24);
+    const QRect detailRect(content.left(), content.top() + 25, content.width(), 18);
 
     painter->save();
     painter->setPen(selected ? option.palette.highlightedText().color()
@@ -109,6 +136,9 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
     QToolTip::showText(event->globalPos(), fileName, view, option.rect);
     return true;
   }
+
+ private:
+  std::function<QPixmap(const QString&)> thumbnail_;
 };
 
 }  // namespace
@@ -182,7 +212,8 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
 
   view_ = new QListView(this);
   view_->setModel(model_);
-  view_->setItemDelegate(new PlaylistItemDelegate(view_));
+  view_->setItemDelegate(new PlaylistItemDelegate(
+      [this](const QString& path) { return thumbnailForPath(path); }, view_));
   view_->setSelectionMode(QAbstractItemView::ExtendedSelection);
   view_->setDragDropMode(QAbstractItemView::InternalMove);
   view_->setDefaultDropAction(Qt::MoveAction);
@@ -192,8 +223,16 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   view_->setWrapping(false);
   view_->setUniformItemSizes(true);
+  view_->setLayoutMode(QListView::Batched);
+  view_->setBatchSize(256);
+  view_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   view_->setResizeMode(QListView::Fixed);
   layout->addWidget(view_, 1);
+  thumbnailLoader_ = new ThumbnailLoader(this);
+  connect(thumbnailLoader_, &ThumbnailLoader::thumbnailReady, this,
+          [this](const QString& path, const QImage& image) { cacheThumbnail(path, image); });
+  connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this,
+          [this](int) { requestVisibleThumbnails(); });
 
   const auto makeIconButton = [this](const QString& icon, const QString& tooltip) {
     auto* button = new QPushButton(this);
@@ -259,6 +298,7 @@ void PlaylistPanel::setModel(PlaylistModel* model) {
   if (!model || model_ == model) return;
   model_ = model;
   view_->setModel(model_);
+  QTimer::singleShot(0, this, &PlaylistPanel::requestVisibleThumbnails);
 }
 
 void PlaylistPanel::setImageListActive(bool active) {
@@ -271,6 +311,53 @@ void PlaylistPanel::setImageListActive(bool active) {
   playbackFooter_->show();
   modeButton_->setEnabled(!active);
   modeButton_->setVisible(!active);
+  if (active) QTimer::singleShot(0, this, &PlaylistPanel::requestVisibleThumbnails);
+}
+
+bool PlaylistPanel::event(QEvent* event) {
+  const bool result = QWidget::event(event);
+  if (event->type() == QEvent::Show || event->type() == QEvent::Resize) {
+    QTimer::singleShot(0, this, &PlaylistPanel::requestVisibleThumbnails);
+  }
+  return result;
+}
+
+void PlaylistPanel::requestVisibleThumbnails() {
+  if (!thumbnailLoader_ || !view_->property("imageList").toBool() || !model_ ||
+      model_->rowCount() == 0 || view_->viewport()->height() <= 0) return;
+  const QModelIndex firstIndex = view_->indexAt(QPoint(1, 1));
+  const QModelIndex lastIndex = view_->indexAt(QPoint(1, view_->viewport()->height() - 1));
+  const int first = firstIndex.isValid() ? firstIndex.row() : 0;
+  const int last = lastIndex.isValid() ? lastIndex.row() : first + 12;
+  constexpr int kPrefetchRows = 10;
+  const int start = std::max(0, first - kPrefetchRows);
+  const int end = std::min(model_->rowCount() - 1, last + kPrefetchRows);
+  for (int row = start; row <= end; ++row) {
+    const QString path = model_->fileAt(row);
+    if (!thumbnails_.contains(path) && !unavailableThumbnails_.contains(path))
+      thumbnailLoader_->request(path);
+  }
+}
+
+QPixmap PlaylistPanel::thumbnailForPath(const QString& path) const {
+  return thumbnails_.value(path);
+}
+
+void PlaylistPanel::cacheThumbnail(const QString& path, const QImage& image) {
+  if (!view_->property("imageList").toBool()) return;
+  if (image.isNull()) {
+    unavailableThumbnails_.insert(path);
+  } else {
+    thumbnails_.insert(path, QPixmap::fromImage(image));
+    thumbnailLru_.removeAll(path);
+    thumbnailLru_.append(path);
+    constexpr int kMaximumThumbnails = 300;
+    while (thumbnailLru_.size() > kMaximumThumbnails) {
+      thumbnails_.remove(thumbnailLru_.takeFirst());
+    }
+  }
+  const int row = model_->indexOf(path);
+  if (row >= 0) view_->update(model_->index(row));
 }
 
 void PlaylistPanel::setPlayMode(int mode) {

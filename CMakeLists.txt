@@ -33,6 +33,8 @@ add_executable(asterviewx
   src/PlaylistModel.h
   src/PlaylistPanel.cpp
   src/PlaylistPanel.h
+  src/ThumbnailLoader.cpp
+  src/ThumbnailLoader.h
   src/ScreenRecorderService.cpp
   src/ScreenRecorderService.h
   src/ScreenRecordOptions.h

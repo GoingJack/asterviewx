@@ -1,12 +1,16 @@
 #pragma once
 
 #include <QModelIndex>
+#include <QHash>
+#include <QPixmap>
+#include <QSet>
 #include <QWidget>
 
 class QListView;
 class QLabel;
 class PlaylistModel;
 class QPushButton;
+class ThumbnailLoader;
 
 class PlaylistPanel final : public QWidget {
   Q_OBJECT
@@ -20,6 +24,9 @@ class PlaylistPanel final : public QWidget {
   int playMode() const;
   void scrollToCurrent();
 
+ protected:
+  bool event(QEvent* event) override;
+
  signals:
   void addFilesRequested();
   void addFolderRequested();
@@ -32,6 +39,9 @@ class PlaylistPanel final : public QWidget {
 
  private:
   void showContextMenu(const QPoint& position);
+  void requestVisibleThumbnails();
+  QPixmap thumbnailForPath(const QString& path) const;
+  void cacheThumbnail(const QString& path, const QImage& image);
 
   PlaylistModel* model_ = nullptr;
   QListView* view_ = nullptr;
@@ -45,4 +55,8 @@ class PlaylistPanel final : public QWidget {
   QPushButton* removeButton_ = nullptr;
   QPushButton* clearButton_ = nullptr;
   int playMode_ = 0;
+  ThumbnailLoader* thumbnailLoader_ = nullptr;
+  QHash<QString, QPixmap> thumbnails_;
+  QList<QString> thumbnailLru_;
+  QSet<QString> unavailableThumbnails_;
 };
