@@ -140,6 +140,10 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   setMouseTracking(true);
 #ifdef Q_OS_WIN
   initializeNativeWindow();
+  // Qt may update HWND styles while the top-level window is first shown.
+  // Reapply the native resize frame afterwards, matching stellar-desktop's
+  // deferred initWindowStyle() behavior.
+  QTimer::singleShot(0, this, &CommonWindow::initializeNativeWindow);
 #endif
 }
 
@@ -174,6 +178,9 @@ bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
 #ifdef Q_OS_MACOS
   return QMainWindow::eventFilter(watched, event);
 #elif defined(Q_OS_WIN)
+  // Windows resize is handled entirely by WM_NCHITTEST below. Keep this
+  // filter local to the title bar so ordinary application mouse events never
+  // enter the window-management hot path.
   if (watched == titleBar_) {
     if (event->type() == QEvent::MouseButtonDblClick) {
       toggleMaximized();
@@ -183,6 +190,19 @@ bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
       auto* mouse = static_cast<QMouseEvent*>(event);
       if (mouse->button() == Qt::LeftButton && !isMaximized() &&
           !isFullScreen()) {
+        // The top frame is intentionally returned to the Qt client area by
+        // WM_NCCALCSIZE. Some Qt/Windows combinations consequently deliver a
+        // client mouse press even after WM_NCHITTEST reported HTTOP. Prefer a
+        // native resize before arming title-bar movement in that narrow band.
+        const int resizeEdges = edgesAt(titleBar_->mapTo(this, mouse->pos()));
+        if (resizeEdges != NoEdge && windowHandle()) {
+          Qt::Edges edges;
+          if (resizeEdges & LeftEdge) edges |= Qt::LeftEdge;
+          if (resizeEdges & TopEdge) edges |= Qt::TopEdge;
+          if (resizeEdges & RightEdge) edges |= Qt::RightEdge;
+          if (resizeEdges & BottomEdge) edges |= Qt::BottomEdge;
+          if (windowHandle()->startSystemResize(edges)) return true;
+        }
         dragging_ = true;
       }
     } else if (event->type() == QEvent::MouseMove && dragging_) {
@@ -204,7 +224,7 @@ bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
 
   if (event->type() == QEvent::MouseButtonDblClick &&
       (widget == titleBar_ || widget == titleLabel_)) {
-    toggleMaximized();
+      toggleMaximized();
     return true;
   }
 
@@ -256,7 +276,9 @@ bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
 
 void CommonWindow::resizeEvent(QResizeEvent* event) {
   QMainWindow::resizeEvent(event);
+#ifndef Q_OS_WIN
   updateWindowMask();
+#endif
 }
 
 int CommonWindow::edgesAt(const QPoint& position) const {
@@ -300,7 +322,6 @@ void CommonWindow::updateWindowMask() {
   clearMask();
   return;
 #elif defined(Q_OS_WIN)
-  clearMask();
   const HWND hwnd = reinterpret_cast<HWND>(winId());
   if (hwnd) {
     // DWMWA_WINDOW_CORNER_PREFERENCE is available on Windows 11. Passing the
@@ -373,14 +394,24 @@ bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
   }
 
   if (msg->message == WM_NCCALCSIZE) {
-    if (msg->wParam && IsZoomed(msg->hwnd)) {
-      auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
-      const HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
-      MONITORINFO monitorInfo{sizeof(MONITORINFO)};
-      if (params && monitor && GetMonitorInfo(monitor, &monitorInfo)) {
-        params->rgrc[0] = monitorInfo.rcWork;
-      }
+    *result = 0;
+    if (!msg->wParam) return true;
+
+    auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+    if (!params) return true;
+
+    // Preserve Windows' native left/right/bottom resize frame. Returning zero
+    // for the whole message removes that frame and leaves only a narrow client
+    // hit area, which makes a frameless window appear impossible to resize.
+    // Restore only the top so the custom title bar still occupies that space.
+    const LONG originalTop = params->rgrc[0].top;
+    const LRESULT defaultResult =
+        DefWindowProc(msg->hwnd, WM_NCCALCSIZE, msg->wParam, msg->lParam);
+    if (defaultResult != 0) {
+      *result = defaultResult;
+      return true;
     }
+    params->rgrc[0].top = originalTop;
     *result = 0;
     return true;
   }
@@ -392,7 +423,11 @@ bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
     if (!GetClientRect(msg->hwnd, &clientRect)) return false;
 
     const qreal scale = std::max<qreal>(1.0, devicePixelRatioF());
-    const int border = std::max(kResizeBorder, qRound(5.0 * scale));
+    // WM_NCHITTEST and GetClientRect both use native pixels. A slightly wider
+    // hit area than the visible DWM border makes every edge easy to acquire
+    // without involving Qt mouse tracking.
+    const int border = std::max(qRound(kResizeBorder * scale),
+                                GetSystemMetrics(SM_CXSIZEFRAME));
     const bool left = point.x >= clientRect.left && point.x < border;
     const bool right = point.x < clientRect.right &&
                        point.x >= clientRect.right - border;

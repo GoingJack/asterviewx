@@ -190,7 +190,8 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setTextElideMode(Qt::ElideRight);
   view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   view_->setWrapping(false);
-  view_->setResizeMode(QListView::Adjust);
+  view_->setUniformItemSizes(true);
+  view_->setResizeMode(QListView::Fixed);
   layout->addWidget(view_, 1);
 
   const auto makeIconButton = [this](const QString& icon, const QString& tooltip) {
