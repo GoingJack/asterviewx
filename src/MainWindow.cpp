@@ -652,7 +652,10 @@ void MainWindow::clearPlaylist() {
 void MainWindow::togglePlaylistPanel() {
   playlistPanel_->setVisible(!playlistPanel_->isVisible());
   updatePlaylistPanelMinimumWidth();
-  if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
+  if (playlistPanel_->isVisible()) {
+    playlistPanel_->scrollToCurrent();
+    playlistPanel_->refreshThumbnails();
+  }
   QTimer::singleShot(0, this, &MainWindow::layoutControls);
   saveSettings();
 }
@@ -1098,6 +1101,7 @@ void MainWindow::restoreSettings() {
   setListMode(settings.value(QStringLiteral("mediaList/imagesActive"), false).toBool());
   const bool restoreImage = settings.value(QStringLiteral("media/currentIsImage"), false).toBool();
   playlistPanel_->setVisible(settings.value(QStringLiteral("playlist/visible"), false).toBool());
+  if (playlistPanel_->isVisible()) playlistPanel_->refreshThumbnails();
   updatePlaylistPanelMinimumWidth();
   volumeSlider_->setValue(settings.value(QStringLiteral("player/volume"), 90).toInt());
   autoPlayCheck_->setChecked(settings.value(QStringLiteral("player/autoPlay"), true).toBool());
@@ -1116,6 +1120,7 @@ void MainWindow::restoreSettings() {
   // Wait until the main window and stacked image viewport have their final
   // size; fitting before this point computes from a near-zero viewport.
   QTimer::singleShot(50, this, [this, restoreImage] {
+    if (playlistPanel_->isVisible()) playlistPanel_->refreshThumbnails();
     if (restoreImage && imageModel_->currentIndex() >= 0) {
       showImageIndex(imageModel_->currentIndex());
       return;

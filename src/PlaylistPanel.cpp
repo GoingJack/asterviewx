@@ -16,6 +16,8 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QItemSelectionModel>
+#include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QStyle>
 #include <QScrollBar>
@@ -227,12 +229,25 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setBatchSize(256);
   view_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   view_->setResizeMode(QListView::Fixed);
+  view_->viewport()->installEventFilter(this);
+  installSelectionGuard();
   layout->addWidget(view_, 1);
   thumbnailLoader_ = new ThumbnailLoader(this);
   connect(thumbnailLoader_, &ThumbnailLoader::thumbnailReady, this,
-          [this](const QString& path, const QImage& image) { cacheThumbnail(path, image); });
+          [this](const QString& path, const QImage& image) { cacheThumbnail(path, image); },
+          Qt::QueuedConnection);
   connect(view_->verticalScrollBar(), &QScrollBar::valueChanged, this,
           [this](int) { requestVisibleThumbnails(); });
+  connect(model_, &QAbstractItemModel::rowsInserted, this,
+          [this] {
+            ensureSelection();
+            refreshThumbnails();
+          });
+  connect(model_, &QAbstractItemModel::modelReset, this,
+          [this] {
+            ensureSelection();
+            refreshThumbnails();
+          });
 
   const auto makeIconButton = [this](const QString& icon, const QString& tooltip) {
     auto* button = new QPushButton(this);
@@ -298,7 +313,19 @@ void PlaylistPanel::setModel(PlaylistModel* model) {
   if (!model || model_ == model) return;
   model_ = model;
   view_->setModel(model_);
-  QTimer::singleShot(0, this, &PlaylistPanel::requestVisibleThumbnails);
+  installSelectionGuard();
+  connect(model_, &QAbstractItemModel::rowsInserted, this,
+          [this] {
+            ensureSelection();
+            refreshThumbnails();
+          });
+  connect(model_, &QAbstractItemModel::modelReset, this,
+          [this] {
+            ensureSelection();
+            refreshThumbnails();
+          });
+  ensureSelection();
+  refreshThumbnails();
 }
 
 void PlaylistPanel::setImageListActive(bool active) {
@@ -311,15 +338,56 @@ void PlaylistPanel::setImageListActive(bool active) {
   playbackFooter_->show();
   modeButton_->setEnabled(!active);
   modeButton_->setVisible(!active);
-  if (active) QTimer::singleShot(0, this, &PlaylistPanel::requestVisibleThumbnails);
+  if (active) refreshThumbnails();
+}
+
+void PlaylistPanel::refreshThumbnails() {
+  // On macOS the restored native window, QSplitter and QListView can finish
+  // their first layout in separate event-loop turns.  Retry across that short
+  // startup window so the first visible rows are requested without a scroll.
+  // Requests are deduplicated by ThumbnailLoader, and each pass only covers
+  // the viewport plus the small prefetch margin.
+  constexpr int kRefreshDelaysMs[] = {0, 50, 150, 400, 1000};
+  for (const int delay : kRefreshDelaysMs)
+    QTimer::singleShot(delay, this, &PlaylistPanel::requestVisibleThumbnails);
+}
+
+void PlaylistPanel::installSelectionGuard() {
+  auto* selection = view_->selectionModel();
+  if (!selection) return;
+  connect(selection, &QItemSelectionModel::selectionChanged, this,
+          [this] { ensureSelection(); });
+  QTimer::singleShot(0, this, &PlaylistPanel::ensureSelection);
+}
+
+void PlaylistPanel::ensureSelection() {
+  auto* selection = view_->selectionModel();
+  if (!selection || !model_ || model_->rowCount() == 0 || selection->hasSelection()) return;
+  const int current = model_->currentIndex();
+  const int row = current >= 0 ? current : 0;
+  const QSignalBlocker blocker(selection);
+  selection->select(model_->index(row), QItemSelectionModel::ClearAndSelect |
+                                      QItemSelectionModel::Rows);
 }
 
 bool PlaylistPanel::event(QEvent* event) {
   const bool result = QWidget::event(event);
   if (event->type() == QEvent::Show || event->type() == QEvent::Resize) {
-    QTimer::singleShot(0, this, &PlaylistPanel::requestVisibleThumbnails);
+    refreshThumbnails();
   }
   return result;
+}
+
+bool PlaylistPanel::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == view_->viewport() &&
+      (event->type() == QEvent::Show || event->type() == QEvent::Resize ||
+       event->type() == QEvent::LayoutRequest)) {
+    // The viewport receives its usable height after the panel itself becomes
+    // visible. This is the first point at which indexAt() can determine the
+    // visible rows, so request thumbnails here rather than waiting for scroll.
+    refreshThumbnails();
+  }
+  return QWidget::eventFilter(watched, event);
 }
 
 void PlaylistPanel::requestVisibleThumbnails() {
@@ -374,11 +442,16 @@ void PlaylistPanel::scrollToCurrent() {
   const int row = model_->currentIndex();
   if (row >= 0) {
     const QModelIndex index = model_->index(row);
-    view_->setCurrentIndex(index);
-    // Do not recenter an item the user has just double-clicked: that makes the
-    // entire list appear to jump. Qt only scrolls when the row is outside the
-    // viewport with EnsureVisible.
-    view_->scrollTo(index, QAbstractItemView::EnsureVisible);
+    if (view_->currentIndex() != index) view_->setCurrentIndex(index);
+    // QListView's EnsureVisible also adjusts partially visible rows.  In
+    // particular, selecting the final row can therefore make the list jump.
+    // Keep the user's scroll position unless the row is wholly outside it.
+    const QRect itemRect = view_->visualRect(index);
+    const QRect viewportRect = view_->viewport()->rect();
+    if (!itemRect.isValid() || itemRect.bottom() < viewportRect.top() ||
+        itemRect.top() > viewportRect.bottom()) {
+      view_->scrollTo(index, QAbstractItemView::EnsureVisible);
+    }
   }
 }
 

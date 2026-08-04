@@ -15,7 +15,7 @@ ThumbnailLoader::~ThumbnailLoader() { shutdown(); }
 
 void ThumbnailLoader::request(const QString& path) {
   QMutexLocker lock(&mutex_);
-  if (stopping_ || queuedPaths_.contains(path)) return;
+  if (stopping_ || queuedPaths_.contains(path) || activePaths_.contains(path)) return;
   queuedPaths_.insert(path);
   paths_.push_back(path);
   pending_.wakeOne();
@@ -41,6 +41,7 @@ void ThumbnailLoader::run() {
       path = std::move(paths_.front());
       paths_.pop_front();
       queuedPaths_.remove(path);
+      activePaths_.insert(path);
     }
     QImageReader reader(path);
     reader.setAutoTransform(true);
@@ -49,5 +50,9 @@ void ThumbnailLoader::run() {
       reader.setScaledSize(sourceSize.scaled(kThumbnailSize, Qt::KeepAspectRatio));
     const QImage image = reader.read();
     emit thumbnailReady(path, image);
+    {
+      QMutexLocker lock(&mutex_);
+      activePaths_.remove(path);
+    }
   }
 }

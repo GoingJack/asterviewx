@@ -30,5 +30,6 @@ class ThumbnailLoader final : public QThread {
   QWaitCondition pending_;
   std::deque<QString> paths_;
   QSet<QString> queuedPaths_;
+  QSet<QString> activePaths_;
   bool stopping_ = false;
 };

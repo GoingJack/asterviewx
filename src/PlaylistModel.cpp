@@ -138,6 +138,7 @@ bool PlaylistModel::dropMimeData(const QMimeData* data, Qt::DropAction action,
         break;
       }
     }
+    if (currentIndex_ < 0 && !items_.isEmpty()) currentIndex_ = 0;
     endResetModel();
     emit currentIndexChanged(currentIndex_);
     return true;
@@ -257,7 +258,14 @@ void PlaylistModel::setItems(const QVector<Item>& items) {
 int PlaylistModel::currentIndex() const { return currentIndex_; }
 
 void PlaylistModel::setCurrentIndex(int index) {
-  index = index >= 0 && index < items_.size() ? index : -1;
+  if (items_.isEmpty()) {
+    index = -1;
+  } else if (index < 0 || index >= items_.size()) {
+    // A non-empty playlist always has a current item.  This also makes an
+    // out-of-date restored index fall back to a valid row instead of leaving
+    // the list visually unselected.
+    index = currentIndex_ >= 0 && currentIndex_ < items_.size() ? currentIndex_ : 0;
+  }
   if (currentIndex_ == index) return;
   const int old = currentIndex_;
   currentIndex_ = index;

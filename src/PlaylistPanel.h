@@ -23,9 +23,11 @@ class PlaylistPanel final : public QWidget {
   void setPlayMode(int mode);
   int playMode() const;
   void scrollToCurrent();
+  void refreshThumbnails();
 
  protected:
   bool event(QEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
  signals:
   void addFilesRequested();
@@ -39,6 +41,8 @@ class PlaylistPanel final : public QWidget {
 
  private:
   void showContextMenu(const QPoint& position);
+  void installSelectionGuard();
+  void ensureSelection();
   void requestVisibleThumbnails();
   QPixmap thumbnailForPath(const QString& path) const;
   void cacheThumbnail(const QString& path, const QImage& image);
