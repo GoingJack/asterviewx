@@ -25,6 +25,8 @@ class PlaylistPanel;
 class QPushButton;
 class QPropertyAnimation;
 class QScreen;
+class QResizeEvent;
+class QShowEvent;
 class QSlider;
 class QStackedWidget;
 class QTimer;
@@ -40,6 +42,8 @@ class MainWindow final : public CommonWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
+  void showEvent(QShowEvent* event) override;
   void dragEnterEvent(QDragEnterEvent* event) override;
   void dropEvent(QDropEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;

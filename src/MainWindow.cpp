@@ -32,9 +32,11 @@
 #include <QPushButton>
 #include <QPropertyAnimation>
 #include <QRandomGenerator>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QSettings>
 #include <QSlider>
+#include <QShowEvent>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStorageInfo>
@@ -76,6 +78,20 @@ void MainWindow::openMediaFiles(const QStringList& files) {
   }
   if (!videos.isEmpty()) addToPlaylist(videos, true);
   if (!images.isEmpty()) addToImageList(images, true);
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event) {
+  CommonWindow::resizeEvent(event);
+  // The root layout updates videoStack_ after the top-level resize event.
+  // Defer until then; calculating inside buildUi() only sees the 640px
+  // minimum window size and leaves the toolbar permanently compressed.
+  QTimer::singleShot(0, this, &MainWindow::layoutControls);
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+  CommonWindow::showEvent(event);
+  // macOS applies the restored native window geometry during the first show.
+  QTimer::singleShot(0, this, &MainWindow::layoutControls);
 }
 
 void MainWindow::buildUi() {
@@ -456,6 +472,10 @@ void MainWindow::setListMode(bool images) {
              (!images && playlistModel_->currentIndex() < 0)) {
     showEmptyMediaState();
   }
+  // At startup this switch can happen before QStackedWidget has received its
+  // final width from the root layout. Re-run after layout activation so the
+  // control bar never keeps the temporary narrow geometry.
+  QTimer::singleShot(0, this, &MainWindow::layoutControls);
 }
 
 void MainWindow::showEmptyMediaState() {
@@ -936,6 +956,11 @@ void MainWindow::fadeControls(bool visible) {
   }
   const qreal target = visible ? 1.0 : 0.0;
   if (visible) {
+    // The idle timer can make the bar visible after a list switch. Its prior
+    // geometry may still be from the hidden image page's initial layout, so
+    // size it at the exact moment it is shown rather than relying on a resize
+    // event that may already have been processed.
+    layoutControls();
     controls_->show();
     controls_->raise();
   }
@@ -956,6 +981,10 @@ void MainWindow::fadeControls(bool visible) {
 
 void MainWindow::layoutControls() {
   if (!videoStack_ || !controls_) return;
+  if (QLayout* layout = videoStack_->parentWidget()
+                            ? videoStack_->parentWidget()->layout() : nullptr) {
+    layout->activate();
+  }
   constexpr int kSideMargin = 44;
   constexpr int kBottomMargin = 18;
   const int controlsWidth = std::max(320, videoStack_->width() - 2 * kSideMargin);
@@ -1189,8 +1218,11 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
   }
 
   if (watched == videoStack_ || watched == yuvWidget_ || watched == nativeWidget_) {
-    if (watched == videoStack_ && event->type() == QEvent::Resize) {
-      layoutControls();
+    if (watched == videoStack_ &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+      // QStackedWidget updates child geometries while processing its own
+      // resize/show event. Queue the calculation to run after that update.
+      QTimer::singleShot(0, this, &MainWindow::layoutControls);
     }
     if (event->type() == QEvent::MouseButtonRelease) {
       auto* mouse = static_cast<QMouseEvent*>(event);
