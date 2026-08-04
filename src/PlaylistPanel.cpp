@@ -4,6 +4,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QClipboard>
 #include <QColor>
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -287,7 +288,10 @@ void PlaylistPanel::scrollToCurrent() {
   if (row >= 0) {
     const QModelIndex index = model_->index(row);
     view_->setCurrentIndex(index);
-    view_->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    // Do not recenter an item the user has just double-clicked: that makes the
+    // entire list appear to jump. Qt only scrolls when the row is outside the
+    // viewport with EnsureVisible.
+    view_->scrollTo(index, QAbstractItemView::EnsureVisible);
   }
 }
 
@@ -297,6 +301,10 @@ void PlaylistPanel::showContextMenu(const QPoint& position) {
   QMenu menu(this);
   menu.addAction(tr("Play"), this, [this, index] { emit playRequested(index.row()); });
   menu.addAction(tr("Remove"), this, [this, index] { emit removeRequested({index}); });
+  menu.addAction(tr("Copy file path"), this, [this, index] {
+    QApplication::clipboard()->setText(
+        model_->data(index, PlaylistModel::FilePathRole).toString());
+  });
   menu.addSeparator();
   menu.addAction(tr("Show in folder"), this, [this, index] {
     const QString path = model_->data(index, PlaylistModel::FilePathRole).toString();

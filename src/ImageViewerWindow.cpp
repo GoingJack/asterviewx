@@ -213,9 +213,16 @@ void ImageViewerWindow::saveImageAs() {
 void ImageViewerWindow::loadCurrentImage() {
   stopMovie();
   const QString path = files_.at(currentIndex_);
-  // QImageReader returns the first GIF frame. Keep animated GIFs as a QMovie
-  // instead, with CacheNone so a long animation never retains every frame.
-  if (QFileInfo(path).suffix().compare(QStringLiteral("gif"), Qt::CaseInsensitive) == 0) {
+  // File extensions are not reliable: some download services name JPEG
+  // thumbnails with a .gif suffix. Inspect the bytes through QImageReader and
+  // only enter the animated path when the file is actually GIF data.
+  QImageReader probe(path);
+  probe.setAutoTransform(true);
+  const QByteArray format = probe.format().toLower();
+  // QImageReader returns the first GIF frame. Keep genuine animated GIFs as a
+  // QMovie instead, with CacheNone so a long animation never retains every
+  // frame.
+  if (format == QByteArrayLiteral("gif")) {
     movie_ = new QMovie(path, QByteArrayLiteral("gif"), this);
     movie_->setCacheMode(QMovie::CacheNone);
     if (!movie_->isValid() || !movie_->jumpToFrame(0)) {

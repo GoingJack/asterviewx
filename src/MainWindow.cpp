@@ -464,7 +464,9 @@ void MainWindow::showImageIndex(int index) {
   if (index < 0 || index >= imageModel_->rowCount()) return;
   const QString file = imageModel_->fileAt(index);
   if (!QFileInfo::exists(file)) {
-    QMessageBox::warning(this, tr("Missing file"), tr("This image no longer exists:\n%1").arg(file));
+    imageModel_->removeRow(index);
+    if (imageModel_->rowCount() == 0) showEmptyMediaState();
+    showRecordNotice(tr("Removed missing image: %1").arg(QFileInfo(file).fileName()));
     return;
   }
   engine_.close();
@@ -523,7 +525,8 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay) {
   if (index < 0 || index >= playlistModel_->rowCount()) return;
   const QString file = playlistModel_->fileAt(index);
   if (!QFileInfo::exists(file)) {
-    QMessageBox::warning(this, tr("Missing file"), tr("This video no longer exists:\n%1").arg(file));
+    removePlaylistItems({playlistModel_->index(index)});
+    showRecordNotice(tr("Removed missing video: %1").arg(QFileInfo(file).fileName()));
     return;
   }
   showingImage_ = false;
