@@ -679,6 +679,7 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay) {
   if (restoreTime < 0) restoreTime = resumePositions_.value(currentFile, 0);
   if (restoreTime > 0) engine_.setTime(restoreTime);
   if (forcePlay || autoPlayCheck_->isChecked()) engine_.play();
+  else engine_.previewFirstFrame();
   setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(currentFile).fileName()));
   playlistPanel_->scrollToCurrent();
 }

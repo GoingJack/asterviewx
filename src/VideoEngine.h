@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <memory>
+#include <atomic>
 #include <mutex>
 #include <unordered_set>
 #include <vector>
@@ -40,6 +41,9 @@ class VideoEngine final : public QObject {
 
  public slots:
   void play();
+  // Decodes just enough data to paint the first frame, then pauses. This is
+  // used when restoring the last selected video without auto-play.
+  void previewFirstFrame();
   void pause();
   void togglePause();
   void stop();
@@ -104,6 +108,7 @@ class VideoEngine final : public QObject {
   int volume_ = 90;
   int volumeBeforeMute_ = 90;
   bool firstFramePending_ = true;
+  std::atomic_bool pauseAfterFirstFrame_{false};
   bool closing_ = false;
 
   std::mutex frameMutex_;
