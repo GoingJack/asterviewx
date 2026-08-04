@@ -9,6 +9,7 @@ class QGraphicsScene;
 class QGraphicsView;
 class QKeyEvent;
 class QLabel;
+class QMovie;
 class QResizeEvent;
 
 class ImageViewerWindow final : public QWidget {
@@ -46,6 +47,8 @@ class ImageViewerWindow final : public QWidget {
 
  private:
   void loadCurrentImage();
+  void stopMovie();
+  void showMovieFrame();
   void updateActions();
   void updateTitle();
   void updateZoomLabel();
@@ -58,6 +61,7 @@ class ImageViewerWindow final : public QWidget {
   QGraphicsScene* scene_ = nullptr;
   QGraphicsView* view_ = nullptr;
   QGraphicsPixmapItem* pixmapItem_ = nullptr;
+  QMovie* movie_ = nullptr;
   QLabel* infoLabel_ = nullptr;
   QLabel* zoomLabel_ = nullptr;
   QAction* previousAction_ = nullptr;

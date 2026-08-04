@@ -13,6 +13,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMovie>
 #include <QNativeGestureEvent>
 #include <QPixmap>
 #include <QPushButton>
@@ -210,7 +211,30 @@ void ImageViewerWindow::saveImageAs() {
 }
 
 void ImageViewerWindow::loadCurrentImage() {
-  QImageReader reader(files_.at(currentIndex_));
+  stopMovie();
+  const QString path = files_.at(currentIndex_);
+  // QImageReader returns the first GIF frame. Keep animated GIFs as a QMovie
+  // instead, with CacheNone so a long animation never retains every frame.
+  if (QFileInfo(path).suffix().compare(QStringLiteral("gif"), Qt::CaseInsensitive) == 0) {
+    movie_ = new QMovie(path, QByteArrayLiteral("gif"), this);
+    movie_->setCacheMode(QMovie::CacheNone);
+    if (!movie_->isValid() || !movie_->jumpToFrame(0)) {
+      const QString error = movie_->lastErrorString();
+      stopMovie();
+      QMessageBox::warning(this, tr("Open image"), error);
+      return;
+    }
+    connect(movie_, &QMovie::frameChanged, this,
+            [this](int) { showMovieFrame(); });
+    rotation_ = 0;
+    showMovieFrame();
+    updateActions();
+    fitImage();
+    movie_->start();
+    emit currentIndexChanged(currentIndex_);
+    return;
+  }
+  QImageReader reader(path);
   reader.setAutoTransform(true);
   const QImage image = reader.read();
   if (image.isNull()) { QMessageBox::warning(this, tr("Open image"), reader.errorString()); return; }
@@ -226,6 +250,28 @@ void ImageViewerWindow::loadCurrentImage() {
   updateActions();
   fitImage();
   emit currentIndexChanged(currentIndex_);
+}
+
+void ImageViewerWindow::stopMovie() {
+  if (!movie_) return;
+  movie_->stop();
+  movie_->deleteLater();
+  movie_ = nullptr;
+}
+
+void ImageViewerWindow::showMovieFrame() {
+  if (!movie_) return;
+  QPixmap pixmap = movie_->currentPixmap();
+  if (pixmap.isNull()) return;
+  // GIF frames are image pixels, not retina UI assets.
+  pixmap.setDevicePixelRatio(1.0);
+  const QSize previousSize = pixmapItem_->pixmap().size();
+  pixmapItem_->setPixmap(pixmap);
+  if (previousSize != pixmap.size()) {
+    scene_->setSceneRect(pixmapItem_->boundingRect());
+    fitImage();
+  }
+  updateTitle();
 }
 
 void ImageViewerWindow::updateActions() {
