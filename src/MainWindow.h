@@ -82,13 +82,15 @@ class MainWindow final : public CommonWindow {
   void addToPlaylist(const QStringList& files, bool playFirstAdded);
   void addToImageList(const QStringList& files, bool showFirstAdded);
   void scanFolder(const QString& directory, bool images, bool showFirstAdded);
-  void playPlaylistIndex(int index, bool forcePlay = true);
+  void playPlaylistIndex(int index, bool forcePlay = true,
+                         bool previewOnly = false);
   void showImageIndex(int index);
   void setListMode(bool images);
   void showEmptyMediaState();
   void removePlaylistItems(const QModelIndexList& indexes);
   void clearPlaylist();
-  void loadCurrent(qint64 restoreTime = -1, bool forcePlay = false);
+  void loadCurrent(qint64 restoreTime = -1, bool forcePlay = false,
+                   bool allowAutoPlay = true);
   void handlePlaybackEnded();
   int adjacentIndex(bool forward, bool automatic) const;
   void restoreSettings();

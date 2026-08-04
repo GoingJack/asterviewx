@@ -469,6 +469,12 @@ void MainWindow::showImageIndex(int index) {
     showRecordNotice(tr("Removed missing image: %1").arg(QFileInfo(file).fileName()));
     return;
   }
+  // Closing libVLC is required to stop video/audio while browsing images.
+  // Store the exact position first so switching back can restore a paused
+  // preview at the same point instead of restarting playback.
+  if (!engine_.currentFile().isEmpty()) {
+    resumePositions_[engine_.currentFile()] = engine_.time();
+  }
   engine_.close();
   yuvWidget_->clearFrame();
   showingImage_ = true;
@@ -476,6 +482,10 @@ void MainWindow::showImageIndex(int index) {
   imageModel_->setCurrentIndex(index);
   imageViewer_->showImages(imageModel_->files(), file);
   videoStack_->setCurrentWidget(imageViewer_);
+  // On the first page switch QGraphicsView can still hold its hidden-page
+  // viewport size. Fit after QStackedWidget has assigned the final geometry,
+  // preserving the image's aspect ratio from the very first display.
+  QTimer::singleShot(0, imageViewer_, &ImageViewerWindow::fitImage);
   controlsHideTimer_->stop();
   controlsAnimation_->stop();
   controlsOpacity_->setOpacity(0.0);
@@ -494,7 +504,9 @@ void MainWindow::setListMode(bool images) {
   if (images && imageModel_->currentIndex() >= 0 && !showingImage_) {
     showImageIndex(imageModel_->currentIndex());
   } else if (!images && playlistModel_->currentIndex() >= 0 && showingImage_) {
-    playPlaylistIndex(playlistModel_->currentIndex(), false);
+    // List switching restores a still preview only. It must not honour the
+    // general auto-play setting because the user explicitly left video mode.
+    playPlaylistIndex(playlistModel_->currentIndex(), false, true);
   } else if ((images && imageModel_->currentIndex() < 0) ||
              (!images && playlistModel_->currentIndex() < 0)) {
     showEmptyMediaState();
@@ -521,7 +533,7 @@ void MainWindow::showEmptyMediaState() {
   syncControlAvailability();
 }
 
-void MainWindow::playPlaylistIndex(int index, bool forcePlay) {
+void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) {
   if (index < 0 || index >= playlistModel_->rowCount()) return;
   const QString file = playlistModel_->fileAt(index);
   if (!QFileInfo::exists(file)) {
@@ -534,7 +546,7 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay) {
   fadeControls(true);
   setListMode(false);
   playlistModel_->setCurrentIndex(index);
-  loadCurrent(-1, forcePlay);
+  loadCurrent(-1, forcePlay, !previewOnly);
 }
 
 void MainWindow::playCurrent() {
@@ -662,7 +674,7 @@ VideoEngine::RenderMode MainWindow::selectedRenderMode() const {
                                              : VideoEngine::RenderMode::NativeWindow;
 }
 
-void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay) {
+void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay, bool allowAutoPlay) {
   const int currentIndex = playlistModel_->currentIndex();
   if (currentIndex < 0 || currentIndex >= playlistModel_->rowCount()) return;
   const QString currentFile = playlistModel_->fileAt(currentIndex);
@@ -678,7 +690,7 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay) {
   engine_.setVolume(volumeSlider_->value());
   if (restoreTime < 0) restoreTime = resumePositions_.value(currentFile, 0);
   if (restoreTime > 0) engine_.setTime(restoreTime);
-  if (forcePlay || autoPlayCheck_->isChecked()) engine_.play();
+  if (forcePlay || (allowAutoPlay && autoPlayCheck_->isChecked())) engine_.play();
   else engine_.previewFirstFrame();
   setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(currentFile).fileName()));
   playlistPanel_->scrollToCurrent();
