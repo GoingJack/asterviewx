@@ -75,6 +75,7 @@ elseif(WIN32)
   # performs the H.264/MP4 encoding without a bundled FFmpeg runtime.
   target_link_libraries(asterviewx PRIVATE
     d3d11
+    dwmapi
     dxgi
     windowsapp
     mfplat

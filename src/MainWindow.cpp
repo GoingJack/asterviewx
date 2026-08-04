@@ -109,7 +109,8 @@ void MainWindow::buildUi() {
   controls_->setObjectName("controls");
   controls_->setAttribute(Qt::WA_StyledBackground);
   controls_->setStyleSheet(
-      "#controls { background: rgba(20, 20, 22, 218); border-radius: 10px; color: white; }"
+      "#controls { background-color: #2b2d33; border: 1px solid #3b3e46;"
+      " border-radius: 10px; color: white; }"
       "QPushButton#videoControlButton { border: none; border-radius: 16px;"
       " background: transparent; min-width: 32px; max-width: 32px;"
       " min-height: 32px; max-height: 32px; }"
@@ -347,6 +348,8 @@ void MainWindow::connectSignals() {
   connect(playlistPanel_, &PlaylistPanel::listModeRequested, this, &MainWindow::setListMode);
   connect(imageViewer_, &ImageViewerWindow::openImagesRequested, this,
           [this](const QStringList& files) { addToImageList(files, true); });
+  connect(imageViewer_, &ImageViewerWindow::mediaListRequested,
+          this, &MainWindow::togglePlaylistPanel);
   connect(imageViewer_, &ImageViewerWindow::currentIndexChanged, this, [this](int index) {
     if (showingImage_ && imageModel_->currentIndex() != index) imageModel_->setCurrentIndex(index);
   });

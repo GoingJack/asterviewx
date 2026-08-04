@@ -11,8 +11,18 @@
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <dwmapi.h>
+#include <windows.h>
+#include <windowsx.h>
+#endif
 
 namespace {
 
@@ -30,7 +40,10 @@ QPoint mouseGlobalPosition(QMouseEvent* event) {
 }  // namespace
 
 CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
-#ifndef Q_OS_MACOS
+#ifdef Q_OS_WIN
+  setWindowFlag(Qt::FramelessWindowHint, true);
+  setAttribute(Qt::WA_NativeWindow, true);
+#elif !defined(Q_OS_MACOS)
   setWindowFlag(Qt::FramelessWindowHint, true);
   setAttribute(Qt::WA_TranslucentBackground, true);
 #endif
@@ -41,6 +54,17 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   shell_->setObjectName("commonWindowShell");
 #ifdef Q_OS_MACOS
   shell_->setStyleSheet("#commonWindowShell { background: #000000; border: none; }");
+#elif defined(Q_OS_WIN)
+  shell_->setStyleSheet(
+      "#commonWindowShell { background: #000000; border: none; }"
+      "#commonTitleBar { background: #f6f6f7; border: none; }"
+      "#commonTitleLabel { color: #45464d; font-size: 13px; font-weight: 600;"
+      " background: transparent; }"
+      "QPushButton[windowControl=\"true\"] { border: none; background: transparent;"
+      " color: #55565d; min-width: 34px; max-width: 34px;"
+      " min-height: 30px; max-height: 30px; font-size: 15px; }"
+      "QPushButton[windowControl=\"true\"]:hover { background: rgba(0, 0, 0, 18); }"
+      "QPushButton#closeWindowButton:hover { background: #e95454; color: white; }");
 #else
   shell_->setStyleSheet(
       "#commonWindowShell { background: #000000; border: 1px solid #24252a;"
@@ -61,7 +85,7 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
 #ifdef Q_OS_MACOS
   shellLayout_->setContentsMargins(0, 0, 0, 0);
 #else
-  shellLayout_->setContentsMargins(1, 1, 1, 1);
+  shellLayout_->setContentsMargins(0, 0, 0, 0);
 #endif
   shellLayout_->setSpacing(0);
 
@@ -69,6 +93,9 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   titleBar_->setObjectName("commonTitleBar");
   titleBar_->setFixedHeight(42);
   titleBar_->setMouseTracking(true);
+#ifdef Q_OS_WIN
+  titleBar_->installEventFilter(this);
+#endif
   auto* titleLayout = new QHBoxLayout(titleBar_);
   titleLayout->setContentsMargins(14, 3, 8, 3);
   titleLayout->setSpacing(7);
@@ -107,10 +134,13 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   connect(closeButton_, &QPushButton::clicked, this, &QWidget::close);
 #endif
 
-#ifndef Q_OS_MACOS
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
   qApp->installEventFilter(this);
 #endif
   setMouseTracking(true);
+#ifdef Q_OS_WIN
+  initializeNativeWindow();
+#endif
 }
 
 void CommonWindow::setWindowContent(QWidget* content) {
@@ -142,6 +172,31 @@ bool CommonWindow::event(QEvent* event) {
 
 bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
 #ifdef Q_OS_MACOS
+  return QMainWindow::eventFilter(watched, event);
+#elif defined(Q_OS_WIN)
+  if (watched == titleBar_) {
+    if (event->type() == QEvent::MouseButtonDblClick) {
+      toggleMaximized();
+      return true;
+    }
+    if (event->type() == QEvent::MouseButtonPress) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() == Qt::LeftButton && !isMaximized() &&
+          !isFullScreen()) {
+        dragging_ = true;
+      }
+    } else if (event->type() == QEvent::MouseMove && dragging_) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if ((mouse->buttons() & Qt::LeftButton) && windowHandle() &&
+          windowHandle()->startSystemMove()) {
+        event->accept();
+        return true;
+      }
+    } else if (event->type() == QEvent::MouseButtonRelease ||
+               event->type() == QEvent::Leave) {
+      dragging_ = false;
+    }
+  }
   return QMainWindow::eventFilter(watched, event);
 #else
   auto* widget = qobject_cast<QWidget*>(watched);
@@ -244,6 +299,17 @@ void CommonWindow::updateWindowMask() {
 #ifdef Q_OS_MACOS
   clearMask();
   return;
+#elif defined(Q_OS_WIN)
+  clearMask();
+  const HWND hwnd = reinterpret_cast<HWND>(winId());
+  if (hwnd) {
+    // DWMWA_WINDOW_CORNER_PREFERENCE is available on Windows 11. Passing the
+    // numeric attribute keeps the binary compatible with older SDKs/Windows.
+    const DWORD preference = (isMaximized() || isFullScreen()) ? 1u : 2u;
+    DwmSetWindowAttribute(hwnd, static_cast<DWMWINDOWATTRIBUTE>(33),
+                          &preference, sizeof(preference));
+  }
+  return;
 #else
   const bool square = isMaximized() || isFullScreen();
   shell_->setProperty("windowSquare", square);
@@ -258,3 +324,106 @@ void CommonWindow::updateWindowMask() {
   setMask(QRegion(path.toFillPolygon().toPolygon()));
 #endif
 }
+
+#ifdef Q_OS_WIN
+void CommonWindow::initializeNativeWindow() {
+  const HWND hwnd = reinterpret_cast<HWND>(winId());
+  if (!hwnd) return;
+
+  LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+  style |= WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX |
+           WS_MAXIMIZEBOX | WS_SYSMENU;
+  SetWindowLongPtr(hwnd, GWL_STYLE, style);
+
+  // This is the business-free core of stellar-desktop's Windows window:
+  // preserve a sliver of the DWM frame for native shadow and smooth corners.
+  const MARGINS margins{1, 1, 1, 1};
+  DwmExtendFrameIntoClientArea(hwnd, &margins);
+  SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE |
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+  updateWindowMask();
+}
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
+                               qintptr* result) {
+#else
+bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
+                               long* result) {
+#endif
+  Q_UNUSED(eventType);
+  auto* msg = static_cast<MSG*>(message);
+  if (!msg || !result) return false;
+
+  if (msg->message == WM_GETMINMAXINFO) {
+    auto* info = reinterpret_cast<MINMAXINFO*>(msg->lParam);
+    const HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitorInfo{sizeof(MONITORINFO)};
+    if (info && monitor && GetMonitorInfo(monitor, &monitorInfo)) {
+      const RECT& work = monitorInfo.rcWork;
+      const RECT& screen = monitorInfo.rcMonitor;
+      info->ptMaxPosition.x = work.left - screen.left;
+      info->ptMaxPosition.y = work.top - screen.top;
+      info->ptMaxSize.x = work.right - work.left;
+      info->ptMaxSize.y = work.bottom - work.top;
+      *result = 0;
+      return true;
+    }
+  }
+
+  if (msg->message == WM_NCCALCSIZE) {
+    if (msg->wParam && IsZoomed(msg->hwnd)) {
+      auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+      const HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO monitorInfo{sizeof(MONITORINFO)};
+      if (params && monitor && GetMonitorInfo(monitor, &monitorInfo)) {
+        params->rgrc[0] = monitorInfo.rcWork;
+      }
+    }
+    *result = 0;
+    return true;
+  }
+
+  if (msg->message == WM_NCHITTEST && !isMaximized() && !isFullScreen()) {
+    POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+    if (!ScreenToClient(msg->hwnd, &point)) return false;
+    RECT clientRect{};
+    if (!GetClientRect(msg->hwnd, &clientRect)) return false;
+
+    const qreal scale = std::max<qreal>(1.0, devicePixelRatioF());
+    const int border = std::max(kResizeBorder, qRound(5.0 * scale));
+    const bool left = point.x >= clientRect.left && point.x < border;
+    const bool right = point.x < clientRect.right &&
+                       point.x >= clientRect.right - border;
+    const bool top = point.y >= clientRect.top && point.y < border;
+    const bool bottom = point.y < clientRect.bottom &&
+                        point.y >= clientRect.bottom - border;
+    if (top && left) *result = HTTOPLEFT;
+    else if (top && right) *result = HTTOPRIGHT;
+    else if (bottom && left) *result = HTBOTTOMLEFT;
+    else if (bottom && right) *result = HTBOTTOMRIGHT;
+    else if (left) *result = HTLEFT;
+    else if (right) *result = HTRIGHT;
+    else if (top) *result = HTTOP;
+    else if (bottom) *result = HTBOTTOM;
+    else if (titleBar_) {
+      const QPoint titleOrigin = titleBar_->mapTo(this, QPoint(0, 0));
+      const QRect titleRect(qRound(titleOrigin.x() * scale),
+                            qRound(titleOrigin.y() * scale),
+                            qRound(titleBar_->width() * scale),
+                            qRound(titleBar_->height() * scale));
+      if (!titleRect.contains(point.x, point.y)) return false;
+
+      // Keep the custom title bar in the Qt client area. Its event filter
+      // starts the native Windows move loop through QWindow::startSystemMove.
+      *result = HTCLIENT;
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  return QMainWindow::nativeEvent(eventType, message, result);
+}
+#endif

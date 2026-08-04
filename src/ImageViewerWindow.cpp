@@ -66,6 +66,11 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   copyAction_ = addIconAction(":/player-icons/copy.svg", tr("Copy image"), &ImageViewerWindow::copyImage);
   saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save image as"), &ImageViewerWindow::saveImageAs);
   addIconAction(":/player-icons/folder.svg", tr("Open images"), &ImageViewerWindow::openImages);
+  toolbar->addSeparator();
+  QAction* mediaListAction = toolbar->addAction(
+      QIcon(":/player-icons/playlist.svg"), tr("Media list"));
+  connect(mediaListAction, &QAction::triggered,
+          this, &ImageViewerWindow::mediaListRequested);
   layout->addWidget(toolbar);
 
   scene_ = new QGraphicsScene(this);

@@ -42,6 +42,7 @@ class ImageViewerWindow final : public QWidget {
  signals:
   void currentIndexChanged(int index);
   void openImagesRequested(const QStringList& files);
+  void mediaListRequested();
 
  private:
   void loadCurrentImage();
