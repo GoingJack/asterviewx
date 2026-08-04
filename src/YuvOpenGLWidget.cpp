@@ -174,11 +174,29 @@ void YuvOpenGLWidget::destroyTextures() {
 void YuvOpenGLWidget::uploadPlane(int index, const VideoFrame& frame) {
   const QSize size = index == 0 ? frame.size
                                 : QSize(frame.size.width() / 2, frame.size.height() / 2);
+  const int rowBytes = size.width();
+  const int sourceStride = static_cast<int>(frame.pitches[index]);
+  const int rows = size.height();
+  const char* pixels = frame.planes[index].constData();
+  // I420 planes are allowed to have padding at the end of every row.  Using
+  // GL_UNPACK_ROW_LENGTH works on most drivers, but a few macOS/Intel paths
+  // still sample that padding at the bottom edge, which appears as a coloured
+  // (often green) line. Upload a tightly packed plane instead.
+  if (sourceStride != rowBytes) {
+    QByteArray& packed = uploadBuffers_[index];
+    packed.resize(rowBytes * rows);
+    for (int row = 0; row < rows; ++row) {
+      std::memcpy(packed.data() + row * rowBytes,
+                  pixels + row * sourceStride, rowBytes);
+    }
+    pixels = packed.constData();
+  }
   glActiveTexture(GL_TEXTURE0 + index);
   glBindTexture(GL_TEXTURE_2D, textures_[index]);
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, static_cast<GLint>(frame.pitches[index]));
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size.width(), size.height(), planeFormat_,
-                  GL_UNSIGNED_BYTE, frame.planes[index].constData());
+                  GL_UNSIGNED_BYTE, pixels);
 }
 
 QRect YuvOpenGLWidget::fittedViewport(const QSize& frameSize) const {

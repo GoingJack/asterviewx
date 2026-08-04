@@ -358,6 +358,21 @@ unsigned VideoEngine::configureFormat(char* chroma,
                                       unsigned* pitches,
                                       unsigned* lines) {
   std::memcpy(chroma, "I420", 4);
+  // libVLC can report an aligned decoder surface here rather than the visible
+  // video dimensions. Rendering that padded surface exposes its unused chroma
+  // rows as a green edge, especially on macOS. Query the original video size
+  // before allocating the I420 planes.
+  if (player_) {
+    unsigned visibleWidth = *width;
+    unsigned visibleHeight = *height;
+    if (libvlc_video_get_size(player_, 0, &visibleWidth, &visibleHeight) == 0 &&
+        visibleWidth > 0 && visibleHeight > 0) {
+      *width = visibleWidth;
+      *height = visibleHeight;
+    }
+  }
+  // I420 chroma planes require even dimensions. Extend an odd visible edge by
+  // one pixel rather than allowing the U/V plane to be one row or column short.
   *width += *width & 1U;
   *height += *height & 1U;
   pitches[0] = alignTo(*width, 8);

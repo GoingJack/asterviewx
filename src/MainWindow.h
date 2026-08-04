@@ -79,6 +79,7 @@ class MainWindow final : public CommonWindow {
   void playPlaylistIndex(int index, bool forcePlay = true);
   void showImageIndex(int index);
   void setListMode(bool images);
+  void showEmptyMediaState();
   void removePlaylistItems(const QModelIndexList& indexes);
   void clearPlaylist();
   void loadCurrent(qint64 restoreTime = -1, bool forcePlay = false);
@@ -107,6 +108,7 @@ class MainWindow final : public CommonWindow {
   bool restoreWindowAfterRecording_ = false;
   YuvOpenGLWidget* yuvWidget_ = nullptr;
   QWidget* nativeWidget_ = nullptr;
+  QWidget* emptyMediaWidget_ = nullptr;
   QStackedWidget* videoStack_ = nullptr;
   QWidget* controls_ = nullptr;
   QLabel* recordNotice_ = nullptr;

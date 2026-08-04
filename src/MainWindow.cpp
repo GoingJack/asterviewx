@@ -97,10 +97,15 @@ void MainWindow::buildUi() {
   nativeWidget_->setStyleSheet("background: black;");
   nativeWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
   nativeWidget_->setMouseTracking(true);
+  // An explicit empty page prevents either renderer from retaining its last
+  // frame when a list is selected but has no current item.
+  emptyMediaWidget_ = new QWidget(videoStack_);
+  emptyMediaWidget_->setStyleSheet("background: black;");
   imageViewer_ = new ImageViewerWindow(videoStack_);
   imageViewer_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoStack_->addWidget(yuvWidget_);
   videoStack_->addWidget(nativeWidget_);
+  videoStack_->addWidget(emptyMediaWidget_);
   videoStack_->addWidget(imageViewer_);
 
   // Overlay controls keep the video unobstructed while playing, like the
@@ -447,7 +452,26 @@ void MainWindow::setListMode(bool images) {
     showImageIndex(imageModel_->currentIndex());
   } else if (!images && playlistModel_->currentIndex() >= 0 && showingImage_) {
     playPlaylistIndex(playlistModel_->currentIndex(), false);
+  } else if ((images && imageModel_->currentIndex() < 0) ||
+             (!images && playlistModel_->currentIndex() < 0)) {
+    showEmptyMediaState();
   }
+}
+
+void MainWindow::showEmptyMediaState() {
+  engine_.close();
+  yuvWidget_->clearFrame();
+  showingImage_ = false;
+  videoStack_->setCurrentWidget(emptyMediaWidget_);
+  controlsHideTimer_->stop();
+  controlsAnimation_->stop();
+  controlsOpacity_->setOpacity(0.0);
+  controls_->hide();
+  positionSlider_->setRange(0, 1000);
+  positionSlider_->setValue(0);
+  timeLabel_->setText(QStringLiteral("00:00 / 00:00"));
+  setWindowTitle(tr("AsterViewX"));
+  syncControlAvailability();
 }
 
 void MainWindow::playPlaylistIndex(int index, bool forcePlay) {

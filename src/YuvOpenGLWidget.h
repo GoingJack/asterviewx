@@ -36,6 +36,9 @@ class YuvOpenGLWidget final : public QOpenGLWidget, protected QOpenGLFunctions {
   GLuint textures_[3]{};
   GLenum planeFormat_ = GL_RED;
   QSize textureSize_;
+  // libVLC aligns individual planes to 8 bytes.  Keep a tight staging buffer
+  // for uploads so every OpenGL driver receives exactly width × height bytes.
+  std::array<QByteArray, 3> uploadBuffers_;
 
   QMutex pendingMutex_;
   VideoFramePtr pendingFrame_;
