@@ -739,13 +739,22 @@ void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
   }
   const QString output = QDir(outputDirectory)
       .filePath("AsterViewX Recording " + QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss") + ".mp4");
-  if (!screenRecorder_.start(screen, screenRect, output, options.fps, options.showCursor,
+  // Match stellar-desktop: retain the visible selection mask, but crop inside
+  // its 2 px border so neither the border nor the outside shade enters video.
+  constexpr int kSelectionBorderWidth = 2;
+  const QRect captureRect = options.fullScreen
+                                ? screenRect
+                                : screenRect.adjusted(kSelectionBorderWidth,
+                                                      kSelectionBorderWidth,
+                                                      -kSelectionBorderWidth,
+                                                      -kSelectionBorderWidth);
+  screenSelectionOverlay_->setStarting(true);
+  if (!screenRecorder_.start(screen, captureRect, output, options.fps, options.showCursor,
                              screenSelectionOverlay_->winId())) {
     QMessageBox::warning(this, tr("Screen recording"),
                          tr("Unable to start screen recording."));
     destroyScreenSelectionOverlay();
   } else {
-    screenSelectionOverlay_->setStarting(true);
     if (options.hideMainWindow && isVisible()) { hide(); restoreWindowAfterRecording_ = true; }
     recordButton_->setEnabled(false);
     recordButton_->setToolTip(tr("Preparing screen recording"));
@@ -761,7 +770,9 @@ void MainWindow::stopScreenRecording() {
 
 void MainWindow::createScreenSelectionOverlay() {
   destroyScreenSelectionOverlay();
-  screenSelectionOverlay_ = new ScreenSelectionOverlay(this);
+  // Keep this top-level mask independent: hiding the main window must not hide
+  // its owned tool windows while a selection recording is active.
+  screenSelectionOverlay_ = new ScreenSelectionOverlay(nullptr);
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::recordingRequested, this,
           &MainWindow::startScreenRecording);
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::stopRequested, this,

@@ -100,6 +100,9 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
 void ScreenSelectionOverlay::setStarting(bool starting) {
   starting_ = starting;
   updateToolbar();
+  // Switch to the recording mask before WGC can produce its first frame.
+  // repaint() is intentional here: update() alone may run after capture starts.
+  repaint();
 }
 
 void ScreenSelectionOverlay::setRecording(bool recording) {
@@ -113,12 +116,10 @@ void ScreenSelectionOverlay::setRecording(bool recording) {
 #ifdef Q_OS_MACOS
     setScreenRecordingOverlayClickThrough(winId(), true);
 #endif
-#ifdef Q_OS_WIN
-    // WGC cannot exclude an arbitrary Qt window from a monitor capture.  The
-    // small detached toolbar remains available for stopping the recording,
-    // while hiding the selection mask prevents it becoming part of the MP4.
-    hide();
-#endif
+    // Keep the mask visible like stellar-desktop. The recorder crops inside
+    // the selection border, so the shaded outside area is not encoded.
+    show();
+    raise();
   }
   else {
     durationTimer_->stop();
@@ -133,14 +134,14 @@ void ScreenSelectionOverlay::setRecording(bool recording) {
 
 void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
   QPainter p(this); p.setRenderHint(QPainter::Antialiasing);
-  if (recording_ && !options_.fullScreen) {
+  if ((recording_ || starting_) && !options_.fullScreen) {
     // Keep the selected area transparent and its surrounding mask visible
     // throughout recording; only the resize affordances disappear.
     QPainterPath shaded; shaded.addRect(rect()); shaded.addRect(selection_);
     p.fillPath(shaded, QColor(0, 0, 0, 105));
     p.setPen(QPen(QColor("#5b73ff"), 2));
     p.drawRect(selection_.adjusted(1, 1, -1, -1));
-  } else if (recording_) {
+  } else if (recording_ || starting_) {
     // Full-screen recording has no visible selection decoration.
   } else if (!selection_.isNull()) {
     QPainterPath shaded; shaded.addRect(rect()); shaded.addRect(selection_);

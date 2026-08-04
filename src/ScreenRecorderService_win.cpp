@@ -49,6 +49,28 @@ QString hresultMessage(const QString& prefix, HRESULT result) {
 }
 
 HMONITOR monitorForScreen(QScreen* screen) {
+  if (screen) {
+    struct MonitorLookup {
+      QString deviceName;
+      HMONITOR result = nullptr;
+    } lookup{screen->name(), nullptr};
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+          auto* lookup = reinterpret_cast<MonitorLookup*>(data);
+          MONITORINFOEX info{};
+          info.cbSize = sizeof(info);
+          if (GetMonitorInfo(monitor, &info) &&
+              QString::fromLocal8Bit(info.szDevice).compare(
+                  lookup->deviceName, Qt::CaseInsensitive) == 0) {
+            lookup->result = monitor;
+            return FALSE;
+          }
+          return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&lookup));
+    if (lookup.result) return lookup.result;
+  }
   const QRect geometry = screen ? screen->geometry()
                                 : QGuiApplication::primaryScreen()->geometry();
   const POINT center{geometry.x() + geometry.width() / 2,
@@ -81,7 +103,8 @@ class ScreenRecorderImpl {
     if (!monitor) return false;
 
     outputPath_ = outputPath;
-    crop_ = screenRect;
+    logicalCrop_ = screenRect;
+    logicalScreenSize_ = screen->geometry().size();
     fps_ = qBound(1, fps, 60);
     showCursor_ = showCursor;
     monitor_ = monitor;
@@ -191,6 +214,17 @@ class ScreenRecorderImpl {
       return fail(hresultMessage(QObject::tr("Unable to select the display for recording"), result));
 
     const auto size = captureItem_.Size();
+    if (logicalScreenSize_.width() <= 0 || logicalScreenSize_.height() <= 0)
+      return fail(QObject::tr("Unable to determine the selected display size."));
+    // Qt selection coordinates are device-independent; WGC textures use
+    // physical monitor pixels. Derive each axis from the actual capture item
+    // instead of assuming 100% DPI or a uniform virtual-desktop scale.
+    const qreal scaleX = static_cast<qreal>(size.Width) / logicalScreenSize_.width();
+    const qreal scaleY = static_cast<qreal>(size.Height) / logicalScreenSize_.height();
+    crop_ = QRect(qRound(logicalCrop_.x() * scaleX),
+                  qRound(logicalCrop_.y() * scaleY),
+                  qRound(logicalCrop_.width() * scaleX),
+                  qRound(logicalCrop_.height() * scaleY));
     if (crop_.x() < 0 || crop_.y() < 0 || crop_.right() >= size.Width || crop_.bottom() >= size.Height)
       return fail(QObject::tr("The selected recording area is outside this display."));
     // H.264 4:2:0 encoding requires even dimensions/offsets.
@@ -231,6 +265,8 @@ class ScreenRecorderImpl {
     inputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
     inputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_ARGB32);
     inputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+    inputType->SetUINT32(MF_MT_DEFAULT_STRIDE,
+                         static_cast<UINT32>(crop_.width() * 4));
     setFrameSize(inputType.get(), crop_.width(), crop_.height());
     MFSetAttributeRatio(inputType.get(), MF_MT_FRAME_RATE, fps_, 1);
     result = writer_->SetInputMediaType(streamIndex_, inputType.get(), nullptr);
@@ -284,8 +320,13 @@ class ScreenRecorderImpl {
     BYTE* destination = nullptr;
     result = buffer->Lock(&destination, nullptr, nullptr);
     if (SUCCEEDED(result)) {
-      for (int row = 0; row < crop_.height(); ++row)
-        std::memcpy(destination + row * rowBytes, source + row * sourceStride, rowBytes);
+      // WGC/D3D textures are top-down, and the positive MF default stride
+      // describes the same row order. Copy rows directly; reversing them here
+      // would turn the encoded picture upside down.
+      for (int row = 0; row < crop_.height(); ++row) {
+        std::memcpy(destination + row * rowBytes,
+                    source + row * sourceStride, rowBytes);
+      }
       buffer->Unlock();
       buffer->SetCurrentLength(dataSize);
     }
@@ -336,6 +377,8 @@ class ScreenRecorderImpl {
   std::mutex waitMutex_;
   std::condition_variable wake_;
   HMONITOR monitor_ = nullptr;
+  QRect logicalCrop_;
+  QSize logicalScreenSize_;
   QRect crop_;
   QString outputPath_;
   int fps_ = 30;
