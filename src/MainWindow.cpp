@@ -469,14 +469,13 @@ void MainWindow::showImageIndex(int index) {
     showRecordNotice(tr("Removed missing image: %1").arg(QFileInfo(file).fileName()));
     return;
   }
-  // Closing libVLC is required to stop video/audio while browsing images.
-  // Store the exact position first so switching back can restore a paused
-  // preview at the same point instead of restarting playback.
+  // Keep the player alive but pause it. This stops video/audio while browsing
+  // images and lets the same video resume at its exact decoded frame when the
+  // user switches back, rather than rebuilding a new libVLC player.
   if (!engine_.currentFile().isEmpty()) {
     resumePositions_[engine_.currentFile()] = engine_.time();
+    engine_.pause();
   }
-  engine_.close();
-  yuvWidget_->clearFrame();
   showingImage_ = true;
   showingImageList_ = true;
   imageModel_->setCurrentIndex(index);
@@ -546,6 +545,19 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
   fadeControls(true);
   setListMode(false);
   playlistModel_->setCurrentIndex(index);
+  // Image → Video list switching should restore the existing paused player.
+  // Its current frame and playback position are already retained by libVLC.
+  if (previewOnly && engine_.isReady() && engine_.currentFile() == file) {
+    const auto mode = engine_.renderMode();
+    videoStack_->setCurrentWidget(mode == VideoEngine::RenderMode::OpenGL
+                                      ? static_cast<QWidget*>(yuvWidget_)
+                                      : nativeWidget_);
+    layoutControls();
+    engine_.pause();
+    setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(file).fileName()));
+    playlistPanel_->scrollToCurrent();
+    return;
+  }
   loadCurrent(-1, forcePlay, !previewOnly);
 }
 
