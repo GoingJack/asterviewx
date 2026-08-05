@@ -122,6 +122,16 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
     return false;
   }
 
+  // The callback renderer needs CPU-accessible I420 planes. VLC's dedicated
+  // VideoToolbox decoder exposes CVPixelBuffers instead, and rotated phone
+  // videos can fail in its transform chain before reaching our format
+  // callback. Select libavcodec software decoding only for this renderer;
+  // native-window playback can continue to use platform acceleration.
+  if (mode == RenderMode::OpenGL) {
+    libvlc_media_add_option(media_, ":codec=avcodec");
+    libvlc_media_add_option(media_, ":avcodec-hw=none");
+  }
+
   player_ = libvlc_media_player_new_from_media(media_);
   if (!player_) {
     const QString error = lastError(tr("Unable to create media player"));
@@ -385,6 +395,25 @@ unsigned VideoEngine::configureFormat(char* chroma,
       *width = visibleWidth;
       *height = visibleHeight;
     }
+
+    // Phone videos are commonly stored as landscape-coded frames plus a
+    // 90-degree display transform. The callback renderer receives the
+    // transformed pixels, so its output buffer must use the transformed
+    // dimensions as well; otherwise VLC scales a portrait frame into a
+    // landscape surface and the picture looks stretched.
+    libvlc_media_track_t** tracks = nullptr;
+    const unsigned trackCount = media_ ? libvlc_media_tracks_get(media_, &tracks) : 0;
+    for (unsigned i = 0; i < trackCount; ++i) {
+      const libvlc_media_track_t* track = tracks[i];
+      if (!track || track->i_type != libvlc_track_video || !track->video) continue;
+      const libvlc_video_orient_t orientation = track->video->i_orientation;
+      if (orientation == libvlc_video_orient_left_bottom ||
+          orientation == libvlc_video_orient_right_top) {
+        std::swap(*width, *height);
+      }
+      break;
+    }
+    if (tracks) libvlc_media_tracks_release(tracks, trackCount);
   }
   // I420 chroma planes require even dimensions. Extend an odd visible edge by
   // one pixel rather than allowing the U/V plane to be one row or column short.

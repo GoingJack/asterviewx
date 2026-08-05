@@ -5,9 +5,12 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/display.h>
 #include <libavutil/error.h>
 #include <libswscale/swscale.h>
 }
+
+#include <cmath>
 
 namespace {
 
@@ -15,6 +18,70 @@ QString ffmpegError(int error) {
   char buffer[AV_ERROR_MAX_STRING_SIZE] = {};
   av_strerror(error, buffer, sizeof(buffer));
   return QString::fromUtf8(buffer);
+}
+
+int displayQuarterTurnsClockwise(const AVStream* stream) {
+  if (!stream || !stream->codecpar) return 0;
+  for (int i = 0; i < stream->codecpar->nb_coded_side_data; ++i) {
+    const AVPacketSideData& data = stream->codecpar->coded_side_data[i];
+    if (data.type != AV_PKT_DATA_DISPLAYMATRIX || data.size < 9 * sizeof(int32_t))
+      continue;
+    const double counterClockwise = av_display_rotation_get(
+        reinterpret_cast<const int32_t*>(data.data));
+    if (std::isnan(counterClockwise)) return 0;
+    int turns = static_cast<int>(std::lround(-counterClockwise / 90.0)) % 4;
+    return turns < 0 ? turns + 4 : turns;
+  }
+  return 0;
+}
+
+void rotatePlane(const QByteArray& source, int sourceStride,
+                 int sourceWidth, int sourceHeight, QByteArray* destination,
+                 int destinationStride, int turnsClockwise) {
+  const auto* input = reinterpret_cast<const unsigned char*>(source.constData());
+  auto* output = reinterpret_cast<unsigned char*>(destination->data());
+  for (int y = 0; y < sourceHeight; ++y) {
+    for (int x = 0; x < sourceWidth; ++x) {
+      int destinationX = x;
+      int destinationY = y;
+      if (turnsClockwise == 1) {
+        destinationX = sourceHeight - 1 - y;
+        destinationY = x;
+      } else if (turnsClockwise == 2) {
+        destinationX = sourceWidth - 1 - x;
+        destinationY = sourceHeight - 1 - y;
+      } else if (turnsClockwise == 3) {
+        destinationX = y;
+        destinationY = sourceWidth - 1 - x;
+      }
+      output[destinationY * destinationStride + destinationX] =
+          input[y * sourceStride + x];
+    }
+  }
+}
+
+VideoFramePtr rotateFrame(const std::shared_ptr<VideoFrame>& source,
+                          int turnsClockwise) {
+  if (turnsClockwise == 0) return std::const_pointer_cast<const VideoFrame>(source);
+  const bool swapsDimensions = turnsClockwise % 2 != 0;
+  const int width = swapsDimensions ? source->size.height() : source->size.width();
+  const int height = swapsDimensions ? source->size.width() : source->size.height();
+  const unsigned pitches[] = {static_cast<unsigned>(width),
+                              static_cast<unsigned>(width / 2),
+                              static_cast<unsigned>(width / 2)};
+  const unsigned lines[] = {static_cast<unsigned>(height),
+                            static_cast<unsigned>(height / 2),
+                            static_cast<unsigned>(height / 2)};
+  auto destination = std::make_shared<VideoFrame>();
+  destination->allocate(width, height, pitches, lines);
+  for (int plane = 0; plane < 3; ++plane) {
+    const int divisor = plane == 0 ? 1 : 2;
+    rotatePlane(source->planes[plane], static_cast<int>(source->pitches[plane]),
+                source->size.width() / divisor, source->size.height() / divisor,
+                &destination->planes[plane], static_cast<int>(destination->pitches[plane]),
+                turnsClockwise);
+  }
+  return std::const_pointer_cast<const VideoFrame>(destination);
 }
 
 VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
@@ -39,7 +106,9 @@ VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
   const int streamIndex = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
   if (streamIndex < 0) { *error = QObject::tr("No video stream found"); cleanup(); return {}; }
 
-  const AVCodecParameters* parameters = format->streams[streamIndex]->codecpar;
+  const AVStream* stream = format->streams[streamIndex];
+  const int quarterTurnsClockwise = displayQuarterTurnsClockwise(stream);
+  const AVCodecParameters* parameters = stream->codecpar;
   const AVCodec* decoder = avcodec_find_decoder(parameters->codec_id);
   codec = decoder ? avcodec_alloc_context3(decoder) : nullptr;
   if (!codec || avcodec_parameters_to_context(codec, parameters) < 0 ||
@@ -78,8 +147,9 @@ VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
                          reinterpret_cast<uint8_t*>(frame->planes[2].data())};
     const int outputLines[] = {width, width / 2, width / 2};
     sws_scale(scaler, source->data, source->linesize, 0, source->height, output, outputLines);
+    const VideoFramePtr displayFrame = rotateFrame(frame, quarterTurnsClockwise);
     cleanup();
-    return std::const_pointer_cast<const VideoFrame>(frame);
+    return displayFrame;
   }
   *error = result < 0 ? ffmpegError(result) : QObject::tr("Unable to decode video frame");
   cleanup();
