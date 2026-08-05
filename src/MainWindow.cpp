@@ -383,7 +383,9 @@ void MainWindow::connectSignals() {
     if (showingImage_ && imageModel_->currentIndex() != index) imageModel_->setCurrentIndex(index);
   });
   connect(imageModel_, &PlaylistModel::currentIndexChanged, this, [this] {
-    if (playlistPanel_->isVisible() && showingImageList_) playlistPanel_->scrollToCurrent();
+    if (playlistPanel_->isVisible() && showingImageList_) {
+      playlistPanel_->scrollToCurrent();
+    }
     if (!restoringSettings_) scheduleSaveSettings();
   });
   const auto persistImages = [this] { if (!restoringSettings_) scheduleSaveSettings(); };
@@ -464,6 +466,7 @@ void MainWindow::addToImageList(const QStringList& files, bool showFirstAdded) {
 
 void MainWindow::showImageIndex(int index) {
   if (index < 0 || index >= imageModel_->rowCount()) return;
+  const bool switchingFromVideoList = !showingImageList_;
   const QString file = imageModel_->fileAt(index);
   if (!QFileInfo::exists(file)) {
     imageModel_->removeRow(index);
@@ -481,7 +484,12 @@ void MainWindow::showImageIndex(int index) {
   showingImage_ = true;
   showingImageList_ = true;
   imageModel_->setCurrentIndex(index);
-  imageViewer_->showImages(imageModel_->files(), file);
+  // Normal list clicks only change the current image. Rebuilding the complete
+  // file list here blocks the GUI thread (especially for large folders) and
+  // makes the adjacent QListView visibly flash. Rebuild only after the image
+  // list itself changed and the requested file is not yet known to the viewer.
+  if (!showingImage_ || !imageViewer_->showCurrentFile(file))
+    imageViewer_->showImages(imageModel_->files(), file);
   videoStack_->setCurrentWidget(imageViewer_);
   // On the first page switch QGraphicsView can still hold its hidden-page
   // viewport size. Fit after QStackedWidget has assigned the final geometry,
@@ -491,7 +499,11 @@ void MainWindow::showImageIndex(int index) {
   controlsAnimation_->stop();
   controlsOpacity_->setOpacity(0.0);
   controls_->hide();
-  setListMode(true);
+  // The list is already in image mode for normal image-item clicks.  Avoid
+  // reapplying list mode here: it restyles the complete QListView and causes
+  // a visible flash on macOS.  The full transition remains necessary only
+  // when the user arrived from the video list.
+  if (switchingFromVideoList) setListMode(true);
   setWindowTitle(tr("%1 — AsterViewX Image Viewer").arg(QFileInfo(file).fileName()));
 }
 

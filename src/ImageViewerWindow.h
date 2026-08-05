@@ -19,6 +19,8 @@ class ImageViewerWindow final : public QWidget {
   explicit ImageViewerWindow(QWidget* parent = nullptr);
 
   void showImages(const QStringList& files, const QString& currentFile = {});
+  // Switch within the already loaded image list without rebuilding it.
+  bool showCurrentFile(const QString& file);
   void setCurrentIndex(int index);
   static bool isSupportedImage(const QString& filePath);
 

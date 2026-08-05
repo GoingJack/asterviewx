@@ -267,15 +267,10 @@ void PlaylistModel::setCurrentIndex(int index) {
     index = currentIndex_ >= 0 && currentIndex_ < items_.size() ? currentIndex_ : 0;
   }
   if (currentIndex_ == index) return;
-  const int old = currentIndex_;
   currentIndex_ = index;
-  if (old >= 0) {
-    emit dataChanged(this->index(old), this->index(old), {Qt::DisplayRole, CurrentRole});
-  }
-  if (currentIndex_ >= 0) {
-    emit dataChanged(this->index(currentIndex_), this->index(currentIndex_),
-                     {Qt::DisplayRole, CurrentRole});
-  }
+  // The panel repaints just the old and new delegate rectangles in response
+  // to currentIndexChanged. Avoid dataChanged here: QListView's batched
+  // layout invalidates its complete viewport for that signal on macOS.
   emit currentIndexChanged(currentIndex_);
 }
 

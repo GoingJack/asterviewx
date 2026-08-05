@@ -42,8 +42,7 @@ class PlaylistPanel final : public QWidget {
 
  private:
   void showContextMenu(const QPoint& position);
-  void installSelectionGuard();
-  void ensureSelection();
+  void syncCurrentRow();
   void requestVisibleThumbnails();
   QPixmap thumbnailForPath(const QString& path) const;
   void cacheThumbnail(const QString& path, const QImage& image);
@@ -64,4 +63,7 @@ class PlaylistPanel final : public QWidget {
   QHash<QString, QPixmap> thumbnails_;
   QList<QString> thumbnailLru_;
   QSet<QString> unavailableThumbnails_;
+  bool imageListConfigured_ = false;
+  bool imageListActive_ = false;
+  int paintedCurrentRow_ = -1;
 };

@@ -16,8 +16,6 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
-#include <QItemSelectionModel>
-#include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QStyle>
 #include <QScrollBar>
@@ -66,15 +64,30 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
              const QModelIndex& index) const override {
     QStyleOptionViewItem option(sourceOption);
     initStyleOption(&option, index);
-    option.text.clear();
     const QWidget* widget = option.widget;
-    QStyle* style = widget ? widget->style() : QApplication::style();
-    style->drawControl(QStyle::CE_ItemViewItem, &option, painter, widget);
 
     const bool selected = option.state.testFlag(QStyle::State_Selected);
+    const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
     const bool missing = index.data(PlaylistModel::MissingRole).toBool();
     const bool current = index.data(PlaylistModel::CurrentRole).toBool();
     const bool imageList = widget && widget->property("imageList").toBool();
+
+    // Avoid QStyle::CE_ItemViewItem here.  On macOS it composites the native
+    // selection surface across the transparent styled QListView, which makes
+    // the complete viewport flash whenever the current row changes.  The
+    // playlist has its own visual treatment, so draw the two states directly.
+    painter->save();
+    if (current || selected) {
+      painter->setPen(Qt::NoPen);
+      painter->setBrush(QColor(107, 125, 255, 58));
+      painter->drawRoundedRect(sourceOption.rect.adjusted(4, 1, -4, -1), 7, 7);
+    } else if (hovered) {
+      painter->setPen(Qt::NoPen);
+      painter->setBrush(QColor(255, 255, 255, 18));
+      painter->drawRoundedRect(sourceOption.rect.adjusted(4, 1, -4, -1), 7, 7);
+    }
+    painter->restore();
+
     QRect content = sourceOption.rect.adjusted(10, 5, -8, -5);
     if (widget) content.setRight(std::min(content.right(), widget->width() - 12));
     const QString fileName = QFileInfo(
@@ -105,14 +118,14 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
     const QRect detailRect(content.left(), content.top() + 25, content.width(), 18);
 
     painter->save();
-    painter->setPen(selected ? option.palette.highlightedText().color()
-                             : option.palette.text().color());
+    painter->setPen((current || selected) ? option.palette.highlightedText().color()
+                                           : option.palette.text().color());
     painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
                       option.fontMetrics.elidedText(title, Qt::ElideRight,
                                                     titleRect.width()));
     painter->setPen(missing ? QColor(255, 112, 112)
-                            : (selected ? option.palette.highlightedText().color()
-                                        : QColor(170, 172, 180)));
+                            : ((current || selected) ? option.palette.highlightedText().color()
+                                                     : QColor(170, 172, 180)));
     painter->drawText(detailRect, Qt::AlignLeft | Qt::AlignVCenter,
                       missing ? QObject::tr("File missing")
                               : (imageList ? QObject::tr("Image")
@@ -216,7 +229,10 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setModel(model_);
   view_->setItemDelegate(new PlaylistItemDelegate(
       [this](const QString& path) { return thumbnailForPath(path); }, view_));
-  view_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+  // A playlist has exactly one active media item.  Native QListView selection
+  // is unnecessary and on macOS can flash the complete viewport when the
+  // selected index changes. The delegate paints PlaylistModel::CurrentRole.
+  view_->setSelectionMode(QAbstractItemView::NoSelection);
   view_->setDragDropMode(QAbstractItemView::InternalMove);
   view_->setDefaultDropAction(Qt::MoveAction);
   view_->setDropIndicatorShown(true);
@@ -230,7 +246,6 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   view_->setResizeMode(QListView::Fixed);
   view_->viewport()->installEventFilter(this);
-  installSelectionGuard();
   layout->addWidget(view_, 1);
   thumbnailLoader_ = new ThumbnailLoader(this);
   connect(thumbnailLoader_, &ThumbnailLoader::thumbnailReady, this,
@@ -240,14 +255,14 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
           [this](int) { requestVisibleThumbnails(); });
   connect(model_, &QAbstractItemModel::rowsInserted, this,
           [this] {
-            ensureSelection();
             refreshThumbnails();
           });
   connect(model_, &QAbstractItemModel::modelReset, this,
           [this] {
-            ensureSelection();
             refreshThumbnails();
           });
+  connect(model_, &PlaylistModel::currentIndexChanged, this,
+          [this] { syncCurrentRow(); });
 
   const auto makeIconButton = [this](const QString& icon, const QString& tooltip) {
     auto* button = new QPushButton(this);
@@ -298,15 +313,19 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   connect(addFilesButton_, &QPushButton::clicked, this, &PlaylistPanel::addFilesRequested);
   connect(addFolderButton_, &QPushButton::clicked, this, &PlaylistPanel::addFolderRequested);
   connect(removeButton_, &QPushButton::clicked, this, [this] {
-    emit removeRequested(view_->selectionModel()->selectedRows());
+    const int row = model_ ? model_->currentIndex() : -1;
+    if (row >= 0) emit removeRequested({model_->index(row)});
   });
   connect(clearButton_, &QPushButton::clicked, this, &PlaylistPanel::clearRequested);
   connect(view_, &QListView::clicked, this, [this](const QModelIndex& index) {
     if (!index.isValid()) return;
-    // Images open on a single click.  A video click only prepares its first
-    // frame; double-click remains the explicit play gesture.
-    if (view_->property("imageList").toBool()) emit playRequested(index.row());
-    else emit previewRequested(index.row());
+    if (view_->property("imageList").toBool()) {
+      emit playRequested(index.row());
+    } else {
+      // A video click only prepares its first frame; double-click remains the
+      // explicit play gesture.
+      emit previewRequested(index.row());
+    }
   });
   connect(view_, &QListView::doubleClicked, this,
           [this](const QModelIndex& index) {
@@ -323,22 +342,28 @@ void PlaylistPanel::setModel(PlaylistModel* model) {
   if (!model || model_ == model) return;
   model_ = model;
   view_->setModel(model_);
-  installSelectionGuard();
+  paintedCurrentRow_ = -1;
   connect(model_, &QAbstractItemModel::rowsInserted, this,
           [this] {
-            ensureSelection();
             refreshThumbnails();
           });
   connect(model_, &QAbstractItemModel::modelReset, this,
           [this] {
-            ensureSelection();
             refreshThumbnails();
           });
-  ensureSelection();
+  connect(model_, &PlaylistModel::currentIndexChanged, this,
+          [this] { syncCurrentRow(); });
+  syncCurrentRow();
   refreshThumbnails();
 }
 
 void PlaylistPanel::setImageListActive(bool active) {
+  // Reapplying the same dynamic property makes Qt restyle and repaint the
+  // entire QListView on macOS.  This method is called while changing media,
+  // so leave an already configured list untouched.
+  if (imageListConfigured_ && imageListActive_ == active) return;
+  imageListConfigured_ = true;
+  imageListActive_ = active;
   title_->setText(active ? tr("Image list") : tr("Video playlist"));
   videoListButton_->setChecked(!active);
   imageListButton_->setChecked(active);
@@ -362,22 +387,15 @@ void PlaylistPanel::refreshThumbnails() {
     QTimer::singleShot(delay, this, &PlaylistPanel::requestVisibleThumbnails);
 }
 
-void PlaylistPanel::installSelectionGuard() {
-  auto* selection = view_->selectionModel();
-  if (!selection) return;
-  connect(selection, &QItemSelectionModel::selectionChanged, this,
-          [this] { ensureSelection(); });
-  QTimer::singleShot(0, this, &PlaylistPanel::ensureSelection);
-}
-
-void PlaylistPanel::ensureSelection() {
-  auto* selection = view_->selectionModel();
-  if (!selection || !model_ || model_->rowCount() == 0 || selection->hasSelection()) return;
-  const int current = model_->currentIndex();
-  const int row = current >= 0 ? current : 0;
-  const QSignalBlocker blocker(selection);
-  selection->select(model_->index(row), QItemSelectionModel::ClearAndSelect |
-                                      QItemSelectionModel::Rows);
+void PlaylistPanel::syncCurrentRow() {
+  if (!model_) return;
+  const int currentRow = model_->currentIndex();
+  // Updating indexes directly repaints only these two delegate rectangles.
+  // QAbstractItemModel::dataChanged causes QListView to invalidate its full
+  // batched viewport on macOS, despite a role-specific notification.
+  if (paintedCurrentRow_ >= 0) view_->update(model_->index(paintedCurrentRow_));
+  if (currentRow >= 0) view_->update(model_->index(currentRow));
+  paintedCurrentRow_ = currentRow;
 }
 
 bool PlaylistPanel::event(QEvent* event) {
@@ -452,7 +470,6 @@ void PlaylistPanel::scrollToCurrent() {
   const int row = model_->currentIndex();
   if (row >= 0) {
     const QModelIndex index = model_->index(row);
-    if (view_->currentIndex() != index) view_->setCurrentIndex(index);
     // QListView's EnsureVisible also adjusts partially visible rows.  In
     // particular, selecting the final row can therefore make the list jump.
     // Keep the user's scroll position unless the row is wholly outside it.

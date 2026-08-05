@@ -119,6 +119,13 @@ void ImageViewerWindow::showImages(const QStringList& files, const QString& curr
   loadCurrentImage();
 }
 
+bool ImageViewerWindow::showCurrentFile(const QString& file) {
+  const int index = files_.indexOf(QFileInfo(file).absoluteFilePath());
+  if (index < 0) return false;
+  setCurrentIndex(index);
+  return true;
+}
+
 void ImageViewerWindow::setCurrentIndex(int index) {
   if (index < 0 || index >= files_.size() || index == currentIndex_) return;
   currentIndex_ = index;
