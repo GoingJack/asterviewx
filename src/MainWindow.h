@@ -89,6 +89,8 @@ class MainWindow final : public CommonWindow {
   void previewVideoIndex(int index);
   void showPausedVideoFrameAt(qint64 timeMs);
   void stepVideoFrame(bool backward);
+  void updateTimelinePreview(int sliderX);
+  void hideTimelinePreview();
   void setVideoTimeline(qint64 timeMs, qint64 durationMs);
   void requestVideoDurations(const QModelIndex& parent, int first, int last);
   void showImageIndex(int index);
@@ -131,6 +133,9 @@ class MainWindow final : public CommonWindow {
   QWidget* controls_ = nullptr;
   QLabel* recordNotice_ = nullptr;
   QLabel* volumeNotice_ = nullptr;
+  QWidget* timelinePreview_ = nullptr;
+  QLabel* timelinePreviewImage_ = nullptr;
+  QLabel* timelinePreviewTime_ = nullptr;
   QTimer* volumeNoticeTimer_ = nullptr;
   QPushButton* openButton_ = nullptr;
   QPushButton* previousMediaButton_ = nullptr;
@@ -155,6 +160,7 @@ class MainWindow final : public CommonWindow {
   PlaylistPanel* playlistPanel_ = nullptr;
   ImageViewerWindow* imageViewer_ = nullptr;
   VideoPreviewLoader* videoPreviewLoader_ = nullptr;
+  VideoPreviewLoader* timelinePreviewLoader_ = nullptr;
   VideoMetadataLoader* videoMetadataLoader_ = nullptr;
   bool showingImage_ = false;
   bool showingImageList_ = false;
@@ -171,6 +177,10 @@ class MainWindow final : public CommonWindow {
   int collapsedMinimumWidth_ = 640;
   bool restoringSettings_ = false;
   quint64 videoPreviewRequestId_ = 0;
+  quint64 timelinePreviewRequestId_ = 0;
+  qint64 pendingTimelinePreviewTimeMs_ = 0;
+  QString timelinePreviewPath_;
+  QTimer* timelinePreviewTimer_ = nullptr;
   quint64 activeVideoFrameGeneration_ = 0;
   QString videoPreviewPath_;
   QTimer* settingsSaveTimer_ = nullptr;

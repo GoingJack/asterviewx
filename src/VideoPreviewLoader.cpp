@@ -85,7 +85,8 @@ VideoFramePtr rotateFrame(const std::shared_ptr<VideoFrame>& source,
   return std::const_pointer_cast<const VideoFrame>(destination);
 }
 
-VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs, QString* error) {
+VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
+                            const QSize& maximumSize, QString* error) {
   AVFormatContext* format = nullptr;
   AVCodecContext* codec = nullptr;
   AVPacket* packet = nullptr;
@@ -145,8 +146,17 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs, QString* error) 
       return {};
     }
 
-    const int width = source->width & ~1;
-    const int height = source->height & ~1;
+    int width = source->width & ~1;
+    int height = source->height & ~1;
+    if (!maximumSize.isEmpty()) {
+      const bool rotated = quarterTurnsClockwise % 2 != 0;
+      const QSize displaySource = rotated ? QSize(height, width) : QSize(width, height);
+      QSize displayTarget = displaySource.scaled(maximumSize, Qt::KeepAspectRatio);
+      displayTarget.setWidth(std::max(2, displayTarget.width() & ~1));
+      displayTarget.setHeight(std::max(2, displayTarget.height() & ~1));
+      width = rotated ? displayTarget.height() : displayTarget.width();
+      height = rotated ? displayTarget.width() : displayTarget.height();
+    }
     if (width <= 0 || height <= 0) return {};
     scaler = sws_getContext(source->width, source->height,
                             static_cast<AVPixelFormat>(source->format),
@@ -201,9 +211,10 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs, QString* error) 
 VideoPreviewLoader::VideoPreviewLoader(QObject* parent) : QThread(parent) { start(QThread::LowPriority); }
 VideoPreviewLoader::~VideoPreviewLoader() { shutdown(); }
 
-void VideoPreviewLoader::request(const QString& path, qint64 timeMs, quint64 requestId) {
+void VideoPreviewLoader::request(const QString& path, qint64 timeMs,
+                                 quint64 requestId, const QSize& maximumSize) {
   QMutexLocker lock(&mutex_);
-  request_ = {path, timeMs, requestId};
+  request_ = {path, timeMs, requestId, maximumSize};
   hasRequest_ = true;
   pending_.wakeOne();
 }
@@ -219,7 +230,8 @@ void VideoPreviewLoader::run() {
     { QMutexLocker lock(&mutex_); while (!stopping_ && !hasRequest_) pending_.wait(&mutex_);
       if (stopping_) return; request = request_; hasRequest_ = false; }
     QString error;
-    const VideoFramePtr frame = decodeFrameAt(request.path, request.timeMs, &error);
+    const VideoFramePtr frame = decodeFrameAt(
+        request.path, request.timeMs, request.maximumSize, &error);
     if (frame) emit previewReady(request.id, request.path, frame);
     else emit previewFailed(request.id, request.path, error);
   }

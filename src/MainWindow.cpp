@@ -26,6 +26,7 @@
 #include <QDirIterator>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
@@ -34,6 +35,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QPropertyAnimation>
+#include <QPixmap>
 #include <QRandomGenerator>
 #include <QResizeEvent>
 #include <QScreen>
@@ -63,6 +65,33 @@ extern "C" {
 #include <libvlc_media.h>
 #include <libvlc_media_player.h>
 }
+
+namespace {
+
+QImage imageFromYuv420(const VideoFrame& frame) {
+  if (frame.size.isEmpty()) return {};
+  QImage image(frame.size, QImage::Format_RGB888);
+  const auto* yPlane = reinterpret_cast<const uchar*>(frame.planes[0].constData());
+  const auto* uPlane = reinterpret_cast<const uchar*>(frame.planes[1].constData());
+  const auto* vPlane = reinterpret_cast<const uchar*>(frame.planes[2].constData());
+  for (int y = 0; y < frame.size.height(); ++y) {
+    uchar* output = image.scanLine(y);
+    for (int x = 0; x < frame.size.width(); ++x) {
+      const int luminance = yPlane[y * frame.pitches[0] + x] - 16;
+      const int u = uPlane[(y / 2) * frame.pitches[1] + x / 2] - 128;
+      const int v = vPlane[(y / 2) * frame.pitches[2] + x / 2] - 128;
+      output[x * 3] = static_cast<uchar>(
+          std::clamp((298 * luminance + 409 * v + 128) >> 8, 0, 255));
+      output[x * 3 + 1] = static_cast<uchar>(
+          std::clamp((298 * luminance - 100 * u - 208 * v + 128) >> 8, 0, 255));
+      output[x * 3 + 2] = static_cast<uchar>(
+          std::clamp((298 * luminance + 516 * u + 128) >> 8, 0, 255));
+    }
+  }
+  return image;
+}
+
+}  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
   buildUi();
@@ -127,6 +156,7 @@ void MainWindow::buildUi() {
   emptyMediaWidget_->setStyleSheet("background: black;");
   imageViewer_ = new ImageViewerWindow(videoStack_);
   videoPreviewLoader_ = new VideoPreviewLoader(this);
+  timelinePreviewLoader_ = new VideoPreviewLoader(this);
   videoMetadataLoader_ = new VideoMetadataLoader(this);
   imageViewer_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoStack_->addWidget(yuvWidget_);
@@ -205,6 +235,7 @@ void MainWindow::buildUi() {
   positionSlider_ = new QSlider(Qt::Horizontal, controls_);
   positionSlider_->setRange(0, 1000);
   positionSlider_->setMinimumWidth(180);
+  positionSlider_->setMouseTracking(true);
   volumeSlider_ = new QSlider(Qt::Horizontal, controls_);
   volumeSlider_->setRange(0, 100);
   volumeSlider_->setValue(90);
@@ -255,6 +286,34 @@ void MainWindow::buildUi() {
   volumeNoticeTimer_->setSingleShot(true);
   volumeNoticeTimer_->setInterval(1200);
   connect(volumeNoticeTimer_, &QTimer::timeout, volumeNotice_, &QWidget::hide);
+  timelinePreview_ = new QWidget(videoStack_);
+  timelinePreview_->setAttribute(Qt::WA_TransparentForMouseEvents);
+  timelinePreview_->setFixedSize(200, 114);
+  timelinePreview_->setStyleSheet(
+      "background: #17191e; border: 1px solid rgba(255, 255, 255, 55);");
+  timelinePreviewImage_ = new QLabel(timelinePreview_);
+  timelinePreviewImage_->setAlignment(Qt::AlignCenter);
+  timelinePreviewImage_->setGeometry(1, 1, 198, 112);
+  timelinePreviewImage_->setStyleSheet("border: none; background: black;");
+  timelinePreviewTime_ = new QLabel(QStringLiteral("00:00"), timelinePreview_);
+  timelinePreviewTime_->setAlignment(Qt::AlignCenter);
+  timelinePreviewTime_->setGeometry(68, 88, 64, 20);
+  timelinePreviewTime_->setStyleSheet(
+      "border: none; border-radius: 4px; background: rgba(0, 0, 0, 150);"
+      " color: white; font-size: 11px; padding: 1px 5px;");
+  timelinePreviewTime_->raise();
+  timelinePreview_->hide();
+  timelinePreviewTimer_ = new QTimer(this);
+  timelinePreviewTimer_->setSingleShot(true);
+  timelinePreviewTimer_->setInterval(100);
+  connect(timelinePreviewTimer_, &QTimer::timeout, this, [this] {
+    const int index = playlistModel_->currentIndex();
+    if (!timelinePreview_->isVisible() || showingImageList_ || index < 0) return;
+    const QString file = playlistModel_->fileAt(index);
+    timelinePreviewPath_ = file;
+    timelinePreviewLoader_->request(
+        file, pendingTimelinePreviewTimeMs_, ++timelinePreviewRequestId_, QSize(198, 112));
+  });
   collapsedMinimumWidth_ = minimumWidth();
 
   controlsHideTimer_ = new QTimer(this);
@@ -379,6 +438,24 @@ void MainWindow::connectSignals() {
           [this](quint64 requestId, const QString& path, const QString&) {
             if (requestId != videoPreviewRequestId_) return;
             showRecordNotice(tr("Unable to load preview: %1").arg(QFileInfo(path).fileName()));
+          }, Qt::QueuedConnection);
+  connect(timelinePreviewLoader_, &VideoPreviewLoader::previewReady, this,
+          [this](quint64 requestId, const QString& path, VideoFramePtr frame) {
+            if (!timelinePreview_->isVisible() ||
+                requestId != timelinePreviewRequestId_ ||
+                path != timelinePreviewPath_)
+              return;
+            const QImage image = imageFromYuv420(*frame);
+            if (!image.isNull()) {
+              const QSize targetSize = timelinePreviewImage_->size();
+              QPixmap pixmap = QPixmap::fromImage(image).scaled(
+                  targetSize, Qt::KeepAspectRatioByExpanding,
+                  Qt::SmoothTransformation);
+              const int cropX = std::max(0, (pixmap.width() - targetSize.width()) / 2);
+              const int cropY = std::max(0, (pixmap.height() - targetSize.height()) / 2);
+              timelinePreviewImage_->setPixmap(
+                  pixmap.copy(cropX, cropY, targetSize.width(), targetSize.height()));
+            }
           }, Qt::QueuedConnection);
   connect(videoMetadataLoader_, &VideoMetadataLoader::durationReady, this,
           [this](const QString& path, qint64 durationMs) {
@@ -556,6 +633,7 @@ void MainWindow::showImageIndex(int index) {
     engine_.pause();
   }
   showingImage_ = true;
+  hideTimelinePreview();
   showingStaticVideoPreview_ = false;
   waitingForPlaybackFrame_ = false;
   ++videoPreviewRequestId_;
@@ -611,6 +689,7 @@ void MainWindow::showEmptyMediaState() {
   engine_.close();
   yuvWidget_->clearFrame();
   showingImage_ = false;
+  hideTimelinePreview();
   showingStaticVideoPreview_ = false;
   waitingForPlaybackFrame_ = false;
   videoStack_->setCurrentWidget(emptyMediaWidget_);
@@ -633,6 +712,7 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
     showRecordNotice(tr("Removed missing video: %1").arg(QFileInfo(file).fileName()));
     return;
   }
+  if (playlistModel_->currentIndex() != index) hideTimelinePreview();
   showingImage_ = false;
   controlsHideTimer_->start();
   fadeControls(true);
@@ -682,6 +762,7 @@ void MainWindow::previewVideoIndex(int index) {
     showRecordNotice(tr("Removed missing video: %1").arg(QFileInfo(file).fileName()));
     return;
   }
+  if (playlistModel_->currentIndex() != index) hideTimelinePreview();
   if (engine_.isReady() && engine_.isPlaying()) {
     resumePositions_[engine_.currentFile()] = engine_.time();
     engine_.pause();
@@ -745,6 +826,55 @@ void MainWindow::stepVideoFrame(bool backward) {
   const qint64 currentTime = positionSlider_->value();
   showPausedVideoFrameAt(currentTime + (backward ? -frameTime : frameTime));
   showControlsTemporarily();
+}
+
+void MainWindow::updateTimelinePreview(int sliderX) {
+  const int currentIndex = playlistModel_->currentIndex();
+  if (showingImageList_ || currentIndex < 0 || !positionSlider_->isEnabled() ||
+      positionSlider_->maximum() <= positionSlider_->minimum()) {
+    hideTimelinePreview();
+    return;
+  }
+
+  const QString currentFile = playlistModel_->fileAt(currentIndex);
+  if (!timelinePreviewPath_.isEmpty() && timelinePreviewPath_ != currentFile) {
+    timelinePreviewImage_->clear();
+    timelinePreviewPath_ = currentFile;
+    ++timelinePreviewRequestId_;
+  }
+
+  sliderX = std::clamp(sliderX, 0, positionSlider_->width());
+  pendingTimelinePreviewTimeMs_ = QStyle::sliderValueFromPosition(
+      positionSlider_->minimum(), positionSlider_->maximum(), sliderX,
+      std::max(1, positionSlider_->width()));
+  timelinePreviewTime_->setText(formattedTime(pendingTimelinePreviewTimeMs_));
+
+  const QPoint sliderPosition = positionSlider_->mapTo(videoStack_, QPoint(sliderX, 0));
+  const int maximumLeft = std::max(8, videoStack_->width() - timelinePreview_->width() - 8);
+  const int left = std::clamp(sliderPosition.x() - timelinePreview_->width() / 2,
+                              8, maximumLeft);
+  // Anchor to the complete control bar rather than the slider itself. The
+  // slider sits near the bar's vertical center, which previously made the
+  // preview overlap and get partially covered by the controls.
+  const int top = std::max(8, controls_->geometry().top() -
+                                  timelinePreview_->height() - 10);
+  timelinePreview_->move(left, top);
+  timelinePreview_->show();
+  timelinePreview_->raise();
+
+  // Debounce decoding until the pointer briefly settles. Restarting the timer
+  // is important: invalidating every in-flight request while the mouse moves
+  // faster than FFmpeg can decode would leave the preview permanently blank.
+  timelinePreviewTimer_->start();
+}
+
+void MainWindow::hideTimelinePreview() {
+  if (!timelinePreview_) return;
+  timelinePreview_->hide();
+  if (timelinePreviewImage_) timelinePreviewImage_->clear();
+  timelinePreviewPath_.clear();
+  if (timelinePreviewTimer_) timelinePreviewTimer_->stop();
+  ++timelinePreviewRequestId_;
 }
 
 void MainWindow::requestVideoDurations(const QModelIndex&, int first, int last) {
@@ -1484,6 +1614,19 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
   if (eventInsideWindow &&
       (event->type() == QEvent::MouseMove || event->type() == QEvent::Enter)) {
     showControlsTemporarily();
+  }
+
+  if (watched == positionSlider_) {
+    if (event->type() == QEvent::MouseMove) {
+      const auto* mouse = static_cast<QMouseEvent*>(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      updateTimelinePreview(static_cast<int>(mouse->position().x()));
+#else
+      updateTimelinePreview(mouse->pos().x());
+#endif
+    } else if (event->type() == QEvent::Leave || event->type() == QEvent::Hide) {
+      hideTimelinePreview();
+    }
   }
 
   if ((watched == positionSlider_ || watched == volumeSlider_) &&

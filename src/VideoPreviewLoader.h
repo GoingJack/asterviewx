@@ -15,7 +15,8 @@ class VideoPreviewLoader final : public QThread {
   explicit VideoPreviewLoader(QObject* parent = nullptr);
   ~VideoPreviewLoader() override;
 
-  void request(const QString& path, qint64 timeMs, quint64 requestId);
+  void request(const QString& path, qint64 timeMs, quint64 requestId,
+               const QSize& maximumSize = {});
   void shutdown();
 
  signals:
@@ -30,6 +31,7 @@ class VideoPreviewLoader final : public QThread {
     QString path;
     qint64 timeMs = 0;
     quint64 id = 0;
+    QSize maximumSize;
   };
 
   QMutex mutex_;
