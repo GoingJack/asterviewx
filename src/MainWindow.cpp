@@ -451,9 +451,10 @@ void MainWindow::connectSignals() {
             videoStack_->setCurrentWidget(videoPreviewWidget_);
           }, Qt::QueuedConnection);
   connect(videoPreviewLoader_, &VideoPreviewLoader::previewFailed, this,
-          [this](quint64 requestId, const QString& path, const QString&) {
+          [this](quint64 requestId, const QString& path, const QString& error) {
             if (requestId != videoPreviewRequestId_) return;
-            showRecordNotice(tr("Unable to load preview: %1").arg(QFileInfo(path).fileName()));
+            showRecordNotice(tr("Unable to load preview: %1 (%2)")
+                                 .arg(QFileInfo(path).fileName(), error));
           }, Qt::QueuedConnection);
   connect(timelinePreviewLoader_, &VideoPreviewLoader::previewReady, this,
           [this](quint64 requestId, const QString& path, VideoFramePtr frame) {

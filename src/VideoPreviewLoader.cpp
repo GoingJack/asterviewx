@@ -1,7 +1,5 @@
 #include "VideoPreviewLoader.h"
 
-#include <QFileInfo>
-
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -100,7 +98,10 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
     avformat_close_input(&format);
   };
 
-  const QByteArray encodedPath = QFile::encodeName(path);
+  // FFmpeg's Windows file APIs expect UTF-8 and perform their own conversion
+  // to wide paths. QFile::encodeName() uses the active ANSI code page in Qt 5
+  // and therefore cannot open Chinese or other non-ASCII file names.
+  const QByteArray encodedPath = path.toUtf8();
   int result = avformat_open_input(&format, encodedPath.constData(), nullptr, nullptr);
   if (result < 0) { *error = ffmpegError(result); cleanup(); return {}; }
   result = avformat_find_stream_info(format, nullptr);
@@ -127,6 +128,11 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
       (stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time);
   const int64_t targetThreshold = targetTimestamp -
       av_rescale_q(1, AVRational{1, 1000}, stream->time_base);
+  // Timeline thumbnails favor responsiveness over frame-exact seeking. A
+  // long GOP may otherwise require decoding seconds of video for every mouse
+  // position, and continuously moving the pointer makes every slow result
+  // stale before it can be displayed. Full-size paused previews remain exact.
+  const bool preciseSeek = maximumSize.isEmpty();
   if (timeMs > 0) {
     result = avformat_seek_file(format, streamIndex, INT64_MIN, targetTimestamp,
                                 targetTimestamp, AVSEEK_FLAG_BACKWARD);
@@ -140,7 +146,7 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
 
   auto convertFrame = [&]() -> VideoFramePtr {
     const int64_t frameTimestamp = source->best_effort_timestamp;
-    if (timeMs > 0 && frameTimestamp != AV_NOPTS_VALUE &&
+    if (preciseSeek && timeMs > 0 && frameTimestamp != AV_NOPTS_VALUE &&
         frameTimestamp < targetThreshold) {
       av_frame_unref(source);
       return {};

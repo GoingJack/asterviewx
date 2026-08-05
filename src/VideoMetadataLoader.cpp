@@ -1,7 +1,5 @@
 #include "VideoMetadataLoader.h"
 
-#include <QFile>
-
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/rational.h>
@@ -31,7 +29,9 @@ void VideoMetadataLoader::run() {
     { QMutexLocker lock(&mutex_); while (!stopping_ && paths_.empty()) pending_.wait(&mutex_);
       if (stopping_) return; path = std::move(paths_.front()); paths_.pop_front(); queuedPaths_.remove(path); }
     AVFormatContext* format = nullptr;
-    const QByteArray encodedPath = QFile::encodeName(path);
+    // FFmpeg expects UTF-8 paths on Windows; QFile::encodeName() follows the
+    // local ANSI code page under Qt 5 and breaks non-ASCII file names.
+    const QByteArray encodedPath = path.toUtf8();
     qint64 durationMs = 0;
     if (avformat_open_input(&format, encodedPath.constData(), nullptr, nullptr) >= 0) {
       if (avformat_find_stream_info(format, nullptr) >= 0) {
