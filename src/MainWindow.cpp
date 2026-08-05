@@ -39,6 +39,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <QSet>
+#include <QShortcut>
 #include <QSlider>
 #include <QShowEvent>
 #include <QStackedWidget>
@@ -272,6 +273,14 @@ void MainWindow::buildUi() {
   settingsSaveTimer_->setSingleShot(true);
   settingsSaveTimer_->setInterval(350);
   connect(settingsSaveTimer_, &QTimer::timeout, this, &MainWindow::saveSettings);
+  auto* previousFrameShortcut = new QShortcut(QKeySequence(Qt::Key_D), this);
+  previousFrameShortcut->setContext(Qt::WindowShortcut);
+  connect(previousFrameShortcut, &QShortcut::activated,
+          this, [this] { stepVideoFrame(true); });
+  auto* nextFrameShortcut = new QShortcut(QKeySequence(Qt::Key_F), this);
+  nextFrameShortcut->setContext(Qt::WindowShortcut);
+  connect(nextFrameShortcut, &QShortcut::activated,
+          this, [this] { stepVideoFrame(false); });
   videoStack_->installEventFilter(this);
   controls_->installEventFilter(this);
   yuvWidget_->installEventFilter(this);
@@ -1456,8 +1465,6 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
   }
   switch (event->key()) {
     case Qt::Key_Space: togglePlayback(); return;
-    case Qt::Key_D: stepVideoFrame(true); return;
-    case Qt::Key_F: stepVideoFrame(false); return;
     case Qt::Key_Left: previousMedia(); return;
     case Qt::Key_Right: nextMedia(); return;
     case Qt::Key_F10: engine_.toggleMute(); volumeSlider_->setValue(engine_.volume()); return;
