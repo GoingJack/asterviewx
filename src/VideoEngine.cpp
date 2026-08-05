@@ -358,7 +358,7 @@ void VideoEngine::displayFrame(void* picture) {
   emit frameReady(frame->generation, std::const_pointer_cast<const VideoFrame>(frame));
   if (firstFramePending_) {
     firstFramePending_ = false;
-    emit firstFrame();
+    emit firstFrame(frame->generation);
     if (pauseAfterFirstFrame_.exchange(false)) {
       // The display callback runs on libVLC's decoder thread. Queue pause to
       // the owning Qt thread after the frame has been handed to the renderer.
@@ -402,6 +402,7 @@ unsigned VideoEngine::configureFormat(char* chroma,
   inFlightFrames_.clear();
   for (int i = 0; i < 3; ++i) {
     auto frame = std::make_shared<VideoFrame>();
+    frame->generation = frameGeneration_;
     frame->allocate(*width, *height, pitches, lines);
     framePool_.push_back(std::move(frame));
   }
@@ -420,6 +421,7 @@ void VideoEngine::attachEvents() {
   const libvlc_event_e events[] = {
       libvlc_MediaPlayerOpening, libvlc_MediaPlayerPlaying,
       libvlc_MediaPlayerPaused, libvlc_MediaPlayerStopped,
+      libvlc_MediaPlayerVout,
       libvlc_MediaPlayerEndReached, libvlc_MediaPlayerEncounteredError};
   for (auto event : events) libvlc_event_attach(manager, event, eventCallback, this);
 }
@@ -430,6 +432,7 @@ void VideoEngine::detachEvents() {
   const libvlc_event_e events[] = {
       libvlc_MediaPlayerOpening, libvlc_MediaPlayerPlaying,
       libvlc_MediaPlayerPaused, libvlc_MediaPlayerStopped,
+      libvlc_MediaPlayerVout,
       libvlc_MediaPlayerEndReached, libvlc_MediaPlayerEncounteredError};
   for (auto event : events) libvlc_event_detach(manager, event, eventCallback, this);
 }
@@ -466,6 +469,10 @@ void VideoEngine::handleEvent(int eventType) {
   if (type == libvlc_MediaPlayerPlaying) {
     progressTimer_.start();
     updateProgress();
+  } else if (type == libvlc_MediaPlayerVout &&
+             renderMode_ == RenderMode::NativeWindow && firstFramePending_) {
+    firstFramePending_ = false;
+    emit firstFrame(frameGeneration_);
   } else if (type == libvlc_MediaPlayerStopped) {
     progressTimer_.stop();
   } else if (type == libvlc_MediaPlayerEndReached) {

@@ -4,6 +4,7 @@
 
 extern "C" {
 #include <libavformat/avformat.h>
+#include <libavutil/rational.h>
 }
 
 VideoMetadataLoader::VideoMetadataLoader(QObject* parent) : QThread(parent) {
@@ -33,8 +34,21 @@ void VideoMetadataLoader::run() {
     const QByteArray encodedPath = QFile::encodeName(path);
     qint64 durationMs = 0;
     if (avformat_open_input(&format, encodedPath.constData(), nullptr, nullptr) >= 0) {
-      if (avformat_find_stream_info(format, nullptr) >= 0 && format->duration != AV_NOPTS_VALUE)
-        durationMs = static_cast<qint64>(format->duration / (AV_TIME_BASE / 1000));
+      if (avformat_find_stream_info(format, nullptr) >= 0) {
+        const int streamIndex = av_find_best_stream(
+            format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        if (streamIndex >= 0) {
+          const AVStream* stream = format->streams[streamIndex];
+          if (stream->duration != AV_NOPTS_VALUE && stream->duration > 0) {
+            durationMs = static_cast<qint64>(
+                stream->duration * av_q2d(stream->time_base) * 1000.0);
+          }
+        }
+        if (durationMs <= 0 && format->duration != AV_NOPTS_VALUE &&
+            format->duration > 0) {
+          durationMs = static_cast<qint64>(format->duration) * 1000 / AV_TIME_BASE;
+        }
+      }
     }
     avformat_close_input(&format);
     if (durationMs > 0) emit durationReady(path, durationMs);

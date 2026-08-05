@@ -112,6 +112,9 @@ void MainWindow::buildUi() {
   yuvWidget_ = new YuvOpenGLWidget(videoStack_);
   yuvWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
   yuvWidget_->setMouseTracking(true);
+  videoPreviewWidget_ = new YuvOpenGLWidget(videoStack_);
+  videoPreviewWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
+  videoPreviewWidget_->setMouseTracking(true);
   nativeWidget_ = new QWidget(videoStack_);
   nativeWidget_->setAttribute(Qt::WA_NativeWindow);
   nativeWidget_->setStyleSheet("background: black;");
@@ -126,6 +129,7 @@ void MainWindow::buildUi() {
   videoMetadataLoader_ = new VideoMetadataLoader(this);
   imageViewer_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoStack_->addWidget(yuvWidget_);
+  videoStack_->addWidget(videoPreviewWidget_);
   videoStack_->addWidget(nativeWidget_);
   videoStack_->addWidget(emptyMediaWidget_);
   videoStack_->addWidget(imageViewer_);
@@ -260,6 +264,7 @@ void MainWindow::buildUi() {
   connect(settingsSaveTimer_, &QTimer::timeout, this, &MainWindow::saveSettings);
   videoStack_->installEventFilter(this);
   yuvWidget_->installEventFilter(this);
+  videoPreviewWidget_->installEventFilter(this);
   nativeWidget_->installEventFilter(this);
   imageViewer_->installEventFilter(this);
   positionSlider_->installEventFilter(this);
@@ -327,14 +332,28 @@ void MainWindow::connectSignals() {
     // A paused libVLC decoder can still have queued frames. They belong to
     // the previous player session and must never overwrite FFmpeg's static
     // preview for the newly selected video.
-    if (!showingStaticVideoPreview_ && generation == activeVideoFrameGeneration_)
+    if (generation == activeVideoFrameGeneration_)
       yuvWidget_->present(std::move(frame));
   }, Qt::QueuedConnection);
+  connect(&engine_, &VideoEngine::firstFrame, this, [this](quint64 generation) {
+    const int currentIndex = playlistModel_->currentIndex();
+    if (!waitingForPlaybackFrame_ || generation != activeVideoFrameGeneration_ ||
+        showingImageList_ || currentIndex < 0 ||
+        engine_.currentFile() != playlistModel_->fileAt(currentIndex))
+      return;
+    waitingForPlaybackFrame_ = false;
+    showingStaticVideoPreview_ = false;
+    videoStack_->setCurrentWidget(engine_.renderMode() == VideoEngine::RenderMode::OpenGL
+                                      ? static_cast<QWidget*>(yuvWidget_)
+                                      : nativeWidget_);
+    layoutControls();
+  });
   connect(videoPreviewLoader_, &VideoPreviewLoader::previewReady, this,
-          [this](quint64 requestId, const QString&, VideoFramePtr frame) {
+          [this](quint64 requestId, const QString& path, VideoFramePtr frame) {
             if (!showingStaticVideoPreview_ || requestId != videoPreviewRequestId_) return;
-            videoStack_->setCurrentWidget(yuvWidget_);
-            yuvWidget_->present(std::move(frame));
+            videoPreviewPath_ = path;
+            videoPreviewWidget_->present(std::move(frame));
+            videoStack_->setCurrentWidget(videoPreviewWidget_);
           }, Qt::QueuedConnection);
   connect(videoPreviewLoader_, &VideoPreviewLoader::previewFailed, this,
           [this](quint64 requestId, const QString& path, const QString&) {
@@ -346,8 +365,12 @@ void MainWindow::connectSignals() {
             const int row = playlistModel_->indexOf(path);
             if (row >= 0) {
               playlistModel_->setDuration(row, durationMs);
-              if (showingStaticVideoPreview_ && row == playlistModel_->currentIndex())
-                resetVideoTimeline(durationMs);
+              if (row == playlistModel_->currentIndex() && !showingImageList_) {
+                const qint64 timeMs = engine_.currentFile() == path
+                                          ? std::max<qint64>(0, engine_.time())
+                                          : resumePositions_.value(path, 0);
+                setVideoTimeline(timeMs, durationMs);
+              }
             }
           }, Qt::QueuedConnection);
   connect(&engine_, &VideoEngine::positionChanged, this, &MainWindow::updatePosition);
@@ -514,6 +537,7 @@ void MainWindow::showImageIndex(int index) {
   }
   showingImage_ = true;
   showingStaticVideoPreview_ = false;
+  waitingForPlaybackFrame_ = false;
   ++videoPreviewRequestId_;
   showingImageList_ = true;
   imageModel_->setCurrentIndex(index);
@@ -568,6 +592,7 @@ void MainWindow::showEmptyMediaState() {
   yuvWidget_->clearFrame();
   showingImage_ = false;
   showingStaticVideoPreview_ = false;
+  waitingForPlaybackFrame_ = false;
   videoStack_->setCurrentWidget(emptyMediaWidget_);
   controlsHideTimer_->stop();
   controlsAnimation_->stop();
@@ -589,7 +614,6 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
     return;
   }
   showingImage_ = false;
-  ++videoPreviewRequestId_;
   controlsHideTimer_->start();
   fadeControls(true);
   setListMode(false);
@@ -597,20 +621,37 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
   // Image → Video list switching should restore the existing paused player.
   // Its current frame and playback position are already retained by libVLC.
   if (previewOnly && engine_.isReady() && engine_.currentFile() == file) {
+    showingStaticVideoPreview_ = false;
+    waitingForPlaybackFrame_ = false;
+    activeVideoFrameGeneration_ = engine_.frameGeneration();
     const auto mode = engine_.renderMode();
     videoStack_->setCurrentWidget(mode == VideoEngine::RenderMode::OpenGL
                                       ? static_cast<QWidget*>(yuvWidget_)
                                       : nativeWidget_);
     layoutControls();
     engine_.pause();
+    setVideoTimeline(std::max<qint64>(0, engine_.time()),
+                     std::max(playlistModel_->durationAt(index), engine_.duration()));
     setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(file).fileName()));
     playlistPanel_->scrollToCurrent();
     return;
   }
+
+  const bool shouldPlay = forcePlay || (!previewOnly && autoPlayCheck_->isChecked());
+  if (!shouldPlay) {
+    previewVideoIndex(index);
+    return;
+  }
+
+  if (videoPreviewPath_ != file) {
+    videoPreviewPath_.clear();
+    videoPreviewWidget_->clearFrame();
+    videoPreviewLoader_->request(file, ++videoPreviewRequestId_);
+  }
+  showingStaticVideoPreview_ = true;
+  waitingForPlaybackFrame_ = true;
+  videoStack_->setCurrentWidget(videoPreviewWidget_);
   loadCurrent(-1, forcePlay, !previewOnly);
-  // loadCurrent deliberately retains an existing FFmpeg preview until libVLC
-  // has been started. New libVLC frames may now replace it.
-  showingStaticVideoPreview_ = false;
 }
 
 void MainWindow::previewVideoIndex(int index) {
@@ -627,22 +668,31 @@ void MainWindow::previewVideoIndex(int index) {
   }
   showingImage_ = false;
   showingStaticVideoPreview_ = true;
+  waitingForPlaybackFrame_ = false;
   activeVideoFrameGeneration_ = 0;
   setListMode(false);
   playlistModel_->setCurrentIndex(index);
-  resetVideoTimeline(playlistModel_->durationAt(index));
-  videoStack_->setCurrentWidget(yuvWidget_);
-  yuvWidget_->clearFrame();
+  const qint64 previewTime = engine_.currentFile() == file
+                                 ? std::max<qint64>(0, engine_.time())
+                                 : resumePositions_.value(file, 0);
+  setVideoTimeline(previewTime, playlistModel_->durationAt(index));
+  videoStack_->setCurrentWidget(videoPreviewWidget_);
   controlsHideTimer_->start();
   fadeControls(true);
   setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(file).fileName()));
-  videoPreviewLoader_->request(file, ++videoPreviewRequestId_);
+  if (videoPreviewPath_ != file) {
+    videoPreviewPath_.clear();
+    videoPreviewWidget_->clearFrame();
+    videoPreviewLoader_->request(file, ++videoPreviewRequestId_);
+  }
 }
 
-void MainWindow::resetVideoTimeline(qint64 durationMs) {
+void MainWindow::setVideoTimeline(qint64 timeMs, qint64 durationMs) {
+  durationMs = std::max<qint64>(0, durationMs);
+  timeMs = std::clamp<qint64>(timeMs, 0, durationMs > 0 ? durationMs : timeMs);
   positionSlider_->setRange(0, static_cast<int>(std::min<qint64>(durationMs, INT_MAX)));
-  positionSlider_->setValue(0);
-  timeLabel_->setText(formattedTime(0) + " / " + formattedTime(durationMs));
+  positionSlider_->setValue(static_cast<int>(std::min<qint64>(timeMs, INT_MAX)));
+  timeLabel_->setText(formattedTime(timeMs) + " / " + formattedTime(durationMs));
 }
 
 void MainWindow::requestVideoDurations(const QModelIndex&, int first, int last) {
@@ -656,7 +706,8 @@ void MainWindow::requestVideoDurations(const QModelIndex&, int first, int last) 
 void MainWindow::playCurrent() {
   const int index = playlistModel_->currentIndex();
   if (index < 0) return;
-  if (engine_.currentFile() != playlistModel_->fileAt(index)) {
+  if (showingStaticVideoPreview_ ||
+      engine_.currentFile() != playlistModel_->fileAt(index)) {
     playPlaylistIndex(index);
   } else {
     engine_.play();
@@ -787,24 +838,18 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay, bool allowAutoP
   const QString currentFile = playlistModel_->fileAt(currentIndex);
   showingImage_ = false;
   activeVideoFrameGeneration_ = 0;
-  resetVideoTimeline(playlistModel_->durationAt(currentIndex));
+  if (restoreTime < 0) restoreTime = resumePositions_.value(currentFile, 0);
+  setVideoTimeline(restoreTime, playlistModel_->durationAt(currentIndex));
   const auto mode = selectedRenderMode();
-  videoStack_->setCurrentWidget(mode == VideoEngine::RenderMode::OpenGL
-                                    ? static_cast<QWidget*>(yuvWidget_)
-                                    : nativeWidget_);
-  // Keep the FFmpeg static preview visible while libVLC creates its decoder.
-  // Clearing this surface here produces a black flash between double-clicking
-  // a video and the first libVLC frame. The first callback naturally replaces
-  // the preview. Native-window rendering has a separate surface, so only
-  // clear the OpenGL frame when no preview is currently being shown.
-  if (mode == VideoEngine::RenderMode::OpenGL && !showingStaticVideoPreview_)
-    yuvWidget_->clearFrame();
+  waitingForPlaybackFrame_ = true;
+  showingStaticVideoPreview_ = true;
+  videoStack_->setCurrentWidget(videoPreviewWidget_);
+  yuvWidget_->clearFrame();
   layoutControls();
   const WId id = mode == VideoEngine::RenderMode::NativeWindow ? nativeWidget_->winId() : 0;
   if (!engine_.load(currentFile, mode, id)) return;
   activeVideoFrameGeneration_ = engine_.frameGeneration();
   engine_.setVolume(volumeSlider_->value());
-  if (restoreTime < 0) restoreTime = resumePositions_.value(currentFile, 0);
   if (restoreTime > 0) engine_.setTime(restoreTime);
   if (forcePlay || (allowAutoPlay && autoPlayCheck_->isChecked())) engine_.play();
   else engine_.previewFirstFrame();
@@ -826,11 +871,15 @@ void MainWindow::switchRenderer(int) {
 }
 
 void MainWindow::updatePosition(qint64 timeMs, qint64 durationMs, double) {
+  const QString engineFile = engine_.currentFile();
+  const int engineIndex = playlistModel_->indexOf(engineFile);
+  if (engineIndex >= 0 && durationMs > 0)
+    playlistModel_->setDuration(engineIndex, durationMs);
+  if (!engineFile.isEmpty()) resumePositions_[engineFile] = timeMs;
   const int currentIndex = playlistModel_->currentIndex();
-  if (currentIndex >= 0) {
-    playlistModel_->setDuration(currentIndex, durationMs);
-    if (!engine_.currentFile().isEmpty()) resumePositions_[engine_.currentFile()] = timeMs;
-  }
+  if (showingImageList_ || currentIndex < 0 ||
+      playlistModel_->fileAt(currentIndex) != engineFile || showingStaticVideoPreview_)
+    return;
   if (!seeking_) {
     positionSlider_->setRange(0, static_cast<int>(std::min<qint64>(durationMs, INT_MAX)));
     positionSlider_->setValue(static_cast<int>(std::min<qint64>(timeMs, INT_MAX)));
@@ -1385,7 +1434,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
   }
 
-  if (watched == videoStack_ || watched == yuvWidget_ || watched == nativeWidget_) {
+  if (watched == videoStack_ || watched == yuvWidget_ ||
+      watched == videoPreviewWidget_ || watched == nativeWidget_) {
     if (watched == videoStack_ &&
         (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
       // QStackedWidget updates child geometries while processing its own

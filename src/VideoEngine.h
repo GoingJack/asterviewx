@@ -63,7 +63,7 @@ class VideoEngine final : public QObject {
   void stateChanged(int state);
   void positionChanged(qint64 timeMs, qint64 durationMs, double normalizedPosition);
   void frameReady(quint64 generation, VideoFramePtr frame);
-  void firstFrame();
+  void firstFrame(quint64 generation);
   void playbackEnded();
   void snapshotFinished(bool success, const QString& filePath);
   void errorOccurred(const QString& message);

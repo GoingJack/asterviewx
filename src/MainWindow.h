@@ -87,7 +87,7 @@ class MainWindow final : public CommonWindow {
   void playPlaylistIndex(int index, bool forcePlay = true,
                          bool previewOnly = false);
   void previewVideoIndex(int index);
-  void resetVideoTimeline(qint64 durationMs = 0);
+  void setVideoTimeline(qint64 timeMs, qint64 durationMs);
   void requestVideoDurations(const QModelIndex& parent, int first, int last);
   void showImageIndex(int index);
   void setListMode(bool images);
@@ -121,6 +121,7 @@ class MainWindow final : public CommonWindow {
   ScreenSelectionOverlay* screenSelectionOverlay_ = nullptr;
   bool restoreWindowAfterRecording_ = false;
   YuvOpenGLWidget* yuvWidget_ = nullptr;
+  YuvOpenGLWidget* videoPreviewWidget_ = nullptr;
   QWidget* nativeWidget_ = nullptr;
   QWidget* emptyMediaWidget_ = nullptr;
   QStackedWidget* videoStack_ = nullptr;
@@ -153,6 +154,7 @@ class MainWindow final : public CommonWindow {
   bool showingImage_ = false;
   bool showingImageList_ = false;
   bool showingStaticVideoPreview_ = false;
+  bool waitingForPlaybackFrame_ = false;
 
   enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
   PlayMode playMode_ = PlayMode::Sequential;
@@ -165,6 +167,7 @@ class MainWindow final : public CommonWindow {
   bool restoringSettings_ = false;
   quint64 videoPreviewRequestId_ = 0;
   quint64 activeVideoFrameGeneration_ = 0;
+  QString videoPreviewPath_;
   QTimer* settingsSaveTimer_ = nullptr;
   QSet<FolderScanner*> folderScanners_;
 };
