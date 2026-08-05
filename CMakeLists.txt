@@ -18,6 +18,9 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 find_package(LibVLC REQUIRED)
+# Use the project-owned finder so every developer and CI runner resolve the
+# fixed SDK layout identically instead of picking a platform CMake module.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindFFmpeg.cmake")
 
 add_executable(asterviewx
   src/main.cpp
@@ -35,6 +38,8 @@ add_executable(asterviewx
   src/PlaylistPanel.h
   src/ThumbnailLoader.cpp
   src/ThumbnailLoader.h
+  src/VideoPreviewLoader.cpp
+  src/VideoPreviewLoader.h
   src/ScreenRecorderService.cpp
   src/ScreenRecorderService.h
   src/ScreenRecordOptions.h
@@ -103,6 +108,10 @@ target_link_libraries(asterviewx PRIVATE
   ${QT_PACKAGE}::Widgets
   ${QT_PACKAGE}::OpenGL
   LibVLC::LibVLC
+  FFmpeg::avcodec
+  FFmpeg::avformat
+  FFmpeg::avutil
+  FFmpeg::swscale
 )
 
 if(TARGET Qt6::OpenGLWidgets)
@@ -119,6 +128,7 @@ if(APPLE)
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_ICON_FILE "AsterViewX.icns"
     BUILD_RPATH "${LIBVLC_LIBRARY_DIR}"
+    INSTALL_RPATH "@executable_path/../Frameworks"
     INSTALL_RPATH "@executable_path/../Frameworks"
   )
 elseif(UNIX)

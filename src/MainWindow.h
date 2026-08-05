@@ -32,6 +32,7 @@ class QSlider;
 class QStackedWidget;
 class QTimer;
 class ScreenSelectionOverlay;
+class VideoPreviewLoader;
 class YuvOpenGLWidget;
 
 class MainWindow final : public CommonWindow {
@@ -84,6 +85,7 @@ class MainWindow final : public CommonWindow {
   void scanFolder(const QString& directory, bool images, bool showFirstAdded);
   void playPlaylistIndex(int index, bool forcePlay = true,
                          bool previewOnly = false);
+  void previewVideoIndex(int index);
   void showImageIndex(int index);
   void setListMode(bool images);
   void showEmptyMediaState();
@@ -143,8 +145,10 @@ class MainWindow final : public CommonWindow {
   PlaylistModel* imageModel_ = nullptr;
   PlaylistPanel* playlistPanel_ = nullptr;
   ImageViewerWindow* imageViewer_ = nullptr;
+  VideoPreviewLoader* videoPreviewLoader_ = nullptr;
   bool showingImage_ = false;
   bool showingImageList_ = false;
+  bool showingStaticVideoPreview_ = false;
 
   enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
   PlayMode playMode_ = PlayMode::Sequential;
@@ -155,6 +159,7 @@ class MainWindow final : public CommonWindow {
   int controlsIdleTimeMs_ = 0;
   int collapsedMinimumWidth_ = 640;
   bool restoringSettings_ = false;
+  quint64 videoPreviewRequestId_ = 0;
   QTimer* settingsSaveTimer_ = nullptr;
   QSet<FolderScanner*> folderScanners_;
 };

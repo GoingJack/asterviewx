@@ -6,6 +6,7 @@
 #include "PlaylistPanel.h"
 #include "ScreenSelectionOverlay.h"
 #include "ScreenRecordSetupDialog.h"
+#include "VideoPreviewLoader.h"
 #include "YuvOpenGLWidget.h"
 
 #include <QApplication>
@@ -120,6 +121,7 @@ void MainWindow::buildUi() {
   emptyMediaWidget_ = new QWidget(videoStack_);
   emptyMediaWidget_->setStyleSheet("background: black;");
   imageViewer_ = new ImageViewerWindow(videoStack_);
+  videoPreviewLoader_ = new VideoPreviewLoader(this);
   imageViewer_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoStack_->addWidget(yuvWidget_);
   videoStack_->addWidget(nativeWidget_);
@@ -319,8 +321,23 @@ void MainWindow::connectSignals() {
   connect(positionSlider_, &QSlider::sliderPressed, this, &MainWindow::beginSeek);
   connect(positionSlider_, &QSlider::sliderReleased, this, &MainWindow::finishSeek);
 
-  connect(&engine_, &VideoEngine::frameReady, yuvWidget_, &YuvOpenGLWidget::present,
-          Qt::QueuedConnection);
+  connect(&engine_, &VideoEngine::frameReady, this, [this](VideoFramePtr frame) {
+    // A paused libVLC decoder can still have queued frames. They belong to
+    // the previous player session and must never overwrite FFmpeg's static
+    // preview for the newly selected video.
+    if (!showingStaticVideoPreview_) yuvWidget_->present(std::move(frame));
+  }, Qt::QueuedConnection);
+  connect(videoPreviewLoader_, &VideoPreviewLoader::previewReady, this,
+          [this](quint64 requestId, const QString&, VideoFramePtr frame) {
+            if (!showingStaticVideoPreview_ || requestId != videoPreviewRequestId_) return;
+            videoStack_->setCurrentWidget(yuvWidget_);
+            yuvWidget_->present(std::move(frame));
+          }, Qt::QueuedConnection);
+  connect(videoPreviewLoader_, &VideoPreviewLoader::previewFailed, this,
+          [this](quint64 requestId, const QString& path, const QString&) {
+            if (requestId != videoPreviewRequestId_) return;
+            showRecordNotice(tr("Unable to load preview: %1").arg(QFileInfo(path).fileName()));
+          }, Qt::QueuedConnection);
   connect(&engine_, &VideoEngine::positionChanged, this, &MainWindow::updatePosition);
   connect(&engine_, &VideoEngine::stateChanged, this, &MainWindow::updateState);
   connect(&engine_, &VideoEngine::loaded, this, [this](const QString& file) {
@@ -354,8 +371,8 @@ void MainWindow::connectSignals() {
   connect(playlistModel_, &QAbstractItemModel::modelReset, this, persistPlaylist);
   connect(playlistPanel_, &PlaylistPanel::addFilesRequested, this, &MainWindow::openFiles);
   connect(playlistPanel_, &PlaylistPanel::addFolderRequested, this, &MainWindow::addFolder);
-  connect(playlistPanel_, &PlaylistPanel::previewRequested, this,
-          [this](int row) { playPlaylistIndex(row, false, true); });
+  connect(playlistPanel_, &PlaylistPanel::previewRequested,
+          this, &MainWindow::previewVideoIndex);
   connect(playlistPanel_, &PlaylistPanel::playRequested, this,
           [this](int row) { if (showingImageList_) showImageIndex(row); else playPlaylistIndex(row); });
   connect(playlistPanel_, &PlaylistPanel::removeRequested,
@@ -482,6 +499,8 @@ void MainWindow::showImageIndex(int index) {
     engine_.pause();
   }
   showingImage_ = true;
+  showingStaticVideoPreview_ = false;
+  ++videoPreviewRequestId_;
   showingImageList_ = true;
   imageModel_->setCurrentIndex(index);
   // Normal list clicks only change the current image. Rebuilding the complete
@@ -534,6 +553,7 @@ void MainWindow::showEmptyMediaState() {
   engine_.close();
   yuvWidget_->clearFrame();
   showingImage_ = false;
+  showingStaticVideoPreview_ = false;
   videoStack_->setCurrentWidget(emptyMediaWidget_);
   controlsHideTimer_->stop();
   controlsAnimation_->stop();
@@ -555,6 +575,8 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
     return;
   }
   showingImage_ = false;
+  showingStaticVideoPreview_ = false;
+  ++videoPreviewRequestId_;
   controlsHideTimer_->start();
   fadeControls(true);
   setListMode(false);
@@ -573,6 +595,30 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
     return;
   }
   loadCurrent(-1, forcePlay, !previewOnly);
+}
+
+void MainWindow::previewVideoIndex(int index) {
+  if (index < 0 || index >= playlistModel_->rowCount()) return;
+  const QString file = playlistModel_->fileAt(index);
+  if (!QFileInfo::exists(file)) {
+    removePlaylistItems({playlistModel_->index(index)});
+    showRecordNotice(tr("Removed missing video: %1").arg(QFileInfo(file).fileName()));
+    return;
+  }
+  if (engine_.isReady() && engine_.isPlaying()) {
+    resumePositions_[engine_.currentFile()] = engine_.time();
+    engine_.pause();
+  }
+  showingImage_ = false;
+  showingStaticVideoPreview_ = true;
+  setListMode(false);
+  playlistModel_->setCurrentIndex(index);
+  videoStack_->setCurrentWidget(yuvWidget_);
+  yuvWidget_->clearFrame();
+  controlsHideTimer_->start();
+  fadeControls(true);
+  setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(file).fileName()));
+  videoPreviewLoader_->request(file, ++videoPreviewRequestId_);
 }
 
 void MainWindow::playCurrent() {
@@ -682,7 +728,7 @@ void MainWindow::updatePlaylistPanelMinimumWidth() {
 }
 
 void MainWindow::togglePlayback() {
-  if (!engine_.isReady()) {
+  if (showingStaticVideoPreview_ || !engine_.isReady()) {
     playCurrent();
   } else {
     engine_.togglePause();
@@ -1140,10 +1186,10 @@ void MainWindow::restoreSettings() {
       return;
     }
     if (!restoreImage && playlistModel_->currentIndex() >= 0) {
-      const bool autoPlay = autoPlayCheck_->isChecked();
-      autoPlayCheck_->setChecked(false);
-      playPlaylistIndex(playlistModel_->currentIndex(), false);
-      autoPlayCheck_->setChecked(autoPlay);
+      // Startup should restore a still preview, not create a libVLC player
+      // that has to start decoding before it can be paused. The FFmpeg path
+      // displays the selected video's first frame without any playback.
+      previewVideoIndex(playlistModel_->currentIndex());
     }
   });
 }
