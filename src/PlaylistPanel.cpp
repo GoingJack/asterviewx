@@ -301,8 +301,18 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
     emit removeRequested(view_->selectionModel()->selectedRows());
   });
   connect(clearButton_, &QPushButton::clicked, this, &PlaylistPanel::clearRequested);
+  connect(view_, &QListView::clicked, this, [this](const QModelIndex& index) {
+    if (!index.isValid()) return;
+    // Images open on a single click.  A video click only prepares its first
+    // frame; double-click remains the explicit play gesture.
+    if (view_->property("imageList").toBool()) emit playRequested(index.row());
+    else emit previewRequested(index.row());
+  });
   connect(view_, &QListView::doubleClicked, this,
-          [this](const QModelIndex& index) { emit playRequested(index.row()); });
+          [this](const QModelIndex& index) {
+            if (index.isValid() && !view_->property("imageList").toBool())
+              emit playRequested(index.row());
+          });
   connect(view_, &QListView::customContextMenuRequested,
           this, &PlaylistPanel::showContextMenu);
 }

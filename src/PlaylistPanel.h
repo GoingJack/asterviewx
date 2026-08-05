@@ -32,6 +32,7 @@ class PlaylistPanel final : public QWidget {
  signals:
   void addFilesRequested();
   void addFolderRequested();
+  void previewRequested(int row);
   void playRequested(int row);
   void removeRequested(const QModelIndexList& indexes);
   void clearRequested();

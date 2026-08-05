@@ -354,6 +354,8 @@ void MainWindow::connectSignals() {
   connect(playlistModel_, &QAbstractItemModel::modelReset, this, persistPlaylist);
   connect(playlistPanel_, &PlaylistPanel::addFilesRequested, this, &MainWindow::openFiles);
   connect(playlistPanel_, &PlaylistPanel::addFolderRequested, this, &MainWindow::addFolder);
+  connect(playlistPanel_, &PlaylistPanel::previewRequested, this,
+          [this](int row) { playPlaylistIndex(row, false, true); });
   connect(playlistPanel_, &PlaylistPanel::playRequested, this,
           [this](int row) { if (showingImageList_) showImageIndex(row); else playPlaylistIndex(row); });
   connect(playlistPanel_, &PlaylistPanel::removeRequested,
