@@ -146,7 +146,6 @@ void MainWindow::buildUi() {
   videoPreviewWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoPreviewWidget_->setMouseTracking(true);
   nativeWidget_ = new QWidget(videoStack_);
-  nativeWidget_->setAttribute(Qt::WA_NativeWindow);
   nativeWidget_->setStyleSheet("background: black;");
   nativeWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
   nativeWidget_->setMouseTracking(true);
@@ -282,6 +281,15 @@ void MainWindow::buildUi() {
       "background: rgba(28, 31, 38, 224); color: white; border-radius: 6px;"
       " padding: 8px 12px; font-size: 13px; font-weight: 600;");
   volumeNotice_->hide();
+  fpsLabel_ = new QLabel(QStringLiteral("FPS --"), videoStack_);
+  fpsLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
+  fpsLabel_->setStyleSheet(
+      "background: rgba(0, 0, 0, 150); color: #7dff9b;"
+      " border-radius: 4px; padding: 4px 8px;"
+      " font-family: Consolas; font-size: 12px; font-weight: 600;");
+  fpsLabel_->adjustSize();
+  fpsLabel_->move(16, 16);
+  fpsLabel_->show();
   volumeNoticeTimer_ = new QTimer(this);
   volumeNoticeTimer_->setSingleShot(true);
   volumeNoticeTimer_->setInterval(1200);
@@ -427,6 +435,14 @@ void MainWindow::connectSignals() {
                                       : nativeWidget_);
     layoutControls();
   });
+  connect(yuvWidget_, &YuvOpenGLWidget::renderFpsChanged, this,
+          [this](double fps) {
+            renderedFps_ = fps;
+            fpsLabel_->setText(QStringLiteral("FPS %1").arg(fps, 0, 'f', 1));
+            fpsLabel_->adjustSize();
+            fpsLabel_->setVisible(!showingImageList_);
+            if (fpsLabel_->isVisible()) fpsLabel_->raise();
+          });
   connect(videoPreviewLoader_, &VideoPreviewLoader::previewReady, this,
           [this](quint64 requestId, const QString& path, VideoFramePtr frame) {
             if (!showingStaticVideoPreview_ || requestId != videoPreviewRequestId_) return;
@@ -1407,8 +1423,10 @@ void MainWindow::layoutControls() {
                          controlsWidth, 58);
   if (recordNotice_ && recordNotice_->isVisible()) recordNotice_->move(16, 16);
   if (volumeNotice_ && volumeNotice_->isVisible()) volumeNotice_->move(16, 16);
+  if (fpsLabel_) fpsLabel_->move(16, 16);
   controls_->raise();
   if (volumeNotice_ && volumeNotice_->isVisible()) volumeNotice_->raise();
+  if (fpsLabel_ && fpsLabel_->isVisible()) fpsLabel_->raise();
 }
 
 void MainWindow::syncControlAvailability() {

@@ -2,6 +2,7 @@
 
 #include <QMutexLocker>
 #include <QSurfaceFormat>
+#include <QTimer>
 
 #include <algorithm>
 
@@ -51,6 +52,18 @@ YuvOpenGLWidget::YuvOpenGLWidget(QWidget* parent)
     : QOpenGLWidget(parent), vertexBuffer_(QOpenGLBuffer::VertexBuffer) {
   setMinimumSize(320, 180);
   setAutoFillBackground(false);
+  fpsClock_.start();
+  auto* fpsTimer = new QTimer(this);
+  fpsTimer->setInterval(500);
+  connect(fpsTimer, &QTimer::timeout, this, [this] {
+    const qint64 elapsed = fpsClock_.restart();
+    const double fps = elapsed > 0
+                           ? renderedFrames_ * 1000.0 / static_cast<double>(elapsed)
+                           : 0.0;
+    renderedFrames_ = 0;
+    emit renderFpsChanged(fps);
+  });
+  fpsTimer->start();
 }
 
 YuvOpenGLWidget::~YuvOpenGLWidget() {
@@ -61,6 +74,7 @@ YuvOpenGLWidget::~YuvOpenGLWidget() {
 }
 
 void YuvOpenGLWidget::present(VideoFramePtr frame) {
+  if (frame && !frame->size.isEmpty()) ++renderedFrames_;
   {
     QMutexLocker lock(&pendingMutex_);
     pendingFrame_ = std::move(frame);

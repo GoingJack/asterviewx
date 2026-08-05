@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QModelIndex>
+#include <QSet>
 #include <QStringList>
 
 class QCheckBox;
@@ -133,6 +134,7 @@ class MainWindow final : public CommonWindow {
   QWidget* controls_ = nullptr;
   QLabel* recordNotice_ = nullptr;
   QLabel* volumeNotice_ = nullptr;
+  QLabel* fpsLabel_ = nullptr;
   QWidget* timelinePreview_ = nullptr;
   QLabel* timelinePreviewImage_ = nullptr;
   QLabel* timelinePreviewTime_ = nullptr;
@@ -166,6 +168,7 @@ class MainWindow final : public CommonWindow {
   bool showingImageList_ = false;
   bool showingStaticVideoPreview_ = false;
   bool waitingForPlaybackFrame_ = false;
+  double renderedFps_ = 0.0;
 
   enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
   PlayMode playMode_ = PlayMode::Sequential;

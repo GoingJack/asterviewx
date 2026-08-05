@@ -2,6 +2,7 @@
 
 #include "VideoFrame.h"
 
+#include <QElapsedTimer>
 #include <QMutex>
 #include <QOpenGLBuffer>
 #include <QOpenGLFunctions>
@@ -18,6 +19,9 @@ class YuvOpenGLWidget final : public QOpenGLWidget, protected QOpenGLFunctions {
  public slots:
   void present(VideoFramePtr frame);
   void clearFrame();
+
+ signals:
+  void renderFpsChanged(double fps);
 
  protected:
   void initializeGL() override;
@@ -43,4 +47,6 @@ class YuvOpenGLWidget final : public QOpenGLWidget, protected QOpenGLFunctions {
   QMutex pendingMutex_;
   VideoFramePtr pendingFrame_;
   VideoFramePtr displayedFrame_;
+  QElapsedTimer fpsClock_;
+  int renderedFrames_ = 0;
 };
