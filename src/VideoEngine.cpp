@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -82,7 +83,12 @@ bool VideoEngine::ensureInstance() {
 
 #ifdef ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH
   if (qEnvironmentVariableIsEmpty("VLC_PLUGIN_PATH")) {
-    qputenv("VLC_PLUGIN_PATH", QByteArray(ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH));
+    const QString bundledPlugins = QDir(QCoreApplication::applicationDirPath())
+                                       .absoluteFilePath("../PlugIns/vlc");
+    qputenv("VLC_PLUGIN_PATH",
+            QFileInfo(bundledPlugins).isDir()
+                ? QFile::encodeName(QDir::cleanPath(bundledPlugins))
+                : QByteArray(ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH));
   }
 #endif
 

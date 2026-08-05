@@ -1,4 +1,5 @@
 /build/
+/dist/
 /build-vs/
 /third_party/
 /.idea/

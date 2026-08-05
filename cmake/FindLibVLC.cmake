@@ -42,6 +42,7 @@ set(_vlc_plugin_hints)
 foreach(_root IN LISTS _vlc_roots)
   list(APPEND _vlc_include_hints
     "${_root}/include"
+    "${_root}/include/vlc"
     "${_root}/sdk/include"
     "${_root}/sdk/include/vlc"
   )

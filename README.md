@@ -45,6 +45,19 @@ cmake --build build -j
 ./build/asterviewx /path/to/video.mp4
 ```
 
+生成可复制到其他 Mac 运行的独立 App Bundle：
+
+```bash
+QT_PREFIX=/path/to/qt \
+VLC_ROOT=/path/to/vlc-sdk \
+FFMPEG_ROOT=/path/to/ffmpeg-sdk \
+./scripts/package-macos.sh
+```
+
+产物位于 `dist/AsterViewX.app`。脚本会打包 Qt、VLC、FFmpeg 运行库与 VLC
+插件，重写动态库路径并执行本地 ad-hoc 签名。正式分发时可额外设置
+`CODESIGN_IDENTITY="Developer ID Application: ..."`。
+
 `VLC_ROOT` 需要采用以下任一布局：
 
 ```text
