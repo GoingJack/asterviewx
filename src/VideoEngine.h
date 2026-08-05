@@ -42,9 +42,7 @@ class VideoEngine final : public QObject {
 
  public slots:
   void play();
-  // Decodes just enough data to paint the first frame, then pauses. This is
-  // used when restoring the last selected video without auto-play.
-  void previewFirstFrame();
+  void playFrom(qint64 milliseconds);
   void pause();
   void togglePause();
   void stop();
@@ -110,7 +108,7 @@ class VideoEngine final : public QObject {
   int volumeBeforeMute_ = 90;
   bool firstFramePending_ = true;
   quint64 frameGeneration_ = 0;
-  std::atomic_bool pauseAfterFirstFrame_{false};
+  std::atomic<qint64> requestedFrameTimeMs_{-1};
   bool closing_ = false;
 
   std::mutex frameMutex_;

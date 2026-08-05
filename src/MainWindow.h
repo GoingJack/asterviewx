@@ -87,6 +87,8 @@ class MainWindow final : public CommonWindow {
   void playPlaylistIndex(int index, bool forcePlay = true,
                          bool previewOnly = false);
   void previewVideoIndex(int index);
+  void showPausedVideoFrameAt(qint64 timeMs);
+  void stepVideoFrame(bool backward);
   void setVideoTimeline(qint64 timeMs, qint64 durationMs);
   void requestVideoDurations(const QModelIndex& parent, int first, int last);
   void showImageIndex(int index);
@@ -111,6 +113,7 @@ class MainWindow final : public CommonWindow {
   void fadeControls(bool visible);
   void updatePlaylistPanelMinimumWidth();
   void showRecordNotice(const QString& text);
+  void showVolumeNotice(int value);
   void createScreenSelectionOverlay();
   void destroyScreenSelectionOverlay();
   void startScreenRecording(QScreen* screen, const QRect& screenRect,
@@ -127,6 +130,8 @@ class MainWindow final : public CommonWindow {
   QStackedWidget* videoStack_ = nullptr;
   QWidget* controls_ = nullptr;
   QLabel* recordNotice_ = nullptr;
+  QLabel* volumeNotice_ = nullptr;
+  QTimer* volumeNoticeTimer_ = nullptr;
   QPushButton* openButton_ = nullptr;
   QPushButton* previousMediaButton_ = nullptr;
   QPushButton* playButton_ = nullptr;

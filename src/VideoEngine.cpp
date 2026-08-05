@@ -118,7 +118,7 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
   durationMs_ = 0;
   fps_ = 0.0f;
   firstFramePending_ = true;
-  pauseAfterFirstFrame_ = false;
+  requestedFrameTimeMs_ = -1;
 
   const QByteArray mediaLocation = QUrl::fromLocalFile(currentFile_).toEncoded();
   media_ = libvlc_media_new_location(instance_, mediaLocation.constData());
@@ -212,10 +212,13 @@ void VideoEngine::play() {
   progressTimer_.start();
 }
 
-void VideoEngine::previewFirstFrame() {
+void VideoEngine::playFrom(qint64 milliseconds) {
   if (!player_) return;
-  pauseAfterFirstFrame_ = true;
+  milliseconds = std::max<qint64>(0, milliseconds);
+  firstFramePending_ = true;
+  requestedFrameTimeMs_ = milliseconds;
   play();
+  setTime(milliseconds);
 }
 
 void VideoEngine::pause() {
@@ -256,7 +259,7 @@ void VideoEngine::setPosition(double normalizedPosition) {
 }
 
 void VideoEngine::setVolume(int volume) {
-  volume_ = std::clamp(volume, 0, 180);
+  volume_ = std::clamp(volume, 0, 100);
   if (volume_ > 0) volumeBeforeMute_ = volume_;
   if (player_) libvlc_audio_set_volume(player_, volume_);
 }
@@ -371,15 +374,19 @@ void VideoEngine::displayFrame(void* picture) {
     frame = *iterator;
     inFlightFrames_.erase(frame.get());
   }
+  const qint64 requestedTime = requestedFrameTimeMs_.load();
+  if (requestedTime >= 0 && player_) {
+    const qint64 currentTime = std::max<qint64>(0, libvlc_media_player_get_time(player_));
+    // Starting or resuming VLC can flush a cached frame before the seek is
+    // applied. Do not expose that stale frame or use it to satisfy the
+    // pause-after-seek request.
+    if (std::abs(currentTime - requestedTime) > 500) return;
+    requestedFrameTimeMs_ = -1;
+  }
   emit frameReady(frame->generation, std::const_pointer_cast<const VideoFrame>(frame));
   if (firstFramePending_) {
     firstFramePending_ = false;
     emit firstFrame(frame->generation);
-    if (pauseAfterFirstFrame_.exchange(false)) {
-      // The display callback runs on libVLC's decoder thread. Queue pause to
-      // the owning Qt thread after the frame has been handed to the renderer.
-      QMetaObject::invokeMethod(this, [this] { pause(); }, Qt::QueuedConnection);
-    }
   }
 }
 

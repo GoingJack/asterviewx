@@ -141,8 +141,8 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
 #ifdef Q_OS_WIN
   initializeNativeWindow();
   // Qt may update HWND styles while the top-level window is first shown.
-  // Reapply the native resize frame afterwards, matching stellar-desktop's
-  // deferred initWindowStyle() behavior.
+  // Reapply the native resize frame after Qt finishes updating the initial
+  // top-level HWND styles.
   QTimer::singleShot(0, this, &CommonWindow::initializeNativeWindow);
 #endif
 }
@@ -356,8 +356,7 @@ void CommonWindow::initializeNativeWindow() {
            WS_MAXIMIZEBOX | WS_SYSMENU;
   SetWindowLongPtr(hwnd, GWL_STYLE, style);
 
-  // This is the business-free core of stellar-desktop's Windows window:
-  // preserve a sliver of the DWM frame for native shadow and smooth corners.
+  // Preserve a sliver of the DWM frame for native shadow and smooth corners.
   const MARGINS margins{1, 1, 1, 1};
   DwmExtendFrameIntoClientArea(hwnd, &margins);
   SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,

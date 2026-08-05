@@ -205,7 +205,7 @@ void MainWindow::buildUi() {
   positionSlider_->setRange(0, 1000);
   positionSlider_->setMinimumWidth(180);
   volumeSlider_ = new QSlider(Qt::Horizontal, controls_);
-  volumeSlider_->setRange(0, 180);
+  volumeSlider_->setRange(0, 100);
   volumeSlider_->setValue(90);
   volumeSlider_->setFixedWidth(82);
   timeLabel_ = new QLabel("00:00 / 00:00", controls_);
@@ -244,6 +244,16 @@ void MainWindow::buildUi() {
   recordNotice_ = new QLabel(videoStack_);
   recordNotice_->setStyleSheet("background: rgba(28, 31, 38, 224); color: white; border-radius: 6px; padding: 8px 12px; font-size: 12px;");
   recordNotice_->hide();
+  volumeNotice_ = new QLabel(videoStack_);
+  volumeNotice_->setAttribute(Qt::WA_TransparentForMouseEvents);
+  volumeNotice_->setStyleSheet(
+      "background: rgba(28, 31, 38, 224); color: white; border-radius: 6px;"
+      " padding: 8px 12px; font-size: 13px; font-weight: 600;");
+  volumeNotice_->hide();
+  volumeNoticeTimer_ = new QTimer(this);
+  volumeNoticeTimer_->setSingleShot(true);
+  volumeNoticeTimer_->setInterval(1200);
+  connect(volumeNoticeTimer_, &QTimer::timeout, volumeNotice_, &QWidget::hide);
   collapsedMinimumWidth_ = minimumWidth();
 
   controlsHideTimer_ = new QTimer(this);
@@ -263,6 +273,7 @@ void MainWindow::buildUi() {
   settingsSaveTimer_->setInterval(350);
   connect(settingsSaveTimer_, &QTimer::timeout, this, &MainWindow::saveSettings);
   videoStack_->installEventFilter(this);
+  controls_->installEventFilter(this);
   yuvWidget_->installEventFilter(this);
   videoPreviewWidget_->installEventFilter(this);
   nativeWidget_->installEventFilter(this);
@@ -646,7 +657,7 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
   if (videoPreviewPath_ != file) {
     videoPreviewPath_.clear();
     videoPreviewWidget_->clearFrame();
-    videoPreviewLoader_->request(file, ++videoPreviewRequestId_);
+    videoPreviewLoader_->request(file, 0, ++videoPreviewRequestId_);
   }
   showingStaticVideoPreview_ = true;
   waitingForPlaybackFrame_ = true;
@@ -683,7 +694,7 @@ void MainWindow::previewVideoIndex(int index) {
   if (videoPreviewPath_ != file) {
     videoPreviewPath_.clear();
     videoPreviewWidget_->clearFrame();
-    videoPreviewLoader_->request(file, ++videoPreviewRequestId_);
+    videoPreviewLoader_->request(file, previewTime, ++videoPreviewRequestId_);
   }
 }
 
@@ -693,6 +704,38 @@ void MainWindow::setVideoTimeline(qint64 timeMs, qint64 durationMs) {
   positionSlider_->setRange(0, static_cast<int>(std::min<qint64>(durationMs, INT_MAX)));
   positionSlider_->setValue(static_cast<int>(std::min<qint64>(timeMs, INT_MAX)));
   timeLabel_->setText(formattedTime(timeMs) + " / " + formattedTime(durationMs));
+}
+
+void MainWindow::showPausedVideoFrameAt(qint64 timeMs) {
+  const int currentIndex = playlistModel_->currentIndex();
+  if (currentIndex < 0 || showingImageList_) return;
+
+  const QString file = playlistModel_->fileAt(currentIndex);
+  const qint64 duration = std::max(
+      playlistModel_->durationAt(currentIndex),
+      engine_.currentFile() == file ? engine_.duration() : qint64{0});
+  timeMs = std::clamp<qint64>(timeMs, 0, duration > 0 ? duration : timeMs);
+  resumePositions_[file] = timeMs;
+  setVideoTimeline(timeMs, duration);
+  showingStaticVideoPreview_ = true;
+  waitingForPlaybackFrame_ = false;
+  videoStack_->setCurrentWidget(videoPreviewWidget_);
+  videoPreviewPath_.clear();
+  videoPreviewLoader_->request(file, timeMs, ++videoPreviewRequestId_);
+}
+
+void MainWindow::stepVideoFrame(bool backward) {
+  const int currentIndex = playlistModel_->currentIndex();
+  if (currentIndex < 0 || showingImageList_) return;
+
+  const QString file = playlistModel_->fileAt(currentIndex);
+  if (engine_.isPlaying()) engine_.pause();
+  const float fps = engine_.currentFile() == file ? engine_.fps() : 0.0f;
+  const qint64 frameTime = std::max<qint64>(
+      1, std::llround(fps > 0.01f ? 1000.0 / fps : 40.0));
+  const qint64 currentTime = positionSlider_->value();
+  showPausedVideoFrameAt(currentTime + (backward ? -frameTime : frameTime));
+  showControlsTemporarily();
 }
 
 void MainWindow::requestVideoDurations(const QModelIndex&, int first, int last) {
@@ -850,9 +893,15 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay, bool allowAutoP
   if (!engine_.load(currentFile, mode, id)) return;
   activeVideoFrameGeneration_ = engine_.frameGeneration();
   engine_.setVolume(volumeSlider_->value());
-  if (restoreTime > 0) engine_.setTime(restoreTime);
-  if (forcePlay || (allowAutoPlay && autoPlayCheck_->isChecked())) engine_.play();
-  else engine_.previewFirstFrame();
+  if (forcePlay || (allowAutoPlay && autoPlayCheck_->isChecked())) {
+    engine_.playFrom(restoreTime);
+  } else {
+    // A paused VLC player cannot reliably produce a frame when pause and
+    // seek happen together. Decode the requested frame independently and
+    // leave VLC completely idle until the user starts playback.
+    videoPreviewPath_.clear();
+    videoPreviewLoader_->request(currentFile, restoreTime, ++videoPreviewRequestId_);
+  }
   setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(currentFile).fileName()));
   playlistPanel_->scrollToCurrent();
 }
@@ -909,9 +958,19 @@ void MainWindow::beginSeek() {
 }
 
 void MainWindow::finishSeek() {
-  engine_.setTime(positionSlider_->value());
+  const qint64 targetTime = positionSlider_->value();
   seeking_ = false;
-  if (resumeAfterSeek_) engine_.play();
+  const int currentIndex = playlistModel_->currentIndex();
+  if (currentIndex < 0 || showingImageList_) return;
+  const QString file = playlistModel_->fileAt(currentIndex);
+  resumePositions_[file] = targetTime;
+  timeLabel_->setText(formattedTime(targetTime) + " / " +
+                      formattedTime(playlistModel_->durationAt(currentIndex)));
+  if (resumeAfterSeek_ && engine_.isReady() && engine_.currentFile() == file) {
+    engine_.playFrom(targetTime);
+  } else {
+    showPausedVideoFrameAt(targetTime);
+  }
 }
 
 void MainWindow::updateVolume(int value) {
@@ -919,6 +978,7 @@ void MainWindow::updateVolume(int value) {
   muteButton_->setIcon(QIcon(value == 0 ? ":/player-icons/volume-off.svg"
                                         : ":/player-icons/volume.svg"));
   muteButton_->setToolTip(value == 0 ? tr("Unmute") : tr("Mute"));
+  if (!restoringSettings_ && isVisible()) showVolumeNotice(value);
 }
 
 void MainWindow::takeSnapshotToClipboard() {
@@ -989,8 +1049,8 @@ void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
   }
   const QString output = QDir(outputDirectory)
       .filePath("AsterViewX Recording " + QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss") + ".mp4");
-  // Match stellar-desktop: retain the visible selection mask, but crop inside
-  // its 2 px border so neither the border nor the outside shade enters video.
+  // Retain the visible selection mask, but crop inside its 2 px border so
+  // neither the border nor the outside shade enters the recorded video.
   constexpr int kSelectionBorderWidth = 2;
   const QRect captureRect = options.fullScreen
                                 ? screenRect
@@ -1049,6 +1109,15 @@ void MainWindow::showRecordNotice(const QString& text) {
   QTimer::singleShot(5000, recordNotice_, &QWidget::hide);
 }
 
+void MainWindow::showVolumeNotice(int value) {
+  volumeNotice_->setText(tr("Volume: %1%").arg(value));
+  volumeNotice_->adjustSize();
+  volumeNotice_->move(16, 16);
+  volumeNotice_->show();
+  volumeNotice_->raise();
+  volumeNoticeTimer_->start();
+}
+
 void MainWindow::showVideoMenu(const QPoint& position) {
   QWidget* source = qobject_cast<QWidget*>(sender());
   showVideoMenuAtGlobal((source ? source : videoStack_)->mapToGlobal(position));
@@ -1057,8 +1126,8 @@ void MainWindow::showVideoMenu(const QPoint& position) {
 void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
   QMenu menu(this);
   menu.addAction(tr("Play / Pause"), this, &MainWindow::togglePlayback);
-  menu.addAction(tr("Previous frame"), &engine_, &VideoEngine::previousFrame);
-  menu.addAction(tr("Next frame"), &engine_, &VideoEngine::nextFrame);
+  menu.addAction(tr("Previous frame"), this, [this] { stepVideoFrame(true); });
+  menu.addAction(tr("Next frame"), this, [this] { stepVideoFrame(false); });
   menu.addAction(tr("Stop"), this, &MainWindow::stopPlayback);
   menu.addSeparator();
   menu.addAction(tr("Open media…"), this, &MainWindow::openFiles);
@@ -1198,22 +1267,26 @@ void MainWindow::layoutControls() {
                          std::max(0, videoStack_->height() - 58 - kBottomMargin),
                          controlsWidth, 58);
   if (recordNotice_ && recordNotice_->isVisible()) recordNotice_->move(16, 16);
+  if (volumeNotice_ && volumeNotice_->isVisible()) volumeNotice_->move(16, 16);
   controls_->raise();
+  if (volumeNotice_ && volumeNotice_->isVisible()) volumeNotice_->raise();
 }
 
 void MainWindow::syncControlAvailability() {
   const bool hasMedia = engine_.isReady();
   const bool hasPlaylistItem = playlistModel_ && playlistModel_->rowCount() > 0;
+  const bool hasSelectedVideo = !showingImageList_ && playlistModel_ &&
+                                playlistModel_->currentIndex() >= 0;
   const bool hasMultipleMedia = playlistModel_ && playlistModel_->rowCount() > 1;
   previousMediaButton_->setEnabled(hasMultipleMedia);
   playButton_->setEnabled(hasMedia || hasPlaylistItem);
   nextMediaButton_->setEnabled(hasMultipleMedia);
   snapshotButton_->setEnabled(hasMedia);
-  muteButton_->setEnabled(hasMedia);
+  muteButton_->setEnabled(hasSelectedVideo || hasMedia);
   fullScreenButton_->setEnabled(hasMedia);
   moreButton_->setEnabled(hasMedia);
-  positionSlider_->setEnabled(hasMedia);
-  volumeSlider_->setEnabled(hasMedia);
+  positionSlider_->setEnabled(hasSelectedVideo || hasMedia);
+  volumeSlider_->setEnabled(hasSelectedVideo || hasMedia);
 }
 
 void MainWindow::restoreSettings() {
@@ -1254,7 +1327,8 @@ void MainWindow::restoreSettings() {
   playlistPanel_->setVisible(settings.value(QStringLiteral("playlist/visible"), false).toBool());
   if (playlistPanel_->isVisible()) playlistPanel_->refreshThumbnails();
   updatePlaylistPanelMinimumWidth();
-  volumeSlider_->setValue(settings.value(QStringLiteral("player/volume"), 90).toInt());
+  volumeSlider_->setValue(std::clamp(
+      settings.value(QStringLiteral("player/volume"), 90).toInt(), 0, 100));
   autoPlayCheck_->setChecked(settings.value(QStringLiteral("player/autoPlay"), true).toBool());
 
   const int resumeCount = settings.beginReadArray(QStringLiteral("playlist/resumePositions"));
@@ -1382,13 +1456,13 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
   }
   switch (event->key()) {
     case Qt::Key_Space: togglePlayback(); return;
-    case Qt::Key_D: engine_.previousFrame(); return;
-    case Qt::Key_F: engine_.nextFrame(); return;
+    case Qt::Key_D: stepVideoFrame(true); return;
+    case Qt::Key_F: stepVideoFrame(false); return;
     case Qt::Key_Left: previousMedia(); return;
     case Qt::Key_Right: nextMedia(); return;
     case Qt::Key_F10: engine_.toggleMute(); volumeSlider_->setValue(engine_.volume()); return;
-    case Qt::Key_F11: volumeSlider_->setValue(std::max(0, volumeSlider_->value() - 18)); return;
-    case Qt::Key_F12: volumeSlider_->setValue(std::min(180, volumeSlider_->value() + 18)); return;
+    case Qt::Key_F11: volumeSlider_->setValue(std::max(0, volumeSlider_->value() - 10)); return;
+    case Qt::Key_F12: volumeSlider_->setValue(std::min(100, volumeSlider_->value() + 10)); return;
     case Qt::Key_Escape:
       if (isFullScreen()) { toggleFullScreen(); return; }
       break;
@@ -1420,6 +1494,16 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
   }
 
+  // The control bar overlays the video surface. Consume clicks on its empty
+  // background so they cannot bubble to videoStack_ and unexpectedly toggle
+  // playback; child buttons and sliders continue to receive their own events.
+  if (watched == controls_ &&
+      (event->type() == QEvent::MouseButtonPress ||
+       event->type() == QEvent::MouseButtonRelease ||
+       event->type() == QEvent::MouseButtonDblClick)) {
+    return true;
+  }
+
   if (watched == positionSlider_ && event->type() == QEvent::MouseButtonPress) {
     auto* mouse = static_cast<QMouseEvent*>(event);
     if (mouse->button() == Qt::LeftButton && positionSlider_->maximum() > 0) {
@@ -1444,7 +1528,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
     if (event->type() == QEvent::MouseButtonRelease) {
       auto* mouse = static_cast<QMouseEvent*>(event);
-      if (mouse->button() == Qt::LeftButton && engine_.isReady()) {
+      const int currentIndex = playlistModel_->currentIndex();
+      const bool hasSelectedVideo = !showingImageList_ && currentIndex >= 0;
+      if (mouse->button() == Qt::LeftButton &&
+          (engine_.isReady() || hasSelectedVideo)) {
         togglePlayback();
         return true;
       }

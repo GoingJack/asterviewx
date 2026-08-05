@@ -116,8 +116,8 @@ void ScreenSelectionOverlay::setRecording(bool recording) {
 #ifdef Q_OS_MACOS
     setScreenRecordingOverlayClickThrough(winId(), true);
 #endif
-    // Keep the mask visible like stellar-desktop. The recorder crops inside
-    // the selection border, so the shaded outside area is not encoded.
+    // Keep the mask visible. The recorder crops inside the selection border,
+    // so the shaded outside area is not encoded.
     show();
     raise();
   }

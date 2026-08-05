@@ -10,6 +10,7 @@ extern "C" {
 #include <libswscale/swscale.h>
 }
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -84,7 +85,7 @@ VideoFramePtr rotateFrame(const std::shared_ptr<VideoFrame>& source,
   return std::const_pointer_cast<const VideoFrame>(destination);
 }
 
-VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
+VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs, QString* error) {
   AVFormatContext* format = nullptr;
   AVCodecContext* codec = nullptr;
   AVPacket* packet = nullptr;
@@ -119,23 +120,39 @@ VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
   source = av_frame_alloc();
   if (!packet || !source) { *error = QObject::tr("Unable to allocate video frame"); cleanup(); return {}; }
 
-  while ((result = av_read_frame(format, packet)) >= 0) {
-    if (packet->stream_index != streamIndex) { av_packet_unref(packet); continue; }
-    result = avcodec_send_packet(codec, packet);
-    av_packet_unref(packet);
-    if (result < 0) continue;
-    result = avcodec_receive_frame(codec, source);
-    if (result == AVERROR(EAGAIN)) continue;
-    if (result < 0) break;
+  timeMs = std::max<qint64>(0, timeMs);
+  const int64_t targetTimestamp =
+      av_rescale_q(timeMs, AVRational{1, 1000}, stream->time_base) +
+      (stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time);
+  const int64_t targetThreshold = targetTimestamp -
+      av_rescale_q(1, AVRational{1, 1000}, stream->time_base);
+  if (timeMs > 0) {
+    result = avformat_seek_file(format, streamIndex, INT64_MIN, targetTimestamp,
+                                targetTimestamp, AVSEEK_FLAG_BACKWARD);
+    if (result < 0) {
+      // Some demuxers do not implement avformat_seek_file but still support
+      // the older keyframe seek API.
+      result = av_seek_frame(format, streamIndex, targetTimestamp, AVSEEK_FLAG_BACKWARD);
+    }
+    if (result >= 0) avcodec_flush_buffers(codec);
+  }
+
+  auto convertFrame = [&]() -> VideoFramePtr {
+    const int64_t frameTimestamp = source->best_effort_timestamp;
+    if (timeMs > 0 && frameTimestamp != AV_NOPTS_VALUE &&
+        frameTimestamp < targetThreshold) {
+      av_frame_unref(source);
+      return {};
+    }
 
     const int width = source->width & ~1;
     const int height = source->height & ~1;
-    if (width <= 0 || height <= 0) break;
+    if (width <= 0 || height <= 0) return {};
     scaler = sws_getContext(source->width, source->height,
                             static_cast<AVPixelFormat>(source->format),
                             width, height, AV_PIX_FMT_YUV420P,
                             SWS_BILINEAR, nullptr, nullptr, nullptr);
-    if (!scaler) break;
+    if (!scaler) return {};
     auto frame = std::make_shared<VideoFrame>();
     const unsigned pitches[] = {static_cast<unsigned>(width), static_cast<unsigned>(width / 2),
                                 static_cast<unsigned>(width / 2)};
@@ -147,11 +164,34 @@ VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
                          reinterpret_cast<uint8_t*>(frame->planes[2].data())};
     const int outputLines[] = {width, width / 2, width / 2};
     sws_scale(scaler, source->data, source->linesize, 0, source->height, output, outputLines);
-    const VideoFramePtr displayFrame = rotateFrame(frame, quarterTurnsClockwise);
-    cleanup();
-    return displayFrame;
+    return rotateFrame(frame, quarterTurnsClockwise);
+  };
+
+  bool reachedEnd = false;
+  while (!reachedEnd) {
+    result = av_read_frame(format, packet);
+    if (result < 0) {
+      reachedEnd = true;
+      avcodec_send_packet(codec, nullptr);
+    } else if (packet->stream_index != streamIndex) {
+      av_packet_unref(packet);
+      continue;
+    } else {
+      const int sendResult = avcodec_send_packet(codec, packet);
+      av_packet_unref(packet);
+      if (sendResult < 0 && sendResult != AVERROR(EAGAIN)) continue;
+    }
+
+    while ((result = avcodec_receive_frame(codec, source)) >= 0) {
+      const VideoFramePtr displayFrame = convertFrame();
+      if (displayFrame) {
+        cleanup();
+        return displayFrame;
+      }
+    }
+    if (result != AVERROR(EAGAIN) && result != AVERROR_EOF) break;
   }
-  *error = result < 0 ? ffmpegError(result) : QObject::tr("Unable to decode video frame");
+  *error = QObject::tr("Unable to decode video frame");
   cleanup();
   return {};
 }
@@ -161,9 +201,9 @@ VideoFramePtr decodeFirstFrame(const QString& path, QString* error) {
 VideoPreviewLoader::VideoPreviewLoader(QObject* parent) : QThread(parent) { start(QThread::LowPriority); }
 VideoPreviewLoader::~VideoPreviewLoader() { shutdown(); }
 
-void VideoPreviewLoader::request(const QString& path, quint64 requestId) {
+void VideoPreviewLoader::request(const QString& path, qint64 timeMs, quint64 requestId) {
   QMutexLocker lock(&mutex_);
-  request_ = {path, requestId};
+  request_ = {path, timeMs, requestId};
   hasRequest_ = true;
   pending_.wakeOne();
 }
@@ -179,7 +219,7 @@ void VideoPreviewLoader::run() {
     { QMutexLocker lock(&mutex_); while (!stopping_ && !hasRequest_) pending_.wait(&mutex_);
       if (stopping_) return; request = request_; hasRequest_ = false; }
     QString error;
-    const VideoFramePtr frame = decodeFirstFrame(request.path, &error);
+    const VideoFramePtr frame = decodeFrameAt(request.path, request.timeMs, &error);
     if (frame) emit previewReady(request.id, request.path, frame);
     else emit previewFailed(request.id, request.path, error);
   }
