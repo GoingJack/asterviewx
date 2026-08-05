@@ -40,6 +40,8 @@ add_executable(asterviewx
   src/ThumbnailLoader.h
   src/VideoPreviewLoader.cpp
   src/VideoPreviewLoader.h
+  src/VideoMetadataLoader.cpp
+  src/VideoMetadataLoader.h
   src/ScreenRecorderService.cpp
   src/ScreenRecorderService.h
   src/ScreenRecordOptions.h

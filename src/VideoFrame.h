@@ -4,10 +4,13 @@
 #include <QMetaType>
 #include <QSize>
 
+#include <cstdint>
+
 #include <array>
 #include <memory>
 
 struct VideoFrame {
+  std::uint64_t generation = 0;
   QSize size;
   std::array<QByteArray, 3> planes;
   std::array<unsigned, 3> pitches{};

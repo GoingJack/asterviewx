@@ -73,6 +73,7 @@ qint64 VideoEngine::time() const {
 float VideoEngine::fps() const { return fps_; }
 int VideoEngine::volume() const { return volume_; }
 VideoEngine::RenderMode VideoEngine::renderMode() const { return renderMode_; }
+quint64 VideoEngine::frameGeneration() const { return frameGeneration_; }
 
 bool VideoEngine::ensureInstance() {
   if (instance_) {
@@ -104,6 +105,7 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
   }
 
   releasePlayer();
+  ++frameGeneration_;
   closing_ = false;
   currentFile_ = QFileInfo(filePath).absoluteFilePath();
   renderMode_ = mode;
@@ -330,6 +332,7 @@ void* VideoEngine::lockFrame(void** planes) {
   if (iterator == framePool_.end()) {
     if (framePool_.empty()) return nullptr;
     auto frame = std::make_shared<VideoFrame>();
+    frame->generation = frameGeneration_;
     frame->allocate(framePool_.front()->size.width(), framePool_.front()->size.height(),
                     framePool_.front()->pitches.data(), framePool_.front()->lines.data());
     framePool_.push_back(frame);
@@ -352,7 +355,7 @@ void VideoEngine::displayFrame(void* picture) {
     frame = *iterator;
     inFlightFrames_.erase(frame.get());
   }
-  emit frameReady(std::const_pointer_cast<const VideoFrame>(frame));
+  emit frameReady(frame->generation, std::const_pointer_cast<const VideoFrame>(frame));
   if (firstFramePending_) {
     firstFramePending_ = false;
     emit firstFrame();

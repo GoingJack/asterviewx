@@ -35,6 +35,7 @@ class VideoEngine final : public QObject {
   float fps() const;
   int volume() const;
   RenderMode renderMode() const;
+  quint64 frameGeneration() const;
 
   bool load(const QString& filePath, RenderMode mode, WId nativeWindow = 0);
   void close();
@@ -61,7 +62,7 @@ class VideoEngine final : public QObject {
   void loadFailed(const QString& error);
   void stateChanged(int state);
   void positionChanged(qint64 timeMs, qint64 durationMs, double normalizedPosition);
-  void frameReady(VideoFramePtr frame);
+  void frameReady(quint64 generation, VideoFramePtr frame);
   void firstFrame();
   void playbackEnded();
   void snapshotFinished(bool success, const QString& filePath);
@@ -108,6 +109,7 @@ class VideoEngine final : public QObject {
   int volume_ = 90;
   int volumeBeforeMute_ = 90;
   bool firstFramePending_ = true;
+  quint64 frameGeneration_ = 0;
   std::atomic_bool pauseAfterFirstFrame_{false};
   bool closing_ = false;
 
