@@ -368,6 +368,11 @@ void MainWindow::buildUi() {
   settingsSaveTimer_->setSingleShot(true);
   settingsSaveTimer_->setInterval(350);
   connect(settingsSaveTimer_, &QTimer::timeout, this, &MainWindow::saveSettings);
+  auto* playbackShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
+  playbackShortcut->setContext(Qt::WindowShortcut);
+  playbackShortcut->setAutoRepeat(false);
+  connect(playbackShortcut, &QShortcut::activated,
+          this, &MainWindow::togglePlayback);
   auto* previousFrameShortcut = new QShortcut(QKeySequence(Qt::Key_D), this);
   previousFrameShortcut->setContext(Qt::WindowShortcut);
   connect(previousFrameShortcut, &QShortcut::activated,
