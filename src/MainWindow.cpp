@@ -570,6 +570,8 @@ void MainWindow::connectSignals() {
 
   connect(videoStack_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
   connect(yuvWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
+  connect(videoPreviewWidget_, &QWidget::customContextMenuRequested,
+          this, &MainWindow::showVideoMenu);
   connect(nativeWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
   connect(controlsHideTimer_, &QTimer::timeout,
           this, &MainWindow::updateControlsVisibility);
