@@ -169,6 +169,7 @@ class MainWindow final : public CommonWindow {
   bool showingImageList_ = false;
   bool showingStaticVideoPreview_ = false;
   bool waitingForPlaybackFrame_ = false;
+  bool vlcPlaybackStarted_ = false;
   double renderedFps_ = 0.0;
 
   enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
@@ -176,6 +177,7 @@ class MainWindow final : public CommonWindow {
   QHash<QString, qint64> resumePositions_;
   bool seeking_ = false;
   bool resumeAfterSeek_ = false;
+  qint64 pendingVlcSeekTimeMs_ = -1;
   QPoint lastControlsCursorPosition_;
   int controlsIdleTimeMs_ = 0;
   int collapsedMinimumWidth_ = 640;

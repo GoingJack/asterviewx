@@ -423,6 +423,7 @@ void MainWindow::connectSignals() {
       yuvWidget_->present(std::move(frame));
   }, Qt::QueuedConnection);
   connect(&engine_, &VideoEngine::firstFrame, this, [this](quint64 generation) {
+    if (generation == activeVideoFrameGeneration_) vlcPlaybackStarted_ = true;
     const int currentIndex = playlistModel_->currentIndex();
     if (!waitingForPlaybackFrame_ || generation != activeVideoFrameGeneration_ ||
         showingImageList_ || currentIndex < 0 ||
@@ -654,9 +655,13 @@ void MainWindow::showImageIndex(int index) {
   // images and lets the same video resume at its exact decoded frame when the
   // user switches back, rather than rebuilding a new libVLC player.
   if (!engine_.currentFile().isEmpty()) {
-    resumePositions_[engine_.currentFile()] = engine_.time();
+    // A static FFmpeg preview can be ahead of VLC's paused decoder. Keep the
+    // requested preview position instead of replacing it with VLC's old time.
+    if (!showingStaticVideoPreview_)
+      resumePositions_[engine_.currentFile()] = engine_.time();
     engine_.pause();
   }
+  pendingVlcSeekTimeMs_ = -1;
   showingImage_ = true;
   hideTimelinePreview();
   showingStaticVideoPreview_ = false;
@@ -737,7 +742,10 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
     showRecordNotice(tr("Removed missing video: %1").arg(QFileInfo(file).fileName()));
     return;
   }
-  if (playlistModel_->currentIndex() != index) hideTimelinePreview();
+  if (playlistModel_->currentIndex() != index) {
+    hideTimelinePreview();
+    pendingVlcSeekTimeMs_ = -1;
+  }
   showingImage_ = false;
   controlsHideTimer_->start();
   fadeControls(true);
@@ -745,7 +753,8 @@ void MainWindow::playPlaylistIndex(int index, bool forcePlay, bool previewOnly) 
   playlistModel_->setCurrentIndex(index);
   // Image → Video list switching should restore the existing paused player.
   // Its current frame and playback position are already retained by libVLC.
-  if (previewOnly && engine_.isReady() && engine_.currentFile() == file) {
+  if (previewOnly && vlcPlaybackStarted_ && engine_.isReady() &&
+      engine_.currentFile() == file) {
     showingStaticVideoPreview_ = false;
     waitingForPlaybackFrame_ = false;
     activeVideoFrameGeneration_ = engine_.frameGeneration();
@@ -787,10 +796,35 @@ void MainWindow::previewVideoIndex(int index) {
     showRecordNotice(tr("Removed missing video: %1").arg(QFileInfo(file).fileName()));
     return;
   }
-  if (playlistModel_->currentIndex() != index) hideTimelinePreview();
+  if (playlistModel_->currentIndex() != index) {
+    hideTimelinePreview();
+    pendingVlcSeekTimeMs_ = -1;
+  }
+  const bool useCurrentEngineTime = vlcPlaybackStarted_ &&
+                                    engine_.currentFile() == file &&
+                                    !showingStaticVideoPreview_;
   if (engine_.isReady() && engine_.isPlaying()) {
     resumePositions_[engine_.currentFile()] = engine_.time();
     engine_.pause();
+  }
+  if (useCurrentEngineTime) {
+    showingImage_ = false;
+    showingStaticVideoPreview_ = false;
+    waitingForPlaybackFrame_ = false;
+    activeVideoFrameGeneration_ = engine_.frameGeneration();
+    setListMode(false);
+    playlistModel_->setCurrentIndex(index);
+    const qint64 previewTime = std::max<qint64>(0, engine_.time());
+    resumePositions_[file] = previewTime;
+    setVideoTimeline(previewTime,
+                     std::max(playlistModel_->durationAt(index), engine_.duration()));
+    videoStack_->setCurrentWidget(engine_.renderMode() == VideoEngine::RenderMode::OpenGL
+                                      ? static_cast<QWidget*>(yuvWidget_)
+                                      : nativeWidget_);
+    controlsHideTimer_->start();
+    fadeControls(true);
+    setWindowTitle(tr("%1 — AsterViewX").arg(QFileInfo(file).fileName()));
+    return;
   }
   showingImage_ = false;
   showingStaticVideoPreview_ = true;
@@ -798,7 +832,7 @@ void MainWindow::previewVideoIndex(int index) {
   activeVideoFrameGeneration_ = 0;
   setListMode(false);
   playlistModel_->setCurrentIndex(index);
-  const qint64 previewTime = engine_.currentFile() == file
+  const qint64 previewTime = useCurrentEngineTime
                                  ? std::max<qint64>(0, engine_.time())
                                  : resumePositions_.value(file, 0);
   setVideoTimeline(previewTime, playlistModel_->durationAt(index));
@@ -832,6 +866,24 @@ void MainWindow::showPausedVideoFrameAt(qint64 timeMs) {
   timeMs = std::clamp<qint64>(timeMs, 0, duration > 0 ? duration : timeMs);
   resumePositions_[file] = timeMs;
   setVideoTimeline(timeMs, duration);
+  if (vlcPlaybackStarted_ && engine_.isReady() && engine_.currentFile() == file) {
+    ++videoPreviewRequestId_;
+    showingStaticVideoPreview_ = false;
+    waitingForPlaybackFrame_ = false;
+    activeVideoFrameGeneration_ = engine_.frameGeneration();
+    videoStack_->setCurrentWidget(engine_.renderMode() == VideoEngine::RenderMode::OpenGL
+                                      ? static_cast<QWidget*>(yuvWidget_)
+                                      : nativeWidget_);
+    pendingVlcSeekTimeMs_ = timeMs;
+    engine_.setTime(timeMs);
+    // setTime() reports progress synchronously on some VLC versions. Restore
+    // the requested value until VLC confirms that the seek has completed.
+    resumePositions_[file] = timeMs;
+    setVideoTimeline(timeMs, duration);
+    return;
+  }
+
+  pendingVlcSeekTimeMs_ = -1;
   showingStaticVideoPreview_ = true;
   waitingForPlaybackFrame_ = false;
   videoStack_->setCurrentWidget(videoPreviewWidget_);
@@ -844,12 +896,24 @@ void MainWindow::stepVideoFrame(bool backward) {
   if (currentIndex < 0 || showingImageList_) return;
 
   const QString file = playlistModel_->fileAt(currentIndex);
-  if (engine_.isPlaying()) engine_.pause();
+  const bool wasPlaying = engine_.isPlaying();
+  if (wasPlaying) engine_.pause();
   const float fps = engine_.currentFile() == file ? engine_.fps() : 0.0f;
   const qint64 frameTime = std::max<qint64>(
       1, std::llround(fps > 0.01f ? 1000.0 / fps : 40.0));
   const qint64 currentTime = positionSlider_->value();
-  showPausedVideoFrameAt(currentTime + (backward ? -frameTime : frameTime));
+  const qint64 targetTime = currentTime + (backward ? -frameTime : frameTime);
+  if (wasPlaying && vlcPlaybackStarted_) {
+    // VLC can miss the requested frame when pause and seek are issued in the
+    // same event turn. Let the paused state settle before stepping.
+    QTimer::singleShot(50, this, [this, file, targetTime] {
+      const int index = playlistModel_->currentIndex();
+      if (index >= 0 && playlistModel_->fileAt(index) == file)
+        showPausedVideoFrameAt(targetTime);
+    });
+  } else {
+    showPausedVideoFrameAt(targetTime);
+  }
   showControlsTemporarily();
 }
 
@@ -1053,6 +1117,8 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay, bool allowAutoP
   if (currentIndex < 0 || currentIndex >= playlistModel_->rowCount()) return;
   const QString currentFile = playlistModel_->fileAt(currentIndex);
   showingImage_ = false;
+  vlcPlaybackStarted_ = false;
+  pendingVlcSeekTimeMs_ = -1;
   activeVideoFrameGeneration_ = 0;
   if (restoreTime < 0) restoreTime = resumePositions_.value(currentFile, 0);
   setVideoTimeline(restoreTime, playlistModel_->durationAt(currentIndex));
@@ -1086,7 +1152,10 @@ void MainWindow::switchRenderer(int) {
                                       : nativeWidget_);
     return;
   }
-  const qint64 restoreTime = engine_.time();
+  const qint64 restoreTime = showingStaticVideoPreview_
+                                 ? resumePositions_.value(engine_.currentFile(),
+                                                          engine_.time())
+                                 : engine_.time();
   const bool resume = engine_.isPlaying();
   loadCurrent(restoreTime, resume);
   if (!resume) engine_.pause();
@@ -1097,8 +1166,19 @@ void MainWindow::updatePosition(qint64 timeMs, qint64 durationMs, double) {
   const int engineIndex = playlistModel_->indexOf(engineFile);
   if (engineIndex >= 0 && durationMs > 0)
     playlistModel_->setDuration(engineIndex, durationMs);
-  if (!engineFile.isEmpty()) resumePositions_[engineFile] = timeMs;
   const int currentIndex = playlistModel_->currentIndex();
+  const bool engineMatchesSelection = currentIndex >= 0 &&
+      playlistModel_->fileAt(currentIndex) == engineFile;
+  if (pendingVlcSeekTimeMs_ >= 0 && engineMatchesSelection) {
+    if (std::abs(timeMs - pendingVlcSeekTimeMs_) > 500) return;
+    pendingVlcSeekTimeMs_ = -1;
+  }
+  // While an FFmpeg-decoded seek frame is visible, VLC remains paused at its
+  // previous decoder position. Its progress timer must not overwrite the
+  // requested seek time used by the next play operation.
+  if (!engineFile.isEmpty() &&
+      !(showingStaticVideoPreview_ && engineMatchesSelection))
+    resumePositions_[engineFile] = timeMs;
   if (showingImageList_ || currentIndex < 0 ||
       playlistModel_->fileAt(currentIndex) != engineFile || showingStaticVideoPreview_)
     return;
@@ -1140,7 +1220,9 @@ void MainWindow::finishSeek() {
   timeLabel_->setText(formattedTime(targetTime) + " / " +
                       formattedTime(playlistModel_->durationAt(currentIndex)));
   if (resumeAfterSeek_ && engine_.isReady() && engine_.currentFile() == file) {
+    pendingVlcSeekTimeMs_ = targetTime;
     engine_.playFrom(targetTime);
+    resumePositions_[file] = targetTime;
   } else {
     showPausedVideoFrameAt(targetTime);
   }
@@ -1700,7 +1782,6 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 #endif
       positionSlider_->setValue(QStyle::sliderValueFromPosition(
           positionSlider_->minimum(), positionSlider_->maximum(), x, positionSlider_->width()));
-      engine_.setTime(positionSlider_->value());
     }
   }
 

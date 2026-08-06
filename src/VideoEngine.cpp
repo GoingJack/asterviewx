@@ -247,6 +247,9 @@ void VideoEngine::setTime(qint64 milliseconds) {
   if (!player_) return;
   const qint64 maximum = durationMs_ > 0 ? durationMs_ : milliseconds;
   milliseconds = std::clamp<qint64>(milliseconds, 0, maximum);
+  // VLC may flush a frame from the old position before the seek is applied.
+  // Keep displayFrame() filtering until the player time reaches the target.
+  requestedFrameTimeMs_ = milliseconds;
   libvlc_media_player_set_time(player_, static_cast<libvlc_time_t>(milliseconds));
   updateProgress();
 }
