@@ -91,6 +91,7 @@ class MainWindow final : public CommonWindow {
   void showPausedVideoFrameAt(qint64 timeMs);
   void stepVideoFrame(bool backward);
   void updateTimelinePreview(int sliderX);
+  void positionTimelinePreview();
   void hideTimelinePreview();
   void setVideoTimeline(qint64 timeMs, qint64 durationMs);
   void requestVideoDurations(const QModelIndex& parent, int first, int last);
@@ -182,6 +183,7 @@ class MainWindow final : public CommonWindow {
   quint64 videoPreviewRequestId_ = 0;
   quint64 timelinePreviewRequestId_ = 0;
   qint64 pendingTimelinePreviewTimeMs_ = 0;
+  int pendingTimelinePreviewSliderX_ = 0;
   QString timelinePreviewPath_;
   QTimer* timelinePreviewTimer_ = nullptr;
   quint64 activeVideoFrameGeneration_ = 0;

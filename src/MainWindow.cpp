@@ -464,14 +464,20 @@ void MainWindow::connectSignals() {
               return;
             const QImage image = imageFromYuv420(*frame);
             if (!image.isNull()) {
-              const QSize targetSize = timelinePreviewImage_->size();
-              QPixmap pixmap = QPixmap::fromImage(image).scaled(
-                  targetSize, Qt::KeepAspectRatioByExpanding,
-                  Qt::SmoothTransformation);
-              const int cropX = std::max(0, (pixmap.width() - targetSize.width()) / 2);
-              const int cropY = std::max(0, (pixmap.height() - targetSize.height()) / 2);
-              timelinePreviewImage_->setPixmap(
-                  pixmap.copy(cropX, cropY, targetSize.width(), targetSize.height()));
+              // The decoder already constrains the frame to the preview's
+              // maximum bounds. Size the popup to that exact aspect ratio
+              // instead of cropping portrait video into a landscape box.
+              const QSize frameSize = image.size();
+              timelinePreview_->setFixedSize(frameSize.width() + 2,
+                                              frameSize.height() + 2);
+              timelinePreviewImage_->setGeometry(QRect(QPoint(1, 1), frameSize));
+              const int timeWidth = std::min(64, std::max(48, frameSize.width() - 8));
+              timelinePreviewTime_->setGeometry(
+                  (timelinePreview_->width() - timeWidth) / 2,
+                  std::max(4, timelinePreview_->height() - 26), timeWidth, 20);
+              timelinePreviewImage_->setPixmap(QPixmap::fromImage(image));
+              timelinePreviewTime_->raise();
+              positionTimelinePreview();
             }
           }, Qt::QueuedConnection);
   connect(videoMetadataLoader_, &VideoMetadataLoader::durationReady, this,
@@ -861,21 +867,13 @@ void MainWindow::updateTimelinePreview(int sliderX) {
   }
 
   sliderX = std::clamp(sliderX, 0, positionSlider_->width());
+  pendingTimelinePreviewSliderX_ = sliderX;
   pendingTimelinePreviewTimeMs_ = QStyle::sliderValueFromPosition(
       positionSlider_->minimum(), positionSlider_->maximum(), sliderX,
       std::max(1, positionSlider_->width()));
   timelinePreviewTime_->setText(formattedTime(pendingTimelinePreviewTimeMs_));
 
-  const QPoint sliderPosition = positionSlider_->mapTo(videoStack_, QPoint(sliderX, 0));
-  const int maximumLeft = std::max(8, videoStack_->width() - timelinePreview_->width() - 8);
-  const int left = std::clamp(sliderPosition.x() - timelinePreview_->width() / 2,
-                              8, maximumLeft);
-  // Anchor to the complete control bar rather than the slider itself. The
-  // slider sits near the bar's vertical center, which previously made the
-  // preview overlap and get partially covered by the controls.
-  const int top = std::max(8, controls_->geometry().top() -
-                                  timelinePreview_->height() - 10);
-  timelinePreview_->move(left, top);
+  positionTimelinePreview();
   timelinePreview_->show();
   timelinePreview_->raise();
 
@@ -885,10 +883,27 @@ void MainWindow::updateTimelinePreview(int sliderX) {
   timelinePreviewTimer_->start();
 }
 
+void MainWindow::positionTimelinePreview() {
+  const QPoint sliderPosition = positionSlider_->mapTo(
+      videoStack_, QPoint(pendingTimelinePreviewSliderX_, 0));
+  const int maximumLeft = std::max(8, videoStack_->width() - timelinePreview_->width() - 8);
+  const int left = std::clamp(sliderPosition.x() - timelinePreview_->width() / 2,
+                              8, maximumLeft);
+  // Anchor to the complete control bar rather than the slider itself. The
+  // slider sits near the bar's vertical center, which previously made the
+  // preview overlap and get partially covered by the controls.
+  const int top = std::max(8, controls_->geometry().top() -
+                                  timelinePreview_->height() - 10);
+  timelinePreview_->move(left, top);
+}
+
 void MainWindow::hideTimelinePreview() {
   if (!timelinePreview_) return;
   timelinePreview_->hide();
   if (timelinePreviewImage_) timelinePreviewImage_->clear();
+  timelinePreview_->setFixedSize(200, 114);
+  timelinePreviewImage_->setGeometry(1, 1, 198, 112);
+  timelinePreviewTime_->setGeometry(68, 88, 64, 20);
   timelinePreviewPath_.clear();
   if (timelinePreviewTimer_) timelinePreviewTimer_->stop();
   ++timelinePreviewRequestId_;
