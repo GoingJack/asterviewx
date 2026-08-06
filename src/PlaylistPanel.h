@@ -10,6 +10,10 @@ class QListView;
 class QLabel;
 class PlaylistModel;
 class QPushButton;
+class QSortFilterProxyModel;
+class QStackedWidget;
+class QTreeView;
+class FolderTreeModel;
 class ThumbnailLoader;
 
 class PlaylistPanel final : public QWidget {
@@ -39,6 +43,7 @@ class PlaylistPanel final : public QWidget {
   void playModeChanged(int mode);
   void closeRequested();
   void listModeRequested(bool images);
+  void favoriteChanged();
 
  private:
   void showContextMenu(const QPoint& position);
@@ -46,13 +51,24 @@ class PlaylistPanel final : public QWidget {
   void requestVisibleThumbnails();
   QPixmap thumbnailForPath(const QString& path) const;
   void cacheThumbnail(const QString& path, const QImage& image);
+  QModelIndex sourceIndex(const QModelIndex& viewIndex) const;
+  void setBrowseMode(int mode);
+  void rebuildFolderTree();
+  void openFolderItem(const QModelIndex& index, bool play);
 
   PlaylistModel* model_ = nullptr;
   QListView* view_ = nullptr;
+  QSortFilterProxyModel* favoritesModel_ = nullptr;
+  QStackedWidget* browserStack_ = nullptr;
+  QTreeView* folderTree_ = nullptr;
+  FolderTreeModel* folderModel_ = nullptr;
   QPushButton* modeButton_ = nullptr;
   QLabel* title_ = nullptr;
   QPushButton* videoListButton_ = nullptr;
   QPushButton* imageListButton_ = nullptr;
+  QPushButton* allButton_ = nullptr;
+  QPushButton* favoritesButton_ = nullptr;
+  QPushButton* foldersButton_ = nullptr;
   QWidget* playbackFooter_ = nullptr;
   QPushButton* addFilesButton_ = nullptr;
   QPushButton* addFolderButton_ = nullptr;
@@ -65,5 +81,6 @@ class PlaylistPanel final : public QWidget {
   QSet<QString> unavailableThumbnails_;
   bool imageListConfigured_ = false;
   bool imageListActive_ = false;
+  int browseMode_ = 0;
   int paintedCurrentRow_ = -1;
 };

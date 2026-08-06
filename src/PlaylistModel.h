@@ -14,11 +14,13 @@ class PlaylistModel final : public QAbstractListModel {
     DurationRole,
     CurrentRole,
     MissingRole,
+    FavoriteRole,
   };
 
   struct Item {
     QString filePath;
     qint64 durationMs = 0;
+    bool favorite = false;
   };
 
   explicit PlaylistModel(QObject* parent = nullptr);
@@ -47,6 +49,8 @@ class PlaylistModel final : public QAbstractListModel {
   int currentIndex() const;
   void setCurrentIndex(int index);
   void setDuration(int row, qint64 durationMs);
+  void setFavorite(int row, bool favorite);
+  bool isFavorite(int row) const;
   int indexOf(const QString& filePath) const;
   static bool isSupportedVideo(const QString& filePath);
   static bool isSupportedImage(const QString& filePath);

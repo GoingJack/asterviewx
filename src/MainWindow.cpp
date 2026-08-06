@@ -567,6 +567,8 @@ void MainWindow::connectSignals() {
     playMode_ = static_cast<PlayMode>(std::clamp(mode, 0, 3));
     if (!restoringSettings_) scheduleSaveSettings();
   });
+  connect(playlistPanel_, &PlaylistPanel::favoriteChanged,
+          this, &MainWindow::scheduleSaveSettings);
   connect(playlistPanel_, &PlaylistPanel::listModeRequested, this, &MainWindow::setListMode);
   connect(imageViewer_, &ImageViewerWindow::openImagesRequested, this,
           [this](const QStringList& files) { addToImageList(files, true); });
@@ -1664,7 +1666,9 @@ void MainWindow::restoreSettings() {
     settings.setArrayIndex(i);
     const QString path = settings.value(QStringLiteral("path")).toString();
     if (!path.isEmpty() && PlaylistModel::isSupportedVideo(path)) {
-      items.push_back({path, settings.value(QStringLiteral("duration"), 0).toLongLong()});
+      items.push_back({path,
+                       settings.value(QStringLiteral("duration"), 0).toLongLong(),
+                       settings.value(QStringLiteral("favorite"), false).toBool()});
     }
   }
   settings.endArray();
@@ -1681,7 +1685,10 @@ void MainWindow::restoreSettings() {
   for (int i = 0; i < imageCount; ++i) {
     settings.setArrayIndex(i);
     const QString path = settings.value(QStringLiteral("path")).toString();
-    if (!path.isEmpty() && PlaylistModel::isSupportedImage(path)) imageItems.push_back({path, 0});
+    if (!path.isEmpty() && PlaylistModel::isSupportedImage(path)) {
+      imageItems.push_back(
+          {path, 0, settings.value(QStringLiteral("favorite"), false).toBool()});
+    }
   }
   settings.endArray();
   imageModel_->setItems(imageItems);
@@ -1740,6 +1747,7 @@ void MainWindow::saveSettings() {
     settings.setArrayIndex(i);
     settings.setValue(QStringLiteral("path"), items[i].filePath);
     settings.setValue(QStringLiteral("duration"), items[i].durationMs);
+    settings.setValue(QStringLiteral("favorite"), items[i].favorite);
   }
   settings.endArray();
   settings.beginWriteArray(QStringLiteral("images/items"));
@@ -1747,6 +1755,7 @@ void MainWindow::saveSettings() {
   for (int i = 0; i < imageItems.size(); ++i) {
     settings.setArrayIndex(i);
     settings.setValue(QStringLiteral("path"), imageItems[i].filePath);
+    settings.setValue(QStringLiteral("favorite"), imageItems[i].favorite);
   }
   settings.endArray();
   settings.setValue(QStringLiteral("images/currentIndex"), imageModel_->currentIndex());

@@ -4,7 +4,9 @@
 #include "ThumbnailLoader.h"
 
 #include <QAbstractItemView>
+#include <QAbstractItemModel>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QClipboard>
 #include <QColor>
 #include <QDesktopServices>
@@ -13,21 +15,122 @@
 #include <QHelpEvent>
 #include <QLabel>
 #include <QListView>
+#include <QMap>
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
+#include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QStyle>
 #include <QScrollBar>
 #include <QTimer>
 #include <QToolTip>
+#include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <functional>
 
+class FolderTreeModel final : public QAbstractItemModel {
+ public:
+  explicit FolderTreeModel(QObject* parent = nullptr) : QAbstractItemModel(parent) {}
+
+  void rebuild(PlaylistModel* source) {
+    beginResetModel();
+    source_ = source;
+    folders_.clear();
+    QMap<QString, QVector<int>> grouped;
+    if (source_) {
+      for (int row = 0; row < source_->rowCount(); ++row)
+        grouped[QFileInfo(source_->fileAt(row)).absolutePath()].push_back(row);
+    }
+    for (auto iterator = grouped.cbegin(); iterator != grouped.cend(); ++iterator)
+      folders_.push_back({iterator.key(), iterator.value()});
+    endResetModel();
+  }
+
+  QModelIndex index(int row, int column,
+                    const QModelIndex& parent = {}) const override {
+    if (column != 0 || row < 0) return {};
+    if (!parent.isValid()) {
+      return row < folders_.size() ? createIndex(row, column, quintptr{0})
+                                   : QModelIndex();
+    }
+    if (parent.internalId() != 0 || parent.row() >= folders_.size()) return {};
+    return row < folders_[parent.row()].sourceRows.size()
+               ? createIndex(row, column, quintptr(parent.row() + 1))
+               : QModelIndex();
+  }
+
+  QModelIndex parent(const QModelIndex& child) const override {
+    if (!child.isValid() || child.internalId() == 0) return {};
+    const int folderRow = static_cast<int>(child.internalId()) - 1;
+    return folderRow >= 0 && folderRow < folders_.size()
+               ? createIndex(folderRow, 0, quintptr{0})
+               : QModelIndex();
+  }
+
+  int rowCount(const QModelIndex& parent = {}) const override {
+    if (!parent.isValid()) return folders_.size();
+    if (parent.internalId() != 0 || parent.row() >= folders_.size()) return 0;
+    return folders_[parent.row()].sourceRows.size();
+  }
+
+  int columnCount(const QModelIndex& = {}) const override { return 1; }
+
+  QVariant data(const QModelIndex& index, int role) const override {
+    if (!index.isValid()) return {};
+    if (index.internalId() == 0) {
+      if (index.row() >= folders_.size()) return {};
+      if (role == Qt::DisplayRole || role == Qt::ToolTipRole)
+        return folders_[index.row()].path;
+      return {};
+    }
+    const int row = sourceRow(index);
+    if (!source_ || row < 0) return {};
+    if (role == Qt::DisplayRole) {
+      return QStringLiteral("%1%2")
+          .arg(source_->isFavorite(row) ? QStringLiteral("★  ") : QString(),
+               QFileInfo(source_->fileAt(row)).fileName());
+    }
+    if (role == Qt::ToolTipRole) return source_->fileAt(row);
+    if (role == Qt::ForegroundRole && source_->isFavorite(row))
+      return QColor(255, 200, 76);
+    return source_->data(source_->index(row), role);
+  }
+
+  int sourceRow(const QModelIndex& index) const {
+    if (!index.isValid() || index.internalId() == 0) return -1;
+    const int folderRow = static_cast<int>(index.internalId()) - 1;
+    if (folderRow < 0 || folderRow >= folders_.size() || index.row() < 0 ||
+        index.row() >= folders_[folderRow].sourceRows.size()) return -1;
+    return folders_[folderRow].sourceRows[index.row()];
+  }
+
+ private:
+  struct Folder {
+    QString path;
+    QVector<int> sourceRows;
+  };
+  PlaylistModel* source_ = nullptr;
+  QVector<Folder> folders_;
+};
+
 namespace {
+
+class FavoritesProxyModel final : public QSortFilterProxyModel {
+ public:
+  using QSortFilterProxyModel::QSortFilterProxyModel;
+
+ protected:
+  bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override {
+    return sourceModel() &&
+           sourceModel()->index(sourceRow, 0, sourceParent)
+               .data(PlaylistModel::FavoriteRole).toBool();
+  }
+};
 
 QString durationText(qint64 milliseconds) {
   if (milliseconds <= 0) return QStringLiteral("--:--");
@@ -70,6 +173,7 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
     const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
     const bool missing = index.data(PlaylistModel::MissingRole).toBool();
     const bool current = index.data(PlaylistModel::CurrentRole).toBool();
+    const bool favorite = index.data(PlaylistModel::FavoriteRole).toBool();
     const bool imageList = widget && widget->property("imageList").toBool();
 
     // Avoid QStyle::CE_ItemViewItem here.  On macOS it composites the native
@@ -90,6 +194,17 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
 
     QRect content = sourceOption.rect.adjusted(10, 5, -8, -5);
     if (widget) content.setRight(std::min(content.right(), widget->width() - 12));
+    if (favorite) {
+      const QRect favoriteRect(content.right() - 20, content.top(), 20, 22);
+      painter->save();
+      painter->setPen(QColor(255, 200, 76));
+      QFont favoriteFont = painter->font();
+      favoriteFont.setPixelSize(15);
+      painter->setFont(favoriteFont);
+      painter->drawText(favoriteRect, Qt::AlignCenter, QStringLiteral("★"));
+      painter->restore();
+      content.setRight(favoriteRect.left() - 5);
+    }
     const QString fileName = QFileInfo(
         index.data(PlaylistModel::FilePathRole).toString()).fileName();
     const QString title = (current ? QStringLiteral("▶  ") : QString()) + fileName;
@@ -195,6 +310,16 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
       "QPushButton { color: #e7e7e9; background: #282a30; border: none;"
       " border-radius: 6px; min-height: 28px; padding: 0 9px; }"
       "QPushButton:hover { background: #353840; }"
+      "QPushButton#mediaTab, QPushButton#browseTab { background: transparent;"
+      " color: #9699a4; border-radius: 5px; font-weight: 500; }"
+      "QPushButton#mediaTab:checked { background: #30333b; color: white;"
+      " font-weight: 600; }"
+      "QPushButton#browseTab:checked { color: #aeb8ff;"
+      " border-bottom: 2px solid #7887ff; border-radius: 0; }"
+      "QTreeView { background: transparent; border: none; color: #d7d8dc;"
+      " outline: none; }"
+      "QTreeView::item { min-height: 26px; padding: 2px; }"
+      "QTreeView::item:selected { background: rgba(107,125,255,58); }"
       "QPushButton#playlistIconButton { border-radius: 16px; min-width: 32px; max-width: 32px;"
       " min-height: 32px; max-height: 32px; padding: 0; }"
       "QPushButton#playlistCloseButton { background: transparent; padding: 0; }"
@@ -219,13 +344,41 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   auto* tabs = new QHBoxLayout;
   videoListButton_ = new QPushButton(tr("Videos"), this);
   imageListButton_ = new QPushButton(tr("Images"), this);
+  videoListButton_->setObjectName("mediaTab");
+  imageListButton_->setObjectName("mediaTab");
   videoListButton_->setCheckable(true);
   imageListButton_->setCheckable(true);
+  auto* mediaTabs = new QButtonGroup(this);
+  mediaTabs->setExclusive(true);
+  mediaTabs->addButton(videoListButton_);
+  mediaTabs->addButton(imageListButton_);
   tabs->addWidget(videoListButton_);
   tabs->addWidget(imageListButton_);
   layout->addLayout(tabs);
 
+  auto* browseTabs = new QHBoxLayout;
+  browseTabs->setContentsMargins(0, 0, 0, 0);
+  browseTabs->setSpacing(12);
+  allButton_ = new QPushButton(tr("All"), this);
+  favoritesButton_ = new QPushButton(tr("Favorites"), this);
+  foldersButton_ = new QPushButton(tr("Folders"), this);
+  auto* browseTabGroup = new QButtonGroup(this);
+  browseTabGroup->setExclusive(true);
+  for (QPushButton* button : {allButton_, favoritesButton_, foldersButton_}) {
+    button->setObjectName("browseTab");
+    button->setCheckable(true);
+    browseTabGroup->addButton(button);
+    browseTabs->addWidget(button);
+  }
+  allButton_->setChecked(true);
+  browseTabs->addStretch();
+  layout->addLayout(browseTabs);
+
   view_ = new QListView(this);
+  favoritesModel_ = new FavoritesProxyModel(this);
+  favoritesModel_->setSourceModel(model_);
+  favoritesModel_->setFilterRole(PlaylistModel::FavoriteRole);
+  favoritesModel_->setDynamicSortFilter(true);
   view_->setModel(model_);
   view_->setItemDelegate(new PlaylistItemDelegate(
       [this](const QString& path) { return thumbnailForPath(path); }, view_));
@@ -246,7 +399,18 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   view_->setResizeMode(QListView::Fixed);
   view_->viewport()->installEventFilter(this);
-  layout->addWidget(view_, 1);
+  folderTree_ = new QTreeView(this);
+  folderModel_ = new FolderTreeModel(this);
+  folderTree_->setModel(folderModel_);
+  folderTree_->setHeaderHidden(true);
+  folderTree_->setUniformRowHeights(true);
+  folderTree_->setAnimated(false);
+  folderTree_->setContextMenuPolicy(Qt::CustomContextMenu);
+  folderTree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  browserStack_ = new QStackedWidget(this);
+  browserStack_->addWidget(view_);
+  browserStack_->addWidget(folderTree_);
+  layout->addWidget(browserStack_, 1);
   thumbnailLoader_ = new ThumbnailLoader(this);
   connect(thumbnailLoader_, &ThumbnailLoader::thumbnailReady, this,
           [this](const QString& path, const QImage& image) { cacheThumbnail(path, image); },
@@ -261,6 +425,12 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
           [this] {
             refreshThumbnails();
           });
+  connect(model_, &QAbstractItemModel::rowsInserted, this,
+          [this] { if (browseMode_ == 2) rebuildFolderTree(); });
+  connect(model_, &QAbstractItemModel::rowsRemoved, this,
+          [this] { if (browseMode_ == 2) rebuildFolderTree(); });
+  connect(model_, &QAbstractItemModel::modelReset, this,
+          [this] { if (browseMode_ == 2) rebuildFolderTree(); });
   connect(model_, &PlaylistModel::currentIndexChanged, this,
           [this] { syncCurrentRow(); });
 
@@ -310,38 +480,72 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   connect(close, &QPushButton::clicked, this, &PlaylistPanel::closeRequested);
   connect(videoListButton_, &QPushButton::clicked, this, [this] { emit listModeRequested(false); });
   connect(imageListButton_, &QPushButton::clicked, this, [this] { emit listModeRequested(true); });
+  connect(allButton_, &QPushButton::clicked, this, [this] { setBrowseMode(0); });
+  connect(favoritesButton_, &QPushButton::clicked, this, [this] { setBrowseMode(1); });
+  connect(foldersButton_, &QPushButton::clicked, this, [this] { setBrowseMode(2); });
   connect(addFilesButton_, &QPushButton::clicked, this, &PlaylistPanel::addFilesRequested);
   connect(addFolderButton_, &QPushButton::clicked, this, &PlaylistPanel::addFolderRequested);
   connect(removeButton_, &QPushButton::clicked, this, [this] {
     const int row = model_ ? model_->currentIndex() : -1;
-    if (row >= 0) emit removeRequested({model_->index(row)});
+    if (row >= 0 && (browseMode_ != 1 || model_->isFavorite(row)))
+      emit removeRequested({model_->index(row)});
   });
   connect(clearButton_, &QPushButton::clicked, this, &PlaylistPanel::clearRequested);
   connect(view_, &QListView::clicked, this, [this](const QModelIndex& index) {
-    if (!index.isValid()) return;
+    const QModelIndex source = sourceIndex(index);
+    if (!source.isValid()) return;
     if (view_->property("imageList").toBool()) {
-      emit playRequested(index.row());
+      emit playRequested(source.row());
     } else {
       // A video click only prepares its first frame; double-click remains the
       // explicit play gesture.
-      emit previewRequested(index.row());
+      emit previewRequested(source.row());
     }
   });
   connect(view_, &QListView::doubleClicked, this,
           [this](const QModelIndex& index) {
-            if (index.isValid() && !view_->property("imageList").toBool())
-              emit playRequested(index.row());
+            const QModelIndex source = sourceIndex(index);
+            if (source.isValid() && !view_->property("imageList").toBool())
+              emit playRequested(source.row());
           });
   connect(view_, &QListView::customContextMenuRequested,
           this, &PlaylistPanel::showContextMenu);
+  connect(folderTree_, &QTreeView::clicked, this,
+          [this](const QModelIndex& index) { openFolderItem(index, imageListActive_); });
+  connect(folderTree_, &QTreeView::doubleClicked, this,
+          [this](const QModelIndex& index) { openFolderItem(index, true); });
+  connect(folderTree_, &QTreeView::customContextMenuRequested, this,
+          [this](const QPoint& position) {
+            const QModelIndex index = folderTree_->indexAt(position);
+            const int row = folderModel_ ? folderModel_->sourceRow(index) : -1;
+            if (row < 0) return;
+            const QString path = model_->fileAt(row);
+            QMenu menu(this);
+            menu.addAction(imageListActive_ ? tr("Open") : tr("Play"), this,
+                           [this, row] { emit playRequested(row); });
+            const bool favorite = model_->isFavorite(row);
+            menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),
+                           this, [this, row, favorite] {
+                             model_->setFavorite(row, !favorite);
+                             emit favoriteChanged();
+                             rebuildFolderTree();
+                           });
+            menu.addAction(tr("Copy file path"), this,
+                           [path] { QApplication::clipboard()->setText(path); });
+            menu.exec(folderTree_->viewport()->mapToGlobal(position));
+          });
 }
 
 QListView* PlaylistPanel::view() const { return view_; }
 
 void PlaylistPanel::setModel(PlaylistModel* model) {
   if (!model || model_ == model) return;
+  disconnect(model_, nullptr, this, nullptr);
   model_ = model;
-  view_->setModel(model_);
+  favoritesModel_->setSourceModel(model_);
+  view_->setModel(browseMode_ == 1
+                      ? static_cast<QAbstractItemModel*>(favoritesModel_)
+                      : static_cast<QAbstractItemModel*>(model_));
   paintedCurrentRow_ = -1;
   connect(model_, &QAbstractItemModel::rowsInserted, this,
           [this] {
@@ -353,7 +557,14 @@ void PlaylistPanel::setModel(PlaylistModel* model) {
           });
   connect(model_, &PlaylistModel::currentIndexChanged, this,
           [this] { syncCurrentRow(); });
+  connect(model_, &QAbstractItemModel::rowsInserted, this,
+          [this] { if (browseMode_ == 2) rebuildFolderTree(); });
+  connect(model_, &QAbstractItemModel::rowsRemoved, this,
+          [this] { if (browseMode_ == 2) rebuildFolderTree(); });
+  connect(model_, &QAbstractItemModel::modelReset, this,
+          [this] { if (browseMode_ == 2) rebuildFolderTree(); });
   syncCurrentRow();
+  if (browseMode_ == 2) rebuildFolderTree();
   refreshThumbnails();
 }
 
@@ -364,7 +575,7 @@ void PlaylistPanel::setImageListActive(bool active) {
   if (imageListConfigured_ && imageListActive_ == active) return;
   imageListConfigured_ = true;
   imageListActive_ = active;
-  title_->setText(active ? tr("Image list") : tr("Video playlist"));
+  title_->setText(active ? tr("Image library") : tr("Video library"));
   videoListButton_->setChecked(!active);
   imageListButton_->setChecked(active);
   view_->setProperty("imageList", active);
@@ -393,9 +604,61 @@ void PlaylistPanel::syncCurrentRow() {
   // Updating indexes directly repaints only these two delegate rectangles.
   // QAbstractItemModel::dataChanged causes QListView to invalidate its full
   // batched viewport on macOS, despite a role-specific notification.
-  if (paintedCurrentRow_ >= 0) view_->update(model_->index(paintedCurrentRow_));
-  if (currentRow >= 0) view_->update(model_->index(currentRow));
+  const auto visibleIndex = [this](int row) {
+    if (row < 0) return QModelIndex();
+    const QModelIndex source = model_->index(row);
+    return browseMode_ == 1 ? favoritesModel_->mapFromSource(source) : source;
+  };
+  const QModelIndex previous = visibleIndex(paintedCurrentRow_);
+  const QModelIndex current = visibleIndex(currentRow);
+  if (previous.isValid()) view_->update(previous);
+  if (current.isValid()) view_->update(current);
   paintedCurrentRow_ = currentRow;
+}
+
+QModelIndex PlaylistPanel::sourceIndex(const QModelIndex& viewIndex) const {
+  if (!viewIndex.isValid()) return {};
+  return view_->model() == favoritesModel_
+             ? favoritesModel_->mapToSource(viewIndex)
+             : viewIndex;
+}
+
+void PlaylistPanel::setBrowseMode(int mode) {
+  mode = std::clamp(mode, 0, 2);
+  browseMode_ = mode;
+  allButton_->setChecked(mode == 0);
+  favoritesButton_->setChecked(mode == 1);
+  foldersButton_->setChecked(mode == 2);
+  clearButton_->setEnabled(mode == 0);
+  clearButton_->setToolTip(mode == 0 ? tr("Clear list")
+                                     : tr("Available in All"));
+  if (mode == 2) {
+    rebuildFolderTree();
+    browserStack_->setCurrentWidget(folderTree_);
+  } else {
+    view_->setModel(mode == 1
+                        ? static_cast<QAbstractItemModel*>(favoritesModel_)
+                        : static_cast<QAbstractItemModel*>(model_));
+    view_->setDragDropMode(mode == 0 ? QAbstractItemView::InternalMove
+                                     : QAbstractItemView::NoDragDrop);
+    browserStack_->setCurrentWidget(view_);
+    folderModel_->rebuild(nullptr);
+    syncCurrentRow();
+    refreshThumbnails();
+  }
+}
+
+void PlaylistPanel::rebuildFolderTree() {
+  if (!folderModel_ || !model_ || browseMode_ != 2) return;
+  folderModel_->rebuild(model_);
+}
+
+void PlaylistPanel::openFolderItem(const QModelIndex& index, bool play) {
+  if (!index.isValid() || !model_ || !folderModel_) return;
+  const int row = folderModel_->sourceRow(index);
+  if (row < 0) return;
+  if (imageListActive_ || play) emit playRequested(row);
+  else emit previewRequested(row);
 }
 
 bool PlaylistPanel::event(QEvent* event) {
@@ -419,17 +682,20 @@ bool PlaylistPanel::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void PlaylistPanel::requestVisibleThumbnails() {
-  if (!thumbnailLoader_ || !view_->property("imageList").toBool() || !model_ ||
-      model_->rowCount() == 0 || view_->viewport()->height() <= 0) return;
+  QAbstractItemModel* visibleModel = view_->model();
+  if (!thumbnailLoader_ || !view_->property("imageList").toBool() ||
+      !visibleModel || visibleModel->rowCount() == 0 ||
+      view_->viewport()->height() <= 0) return;
   const QModelIndex firstIndex = view_->indexAt(QPoint(1, 1));
   const QModelIndex lastIndex = view_->indexAt(QPoint(1, view_->viewport()->height() - 1));
   const int first = firstIndex.isValid() ? firstIndex.row() : 0;
   const int last = lastIndex.isValid() ? lastIndex.row() : first + 12;
   constexpr int kPrefetchRows = 10;
   const int start = std::max(0, first - kPrefetchRows);
-  const int end = std::min(model_->rowCount() - 1, last + kPrefetchRows);
+  const int end = std::min(visibleModel->rowCount() - 1, last + kPrefetchRows);
   for (int row = start; row <= end; ++row) {
-    const QString path = model_->fileAt(row);
+    const QString path = visibleModel->index(row, 0)
+                             .data(PlaylistModel::FilePathRole).toString();
     if (!thumbnails_.contains(path) && !unavailableThumbnails_.contains(path))
       thumbnailLoader_->request(path);
   }
@@ -453,7 +719,11 @@ void PlaylistPanel::cacheThumbnail(const QString& path, const QImage& image) {
     }
   }
   const int row = model_->indexOf(path);
-  if (row >= 0) view_->update(model_->index(row));
+  if (row >= 0) {
+    QModelIndex index = model_->index(row);
+    if (browseMode_ == 1) index = favoritesModel_->mapFromSource(index);
+    if (index.isValid()) view_->update(index);
+  }
 }
 
 void PlaylistPanel::setPlayMode(int mode) {
@@ -469,7 +739,9 @@ int PlaylistPanel::playMode() const { return playMode_; }
 void PlaylistPanel::scrollToCurrent() {
   const int row = model_->currentIndex();
   if (row >= 0) {
-    const QModelIndex index = model_->index(row);
+    QModelIndex index = model_->index(row);
+    if (browseMode_ == 1) index = favoritesModel_->mapFromSource(index);
+    if (!index.isValid()) return;
     // QListView's EnsureVisible also adjusts partially visible rows.  In
     // particular, selecting the final row can therefore make the list jump.
     // Keep the user's scroll position unless the row is wholly outside it.
@@ -483,10 +755,16 @@ void PlaylistPanel::scrollToCurrent() {
 }
 
 void PlaylistPanel::showContextMenu(const QPoint& position) {
-  const QModelIndex index = view_->indexAt(position);
+  const QModelIndex index = sourceIndex(view_->indexAt(position));
   if (!index.isValid()) return;
   QMenu menu(this);
   menu.addAction(tr("Play"), this, [this, index] { emit playRequested(index.row()); });
+  const bool favorite = model_->isFavorite(index.row());
+  menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),
+                 this, [this, index, favorite] {
+                   model_->setFavorite(index.row(), !favorite);
+                   emit favoriteChanged();
+                 });
   menu.addAction(tr("Remove"), this, [this, index] { emit removeRequested({index}); });
   menu.addAction(tr("Copy file path"), this, [this, index] {
     QApplication::clipboard()->setText(

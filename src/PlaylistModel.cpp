@@ -60,6 +60,8 @@ QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
       return index.row() == currentIndex_;
     case MissingRole:
       return missing;
+    case FavoriteRole:
+      return item.favorite;
     default:
       return {};
   }
@@ -278,6 +280,16 @@ void PlaylistModel::setDuration(int row, qint64 durationMs) {
   if (row < 0 || row >= items_.size() || durationMs <= 0 || items_[row].durationMs == durationMs) return;
   items_[row].durationMs = durationMs;
   emit dataChanged(index(row), index(row), {Qt::DisplayRole, DurationRole});
+}
+
+void PlaylistModel::setFavorite(int row, bool favorite) {
+  if (row < 0 || row >= items_.size() || items_[row].favorite == favorite) return;
+  items_[row].favorite = favorite;
+  emit dataChanged(index(row), index(row), {FavoriteRole});
+}
+
+bool PlaylistModel::isFavorite(int row) const {
+  return row >= 0 && row < items_.size() && items_[row].favorite;
 }
 
 int PlaylistModel::indexOf(const QString& filePath) const {
