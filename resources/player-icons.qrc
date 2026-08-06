@@ -29,5 +29,7 @@
     <file alias="remove.svg">icons/remove.svg</file>
     <file alias="clear.svg">icons/clear.svg</file>
     <file alias="repeat.svg">icons/repeat.svg</file>
+    <file alias="tree-collapsed.svg">icons/tree-collapsed.svg</file>
+    <file alias="tree-expanded.svg">icons/tree-expanded.svg</file>
   </qresource>
 </RCC>

@@ -314,12 +314,20 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
       " color: #9699a4; border-radius: 5px; font-weight: 500; }"
       "QPushButton#mediaTab:checked { background: #30333b; color: white;"
       " font-weight: 600; }"
+      "#browseSection { background: rgba(255,255,255,8);"
+      " border-top: 1px solid #343740; border-bottom: 1px solid #2b2e35; }"
+      "#browseScopeLabel { color: #737783; font-size: 10px;"
+      " font-weight: 600; letter-spacing: 1px; }"
       "QPushButton#browseTab:checked { color: #aeb8ff;"
       " border-bottom: 2px solid #7887ff; border-radius: 0; }"
       "QTreeView { background: transparent; border: none; color: #d7d8dc;"
       " outline: none; }"
       "QTreeView::item { min-height: 26px; padding: 2px; }"
       "QTreeView::item:selected { background: rgba(107,125,255,58); }"
+      "QTreeView::branch:closed:has-children {"
+      " image: url(:/player-icons/tree-collapsed.svg); }"
+      "QTreeView::branch:open:has-children {"
+      " image: url(:/player-icons/tree-expanded.svg); }"
       "QPushButton#playlistIconButton { border-radius: 16px; min-width: 32px; max-width: 32px;"
       " min-height: 32px; max-height: 32px; padding: 0; }"
       "QPushButton#playlistCloseButton { background: transparent; padding: 0; }"
@@ -356,6 +364,14 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   tabs->addWidget(imageListButton_);
   layout->addLayout(tabs);
 
+  auto* browseSection = new QWidget(this);
+  browseSection->setObjectName("browseSection");
+  auto* browseSectionLayout = new QVBoxLayout(browseSection);
+  browseSectionLayout->setContentsMargins(8, 6, 8, 4);
+  browseSectionLayout->setSpacing(2);
+  browseScopeLabel_ = new QLabel(tr("VIDEOS"), browseSection);
+  browseScopeLabel_->setObjectName("browseScopeLabel");
+  browseSectionLayout->addWidget(browseScopeLabel_);
   auto* browseTabs = new QHBoxLayout;
   browseTabs->setContentsMargins(0, 0, 0, 0);
   browseTabs->setSpacing(12);
@@ -372,7 +388,8 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   }
   allButton_->setChecked(true);
   browseTabs->addStretch();
-  layout->addLayout(browseTabs);
+  browseSectionLayout->addLayout(browseTabs);
+  layout->addWidget(browseSection);
 
   view_ = new QListView(this);
   favoritesModel_ = new FavoritesProxyModel(this);
@@ -576,6 +593,7 @@ void PlaylistPanel::setImageListActive(bool active) {
   imageListConfigured_ = true;
   imageListActive_ = active;
   title_->setText(active ? tr("Image library") : tr("Video library"));
+  browseScopeLabel_->setText(active ? tr("IMAGES") : tr("VIDEOS"));
   videoListButton_->setChecked(!active);
   imageListButton_->setChecked(active);
   view_->setProperty("imageList", active);
