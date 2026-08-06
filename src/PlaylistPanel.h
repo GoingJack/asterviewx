@@ -63,7 +63,6 @@ class PlaylistPanel final : public QWidget {
   QTreeView* folderTree_ = nullptr;
   FolderTreeModel* folderModel_ = nullptr;
   QPushButton* modeButton_ = nullptr;
-  QLabel* title_ = nullptr;
   QPushButton* videoListButton_ = nullptr;
   QPushButton* imageListButton_ = nullptr;
   QPushButton* allButton_ = nullptr;

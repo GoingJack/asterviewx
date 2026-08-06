@@ -281,7 +281,6 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   setMaximumWidth(360);
   setStyleSheet(
       "#playlistPanel { background: #17181c; border: none; }"
-      "#playlistTitle { color: #f4f4f5; font-size: 15px; font-weight: 600; }"
       "QListView { background: transparent; border: none; color: #d7d8dc;"
       " outline: none; padding: 4px; }"
       "QListView::item { min-height: 48px; border-radius: 7px; padding: 5px 8px; }"
@@ -316,7 +315,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
       "QPushButton#mediaTab:checked { background: #30333b; color: white;"
       " font-weight: 600; }"
       "#browseSection { background: rgba(255,255,255,8);"
-      " border-top: 1px solid #343740; border-bottom: 1px solid #2b2e35; }"
+      " border-top: 1px solid #343740; border-bottom: none; }"
       "#mediaTabDivider { background: #3b3e47; border: none; }"
       "QPushButton#browseTab:checked { color: #aeb8ff;"
       " border-bottom: 2px solid #7887ff; border-radius: 0; }"
@@ -336,19 +335,12 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(12, 12, 12, 12);
   layout->setSpacing(8);
-  auto* header = new QHBoxLayout;
-  title_ = new QLabel(tr("Media list"), this);
-  title_->setObjectName("playlistTitle");
   auto* close = new QPushButton(this);
   close->setObjectName("playlistCloseButton");
   close->setIcon(QIcon(":/player-icons/close.svg"));
   close->setIconSize(QSize(18, 18));
   close->setToolTip(tr("Close playlist"));
   close->setFixedSize(28, 28);
-  header->addWidget(title_, 1);
-  header->addWidget(close);
-  layout->addLayout(header);
-
   auto* tabs = new QHBoxLayout;
   videoListButton_ = new QPushButton(tr("Videos"), this);
   imageListButton_ = new QPushButton(tr("Images"), this);
@@ -366,6 +358,8 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   mediaTabDivider->setFixedSize(1, 20);
   tabs->addWidget(mediaTabDivider, 0, Qt::AlignVCenter);
   tabs->addWidget(imageListButton_);
+  tabs->addStretch();
+  tabs->addWidget(close);
   layout->addLayout(tabs);
 
   auto* browseSection = new QWidget(this);
@@ -593,7 +587,6 @@ void PlaylistPanel::setImageListActive(bool active) {
   if (imageListConfigured_ && imageListActive_ == active) return;
   imageListConfigured_ = true;
   imageListActive_ = active;
-  title_->setText(active ? tr("Image library") : tr("Video library"));
   videoListButton_->setChecked(!active);
   imageListButton_->setChecked(active);
   view_->setProperty("imageList", active);
