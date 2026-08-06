@@ -24,6 +24,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDirIterator>
+#include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QImage>
@@ -169,6 +170,7 @@ void MainWindow::buildUi() {
   controls_ = new QWidget(videoStack_);
   controls_->setObjectName("controls");
   controls_->setAttribute(Qt::WA_StyledBackground);
+  controls_->setContextMenuPolicy(Qt::CustomContextMenu);
   controls_->setStyleSheet(
       "#controls { background-color: #2b2d33; border: 1px solid #3b3e46;"
       " border-radius: 10px; color: white; }"
@@ -201,15 +203,10 @@ void MainWindow::buildUi() {
   controlsLayout->setContentsMargins(10, 8, 10, 8);
   controlsLayout->setSpacing(4);
 
-  openButton_ = new QPushButton(controls_);
   previousMediaButton_ = new QPushButton(controls_);
   playButton_ = new QPushButton(controls_);
   nextMediaButton_ = new QPushButton(controls_);
-  snapshotButton_ = new QPushButton(controls_);
-  recordButton_ = new QPushButton(controls_);
   muteButton_ = new QPushButton(controls_);
-  fullScreenButton_ = new QPushButton(controls_);
-  moreButton_ = new QPushButton(controls_);
   playlistButton_ = new QPushButton(controls_);
 
   const auto setControlIcon = [](QPushButton* button, const QString& icon,
@@ -220,20 +217,16 @@ void MainWindow::buildUi() {
     button->setToolTip(tooltip);
     button->setCursor(Qt::PointingHandCursor);
   };
-  setControlIcon(openButton_, ":/player-icons/folder.svg", tr("Open media"));
   setControlIcon(previousMediaButton_, ":/player-icons/previous.svg", tr("Previous video"));
   setControlIcon(playButton_, ":/player-icons/play.svg", tr("Play"));
   setControlIcon(nextMediaButton_, ":/player-icons/next.svg", tr("Next video"));
-  setControlIcon(snapshotButton_, ":/player-icons/capture.svg", tr("Capture frame"));
-  setControlIcon(recordButton_, ":/player-icons/record.svg", tr("Record screen area"));
   setControlIcon(muteButton_, ":/player-icons/volume.svg", tr("Mute"));
-  setControlIcon(fullScreenButton_, ":/player-icons/fullscreen.svg", tr("Full screen"));
-  setControlIcon(moreButton_, ":/player-icons/more.svg", tr("More actions"));
   setControlIcon(playlistButton_, ":/player-icons/playlist.svg", tr("Media list"));
 
   positionSlider_ = new QSlider(Qt::Horizontal, controls_);
   positionSlider_->setRange(0, 1000);
-  positionSlider_->setMinimumWidth(180);
+  positionSlider_->setMinimumWidth(240);
+  positionSlider_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   positionSlider_->setMouseTracking(true);
   volumeSlider_ = new QSlider(Qt::Horizontal, controls_);
   volumeSlider_->setRange(0, 100);
@@ -256,16 +249,18 @@ void MainWindow::buildUi() {
   controlsLayout->addWidget(positionSlider_, 1);
   controlsLayout->addWidget(muteButton_);
   controlsLayout->addWidget(volumeSlider_);
-  controlsLayout->addWidget(snapshotButton_);
-  controlsLayout->addWidget(recordButton_);
-  controlsLayout->addWidget(fullScreenButton_);
-  controlsLayout->addWidget(openButton_);
   controlsLayout->addWidget(playlistButton_);
-  controlsLayout->addWidget(moreButton_);
 
   rootLayout->addWidget(videoStack_, 1);
   playlistModel_ = new PlaylistModel(this);
   imageModel_ = new PlaylistModel(this);
+  playlistSeparator_ = new QFrame(root);
+  playlistSeparator_->setObjectName(QStringLiteral("playlistSeparator"));
+  playlistSeparator_->setFixedWidth(1);
+  playlistSeparator_->setStyleSheet(
+      QStringLiteral("#playlistSeparator { background: #343740; border: none; }"));
+  playlistSeparator_->hide();
+  rootLayout->addWidget(playlistSeparator_);
   playlistPanel_ = new PlaylistPanel(playlistModel_, root);
   playlistPanel_->setImageListActive(false);
   playlistPanel_->hide();
@@ -361,48 +356,29 @@ void MainWindow::buildUi() {
 }
 
 void MainWindow::connectSignals() {
-  connect(openButton_, &QPushButton::clicked, this, &MainWindow::openFiles);
   connect(previousMediaButton_, &QPushButton::clicked, this, &MainWindow::previousMedia);
   connect(nextMediaButton_, &QPushButton::clicked, this, &MainWindow::nextMedia);
   connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
-  connect(snapshotButton_, &QPushButton::clicked, this, &MainWindow::takeSnapshotToClipboard);
-  connect(recordButton_, &QPushButton::clicked, this, &MainWindow::recordScreenArea);
-  connect(fullScreenButton_, &QPushButton::clicked, this, &MainWindow::toggleFullScreen);
-  connect(moreButton_, &QPushButton::clicked, this, [this] {
-    showVideoMenuAtGlobal(moreButton_->mapToGlobal(QPoint(0, moreButton_->height())));
-  });
   connect(playlistButton_, &QPushButton::clicked, this, &MainWindow::togglePlaylistPanel);
   connect(&screenRecorder_, &ScreenRecorderService::recordingStarted, this, [this] {
     if (screenSelectionOverlay_) screenSelectionOverlay_->setRecording(true);
-    recordButton_->setEnabled(true);
-    recordButton_->setIcon(QIcon(":/player-icons/stop.svg"));
-    recordButton_->setToolTip(tr("Stop screen recording"));
   });
   connect(&screenRecorder_, &ScreenRecorderService::recordingFinished, this,
           [this](const QString& path) {
             destroyScreenSelectionOverlay();
-            recordButton_->setEnabled(true);
             if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
-            recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
-            recordButton_->setToolTip(tr("Record screen area"));
             addToPlaylist({path}, true);
             showRecordNotice(tr("Recording saved: %1").arg(path));
           });
   connect(&screenRecorder_, &ScreenRecorderService::recordingCancelled, this,
           [this] {
             destroyScreenSelectionOverlay();
-            recordButton_->setEnabled(true);
             if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
-            recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
-            recordButton_->setToolTip(tr("Record screen area"));
           });
   connect(&screenRecorder_, &ScreenRecorderService::recordingFailed, this,
           [this](const QString& message) {
             destroyScreenSelectionOverlay();
-            recordButton_->setEnabled(true);
             if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
-            recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
-            recordButton_->setToolTip(tr("Record screen area"));
             QMessageBox::warning(this, tr("Screen recording"), message);
           });
   connect(muteButton_, &QPushButton::clicked, this, [this] {
@@ -441,7 +417,7 @@ void MainWindow::connectSignals() {
             renderedFps_ = fps;
             fpsLabel_->setText(QStringLiteral("FPS %1").arg(fps, 0, 'f', 1));
             fpsLabel_->adjustSize();
-            fpsLabel_->setVisible(!showingImageList_);
+            updateFpsVisibility();
             if (fpsLabel_->isVisible()) fpsLabel_->raise();
           });
   connect(videoPreviewLoader_, &VideoPreviewLoader::previewReady, this,
@@ -570,6 +546,7 @@ void MainWindow::connectSignals() {
   connect(imageModel_, &QAbstractItemModel::modelReset, this, persistImages);
 
   connect(videoStack_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
+  connect(controls_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
   connect(yuvWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
   connect(videoPreviewWidget_, &QWidget::customContextMenuRequested,
           this, &MainWindow::showVideoMenu);
@@ -694,6 +671,7 @@ void MainWindow::showImageIndex(int index) {
 
 void MainWindow::setListMode(bool images) {
   showingImageList_ = images;
+  updateFpsVisibility();
   playlistPanel_->setModel(images ? imageModel_ : playlistModel_);
   playlistPanel_->setImageListActive(images);
   if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
@@ -1073,7 +1051,9 @@ void MainWindow::clearPlaylist() {
 }
 
 void MainWindow::togglePlaylistPanel() {
-  playlistPanel_->setVisible(!playlistPanel_->isVisible());
+  const bool visible = !playlistPanel_->isVisible();
+  playlistPanel_->setVisible(visible);
+  playlistSeparator_->setVisible(visible);
   updatePlaylistPanelMinimumWidth();
   if (playlistPanel_->isVisible()) {
     playlistPanel_->scrollToCurrent();
@@ -1085,7 +1065,8 @@ void MainWindow::togglePlaylistPanel() {
 
 void MainWindow::updatePlaylistPanelMinimumWidth() {
   const int panelWidth = playlistPanel_ && playlistPanel_->isVisible()
-                             ? playlistPanel_->minimumWidth()
+                             ? playlistPanel_->minimumWidth() +
+                                   (playlistSeparator_ ? playlistSeparator_->width() : 0)
                              : 0;
   setMinimumWidth(collapsedMinimumWidth_ + panelWidth);
 }
@@ -1321,8 +1302,6 @@ void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
     destroyScreenSelectionOverlay();
   } else {
     if (options.hideMainWindow && isVisible()) { hide(); restoreWindowAfterRecording_ = true; }
-    recordButton_->setEnabled(false);
-    recordButton_->setToolTip(tr("Preparing screen recording"));
   }
 }
 
@@ -1386,6 +1365,7 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
   menu.addAction(tr("Stop"), this, &MainWindow::stopPlayback);
   menu.addSeparator();
   menu.addAction(tr("Open media…"), this, &MainWindow::openFiles);
+  menu.addAction(tr("Open folder…"), this, &MainWindow::addFolder);
   menu.addAction(tr("Media list"), this, &MainWindow::togglePlaylistPanel);
   menu.addAction(tr("Capture to clipboard"), this, &MainWindow::takeSnapshotToClipboard);
   menu.addAction(tr("Save snapshot…"), this, &MainWindow::saveSnapshot);
@@ -1413,6 +1393,14 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
   autoPlayAction->setCheckable(true);
   autoPlayAction->setChecked(autoPlayCheck_->isChecked());
   connect(autoPlayAction, &QAction::toggled, autoPlayCheck_, &QCheckBox::setChecked);
+  QAction* fpsAction = menu.addAction(tr("Show FPS"));
+  fpsAction->setCheckable(true);
+  fpsAction->setChecked(showFps_);
+  connect(fpsAction, &QAction::toggled, this, [this](bool visible) {
+    showFps_ = visible;
+    updateFpsVisibility();
+    scheduleSaveSettings();
+  });
   menu.addAction(isFullScreen() ? tr("Exit full screen") : tr("Full screen"),
                  this, &MainWindow::toggleFullScreen);
   menu.exec(globalPosition);
@@ -1515,7 +1503,7 @@ void MainWindow::layoutControls() {
                             ? videoStack_->parentWidget()->layout() : nullptr) {
     layout->activate();
   }
-  constexpr int kSideMargin = 44;
+  constexpr int kSideMargin = 24;
   constexpr int kBottomMargin = 18;
   const int controlsWidth = std::max(320, videoStack_->width() - 2 * kSideMargin);
   controls_->setGeometry((videoStack_->width() - controlsWidth) / 2,
@@ -1529,6 +1517,12 @@ void MainWindow::layoutControls() {
   if (fpsLabel_ && fpsLabel_->isVisible()) fpsLabel_->raise();
 }
 
+void MainWindow::updateFpsVisibility() {
+  if (!fpsLabel_) return;
+  fpsLabel_->setVisible(showFps_ && !showingImageList_);
+  if (fpsLabel_->isVisible()) fpsLabel_->raise();
+}
+
 void MainWindow::syncControlAvailability() {
   const bool hasMedia = engine_.isReady();
   const bool hasPlaylistItem = playlistModel_ && playlistModel_->rowCount() > 0;
@@ -1538,10 +1532,7 @@ void MainWindow::syncControlAvailability() {
   previousMediaButton_->setEnabled(hasMultipleMedia);
   playButton_->setEnabled(hasMedia || hasPlaylistItem);
   nextMediaButton_->setEnabled(hasMultipleMedia);
-  snapshotButton_->setEnabled(hasMedia);
   muteButton_->setEnabled(hasSelectedVideo || hasMedia);
-  fullScreenButton_->setEnabled(hasMedia);
-  moreButton_->setEnabled(hasMedia);
   positionSlider_->setEnabled(hasSelectedVideo || hasMedia);
   volumeSlider_->setEnabled(hasSelectedVideo || hasMedia);
 }
@@ -1581,12 +1572,17 @@ void MainWindow::restoreSettings() {
                                                imageItems.isEmpty() ? -1 : 0).toInt());
   setListMode(settings.value(QStringLiteral("mediaList/imagesActive"), false).toBool());
   const bool restoreImage = settings.value(QStringLiteral("media/currentIsImage"), false).toBool();
-  playlistPanel_->setVisible(settings.value(QStringLiteral("playlist/visible"), false).toBool());
+  const bool playlistVisible =
+      settings.value(QStringLiteral("playlist/visible"), false).toBool();
+  playlistPanel_->setVisible(playlistVisible);
+  playlistSeparator_->setVisible(playlistVisible);
   if (playlistPanel_->isVisible()) playlistPanel_->refreshThumbnails();
   updatePlaylistPanelMinimumWidth();
   volumeSlider_->setValue(std::clamp(
       settings.value(QStringLiteral("player/volume"), 90).toInt(), 0, 100));
   autoPlayCheck_->setChecked(settings.value(QStringLiteral("player/autoPlay"), true).toBool());
+  showFps_ = settings.value(QStringLiteral("player/showFps"), true).toBool();
+  updateFpsVisibility();
 
   const int resumeCount = settings.beginReadArray(QStringLiteral("playlist/resumePositions"));
   for (int i = 0; i < resumeCount; ++i) {
@@ -1641,6 +1637,7 @@ void MainWindow::saveSettings() {
   settings.setValue(QStringLiteral("playlist/visible"), playlistPanel_->isVisible());
   settings.setValue(QStringLiteral("player/volume"), volumeSlider_->value());
   settings.setValue(QStringLiteral("player/autoPlay"), autoPlayCheck_->isChecked());
+  settings.setValue(QStringLiteral("player/showFps"), showFps_);
 
   settings.beginWriteArray(QStringLiteral("playlist/resumePositions"));
   int index = 0;

@@ -164,7 +164,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   setMinimumWidth(260);
   setMaximumWidth(360);
   setStyleSheet(
-      "#playlistPanel { background: #17181c; border-left: 1px solid #2b2d34; }"
+      "#playlistPanel { background: #17181c; border: none; }"
       "#playlistTitle { color: #f4f4f5; font-size: 15px; font-weight: 600; }"
       "QListView { background: transparent; border: none; color: #d7d8dc;"
       " outline: none; padding: 4px; }"

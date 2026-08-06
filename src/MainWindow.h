@@ -17,6 +17,7 @@ class QDragEnterEvent;
 class QDropEvent;
 class QEvent;
 class QGraphicsOpacityEffect;
+class QFrame;
 class QKeyEvent;
 class QLabel;
 class ImageViewerWindow;
@@ -114,6 +115,7 @@ class MainWindow final : public CommonWindow {
   void syncControlAvailability();
   void showVideoMenuAtGlobal(const QPoint& globalPosition);
   void updateControlsVisibility();
+  void updateFpsVisibility();
   void fadeControls(bool visible);
   void updatePlaylistPanelMinimumWidth();
   void showRecordNotice(const QString& text);
@@ -140,15 +142,10 @@ class MainWindow final : public CommonWindow {
   QLabel* timelinePreviewImage_ = nullptr;
   QLabel* timelinePreviewTime_ = nullptr;
   QTimer* volumeNoticeTimer_ = nullptr;
-  QPushButton* openButton_ = nullptr;
   QPushButton* previousMediaButton_ = nullptr;
   QPushButton* playButton_ = nullptr;
   QPushButton* nextMediaButton_ = nullptr;
-  QPushButton* snapshotButton_ = nullptr;
-  QPushButton* recordButton_ = nullptr;
   QPushButton* muteButton_ = nullptr;
-  QPushButton* fullScreenButton_ = nullptr;
-  QPushButton* moreButton_ = nullptr;
   QPushButton* playlistButton_ = nullptr;
   QSlider* positionSlider_ = nullptr;
   QSlider* volumeSlider_ = nullptr;
@@ -160,6 +157,7 @@ class MainWindow final : public CommonWindow {
   QPropertyAnimation* controlsAnimation_ = nullptr;
   PlaylistModel* playlistModel_ = nullptr;
   PlaylistModel* imageModel_ = nullptr;
+  QFrame* playlistSeparator_ = nullptr;
   PlaylistPanel* playlistPanel_ = nullptr;
   ImageViewerWindow* imageViewer_ = nullptr;
   VideoPreviewLoader* videoPreviewLoader_ = nullptr;
@@ -170,6 +168,7 @@ class MainWindow final : public CommonWindow {
   bool showingStaticVideoPreview_ = false;
   bool waitingForPlaybackFrame_ = false;
   bool vlcPlaybackStarted_ = false;
+  bool showFps_ = true;
   double renderedFps_ = 0.0;
 
   enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
