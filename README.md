@@ -58,6 +58,17 @@ FFMPEG_ROOT=/path/to/ffmpeg-sdk \
 插件，重写动态库路径并执行本地 ad-hoc 签名。正式分发时可额外设置
 `CODESIGN_IDENTITY="Developer ID Application: ..."`。
 
+AV1 预览需要 FFmpeg 带有 dav1d 解码器。macOS 可以用项目脚本构建一个
+不依赖 Homebrew 运行库的 SDK：
+
+```bash
+FFMPEG_PREFIX=/path/to/ffmpeg-7.1.1-dav1d-macos-arm64 \
+./scripts/build-ffmpeg-macos.sh
+```
+
+脚本构建 FFmpeg 7.1.1 与 dav1d 1.5.4；dav1d 会静态链接进 FFmpeg 的
+动态库，因此打包应用时不需要额外携带 `libdav1d.dylib`。
+
 `VLC_ROOT` 需要采用以下任一布局：
 
 ```text

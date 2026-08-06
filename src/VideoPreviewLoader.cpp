@@ -112,11 +112,41 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
   const AVStream* stream = format->streams[streamIndex];
   const int quarterTurnsClockwise = displayQuarterTurnsClockwise(stream);
   const AVCodecParameters* parameters = stream->codecpar;
-  const AVCodec* decoder = avcodec_find_decoder(parameters->codec_id);
-  codec = decoder ? avcodec_alloc_context3(decoder) : nullptr;
-  if (!codec || avcodec_parameters_to_context(codec, parameters) < 0 ||
-      avcodec_open2(codec, decoder, nullptr) < 0) {
-    *error = QObject::tr("Unable to open video decoder"); cleanup(); return {};
+  // FFmpeg's native AV1 decoder can select VideoToolbox even when the current
+  // Mac cannot decode the stream in hardware, then fail with ENOSYS instead of
+  // falling back to software. Prefer dav1d whenever the SDK provides it.
+  const AVCodec* decoder = parameters->codec_id == AV_CODEC_ID_AV1
+                               ? avcodec_find_decoder_by_name("libdav1d")
+                               : nullptr;
+  if (!decoder) decoder = avcodec_find_decoder(parameters->codec_id);
+  if (!decoder) {
+    *error = QObject::tr("No decoder available for codec %1")
+                 .arg(QString::fromUtf8(avcodec_get_name(parameters->codec_id)));
+    cleanup();
+    return {};
+  }
+  codec = avcodec_alloc_context3(decoder);
+  if (!codec) {
+    *error = QObject::tr("Unable to allocate decoder %1")
+                 .arg(QString::fromUtf8(decoder->name));
+    cleanup();
+    return {};
+  }
+  result = avcodec_parameters_to_context(codec, parameters);
+  if (result < 0) {
+    *error = QObject::tr("Unable to configure decoder %1: %2 (%3)")
+                 .arg(QString::fromUtf8(decoder->name), ffmpegError(result))
+                 .arg(result);
+    cleanup();
+    return {};
+  }
+  result = avcodec_open2(codec, decoder, nullptr);
+  if (result < 0) {
+    *error = QObject::tr("Unable to open decoder %1: %2 (%3)")
+                 .arg(QString::fromUtf8(decoder->name), ffmpegError(result))
+                 .arg(result);
+    cleanup();
+    return {};
   }
   packet = av_packet_alloc();
   source = av_frame_alloc();
@@ -184,18 +214,25 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
   };
 
   bool reachedEnd = false;
+  int lastDecodeError = 0;
   while (!reachedEnd) {
     result = av_read_frame(format, packet);
     if (result < 0) {
       reachedEnd = true;
-      avcodec_send_packet(codec, nullptr);
+      if (result != AVERROR_EOF) lastDecodeError = result;
+      const int flushResult = avcodec_send_packet(codec, nullptr);
+      if (flushResult < 0 && flushResult != AVERROR_EOF)
+        lastDecodeError = flushResult;
     } else if (packet->stream_index != streamIndex) {
       av_packet_unref(packet);
       continue;
     } else {
       const int sendResult = avcodec_send_packet(codec, packet);
       av_packet_unref(packet);
-      if (sendResult < 0 && sendResult != AVERROR(EAGAIN)) continue;
+      if (sendResult < 0 && sendResult != AVERROR(EAGAIN)) {
+        lastDecodeError = sendResult;
+        continue;
+      }
     }
 
     while ((result = avcodec_receive_frame(codec, source)) >= 0) {
@@ -205,9 +242,20 @@ VideoFramePtr decodeFrameAt(const QString& path, qint64 timeMs,
         return displayFrame;
       }
     }
-    if (result != AVERROR(EAGAIN) && result != AVERROR_EOF) break;
+    if (result != AVERROR(EAGAIN) && result != AVERROR_EOF) {
+      lastDecodeError = result;
+      break;
+    }
   }
-  *error = QObject::tr("Unable to decode video frame");
+  if (lastDecodeError < 0) {
+    *error = QObject::tr("Decoder %1 failed: %2 (%3)")
+                 .arg(QString::fromUtf8(decoder->name),
+                      ffmpegError(lastDecodeError))
+                 .arg(lastDecodeError);
+  } else {
+    *error = QObject::tr("Decoder %1 produced no video frame")
+                 .arg(QString::fromUtf8(decoder->name));
+  }
   cleanup();
   return {};
 }

@@ -128,13 +128,12 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
     return false;
   }
 
-  // The callback renderer needs CPU-accessible I420 planes. VLC's dedicated
-  // VideoToolbox decoder exposes CVPixelBuffers instead, and rotated phone
-  // videos can fail in its transform chain before reaching our format
-  // callback. Select libavcodec software decoding only for this renderer;
-  // native-window playback can continue to use platform acceleration.
+  // The callback renderer needs CPU-accessible I420 planes. Disable hardware
+  // acceleration in VLC's avcodec module because VideoToolbox exposes
+  // CVPixelBuffers instead. Do not force the avcodec module itself: VLC also
+  // ships dedicated software decoders such as dav1d, which is required for
+  // AV1 streams that VideoToolbox cannot decode on the current Mac.
   if (mode == RenderMode::OpenGL) {
-    libvlc_media_add_option(media_, ":codec=avcodec");
     libvlc_media_add_option(media_, ":avcodec-hw=none");
   }
 
