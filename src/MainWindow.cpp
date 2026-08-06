@@ -285,10 +285,20 @@ void MainWindow::buildUi() {
   fpsLabel_->adjustSize();
   fpsLabel_->move(16, 16);
   fpsLabel_->show();
+  recordNoticeTimer_ = new QTimer(this);
+  recordNoticeTimer_->setSingleShot(true);
+  recordNoticeTimer_->setInterval(5000);
+  connect(recordNoticeTimer_, &QTimer::timeout, this, [this] {
+    recordNotice_->hide();
+    layoutNotices();
+  });
   volumeNoticeTimer_ = new QTimer(this);
   volumeNoticeTimer_->setSingleShot(true);
   volumeNoticeTimer_->setInterval(1200);
-  connect(volumeNoticeTimer_, &QTimer::timeout, volumeNotice_, &QWidget::hide);
+  connect(volumeNoticeTimer_, &QTimer::timeout, this, [this] {
+    volumeNotice_->hide();
+    layoutNotices();
+  });
   timelinePreview_ = new QWidget(videoStack_);
   timelinePreview_->setAttribute(Qt::WA_TransparentForMouseEvents);
   timelinePreview_->setFixedSize(200, 114);
@@ -1337,18 +1347,16 @@ void MainWindow::destroyScreenSelectionOverlay() {
 void MainWindow::showRecordNotice(const QString& text) {
   recordNotice_->setText(text);
   recordNotice_->adjustSize();
-  recordNotice_->move(16, 16);
   recordNotice_->show();
-  recordNotice_->raise();
-  QTimer::singleShot(5000, recordNotice_, &QWidget::hide);
+  layoutNotices();
+  recordNoticeTimer_->start();
 }
 
 void MainWindow::showVolumeNotice(int value) {
   volumeNotice_->setText(tr("Volume: %1%").arg(value));
   volumeNotice_->adjustSize();
-  volumeNotice_->move(16, 16);
   volumeNotice_->show();
-  volumeNotice_->raise();
+  layoutNotices();
   volumeNoticeTimer_->start();
 }
 
@@ -1509,18 +1517,30 @@ void MainWindow::layoutControls() {
   controls_->setGeometry((videoStack_->width() - controlsWidth) / 2,
                          std::max(0, videoStack_->height() - 58 - kBottomMargin),
                          controlsWidth, 58);
-  if (recordNotice_ && recordNotice_->isVisible()) recordNotice_->move(16, 16);
-  if (volumeNotice_ && volumeNotice_->isVisible()) volumeNotice_->move(16, 16);
-  if (fpsLabel_) fpsLabel_->move(16, 16);
   controls_->raise();
-  if (volumeNotice_ && volumeNotice_->isVisible()) volumeNotice_->raise();
-  if (fpsLabel_ && fpsLabel_->isVisible()) fpsLabel_->raise();
+  layoutNotices();
+}
+
+void MainWindow::layoutNotices() {
+  constexpr int kLeftMargin = 16;
+  constexpr int kTopMargin = 16;
+  constexpr int kSpacing = 8;
+  int top = kTopMargin;
+  const auto place = [&top](QWidget* notice) {
+    if (!notice || !notice->isVisible()) return;
+    notice->move(kLeftMargin, top);
+    notice->raise();
+    top += notice->height() + kSpacing;
+  };
+  place(fpsLabel_);
+  place(volumeNotice_);
+  place(recordNotice_);
 }
 
 void MainWindow::updateFpsVisibility() {
   if (!fpsLabel_) return;
   fpsLabel_->setVisible(showFps_ && !showingImageList_);
-  if (fpsLabel_->isVisible()) fpsLabel_->raise();
+  layoutNotices();
 }
 
 void MainWindow::syncControlAvailability() {

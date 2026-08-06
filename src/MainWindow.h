@@ -112,6 +112,7 @@ class MainWindow final : public CommonWindow {
   QString formattedTime(qint64 milliseconds) const;
   VideoEngine::RenderMode selectedRenderMode() const;
   void layoutControls();
+  void layoutNotices();
   void syncControlAvailability();
   void showVideoMenuAtGlobal(const QPoint& globalPosition);
   void updateControlsVisibility();
@@ -141,6 +142,7 @@ class MainWindow final : public CommonWindow {
   QWidget* timelinePreview_ = nullptr;
   QLabel* timelinePreviewImage_ = nullptr;
   QLabel* timelinePreviewTime_ = nullptr;
+  QTimer* recordNoticeTimer_ = nullptr;
   QTimer* volumeNoticeTimer_ = nullptr;
   QPushButton* previousMediaButton_ = nullptr;
   QPushButton* playButton_ = nullptr;
