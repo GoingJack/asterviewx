@@ -17,8 +17,12 @@ class VideoMetadataLoader final : public QThread {
   void request(const QString& path);
   void shutdown();
 
- signals:
+signals:
   void durationReady(const QString& path, qint64 durationMs);
+  void metadataReady(const QString& path, qint64 durationMs,
+                     int width, int height, double frameRate,
+                     const QString& codec, const QString& pixelFormat,
+                     qint64 bitRate);
 
  protected:
   void run() override;

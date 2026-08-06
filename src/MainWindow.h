@@ -117,6 +117,7 @@ class MainWindow final : public CommonWindow {
   void showVideoMenuAtGlobal(const QPoint& globalPosition);
   void updateControlsVisibility();
   void updateFpsVisibility();
+  void updateVideoInfoVisibility();
   void fadeControls(bool visible);
   void updatePlaylistPanelMinimumWidth();
   void showRecordNotice(const QString& text);
@@ -139,6 +140,7 @@ class MainWindow final : public CommonWindow {
   QLabel* recordNotice_ = nullptr;
   QLabel* volumeNotice_ = nullptr;
   QLabel* fpsLabel_ = nullptr;
+  QLabel* videoInfoLabel_ = nullptr;
   QWidget* timelinePreview_ = nullptr;
   QLabel* timelinePreviewImage_ = nullptr;
   QLabel* timelinePreviewTime_ = nullptr;
@@ -171,7 +173,19 @@ class MainWindow final : public CommonWindow {
   bool waitingForPlaybackFrame_ = false;
   bool vlcPlaybackStarted_ = false;
   bool showFps_ = true;
+  bool showVideoInfo_ = false;
   double renderedFps_ = 0.0;
+
+  struct VideoInfo {
+    qint64 durationMs = 0;
+    int width = 0;
+    int height = 0;
+    double frameRate = 0.0;
+    QString codec;
+    QString pixelFormat;
+    qint64 bitRate = 0;
+  };
+  QHash<QString, VideoInfo> videoInfoCache_;
 
   enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
   PlayMode playMode_ = PlayMode::Sequential;

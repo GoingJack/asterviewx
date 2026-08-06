@@ -69,6 +69,19 @@ extern "C" {
 
 namespace {
 
+QString formattedFileSize(qint64 bytes) {
+  static const char* units[] = {"B", "KB", "MB", "GB", "TB"};
+  double value = std::max<qint64>(0, bytes);
+  int unit = 0;
+  while (value >= 1024.0 && unit < 4) {
+    value /= 1024.0;
+    ++unit;
+  }
+  const int precision = unit == 0 ? 0 : (value < 10.0 ? 2 : 1);
+  return QStringLiteral("%1 %2").arg(value, 0, 'f', precision)
+      .arg(QString::fromLatin1(units[unit]));
+}
+
 QImage imageFromYuv420(const VideoFrame& frame) {
   if (frame.size.isEmpty()) return {};
   QImage image(frame.size, QImage::Format_RGB888);
@@ -285,6 +298,16 @@ void MainWindow::buildUi() {
   fpsLabel_->adjustSize();
   fpsLabel_->move(16, 16);
   fpsLabel_->show();
+  videoInfoLabel_ = new QLabel(videoStack_);
+  videoInfoLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
+  videoInfoLabel_->setTextInteractionFlags(Qt::NoTextInteraction);
+  videoInfoLabel_->setWordWrap(true);
+  videoInfoLabel_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  videoInfoLabel_->setStyleSheet(
+      "background: rgba(20, 22, 27, 210); color: rgba(255, 255, 255, 225);"
+      " border: 1px solid rgba(255, 255, 255, 35); border-radius: 6px;"
+      " padding: 8px 10px; font-size: 12px;");
+  videoInfoLabel_->hide();
   recordNoticeTimer_ = new QTimer(this);
   recordNoticeTimer_->setSingleShot(true);
   recordNoticeTimer_->setInterval(5000);
@@ -480,6 +503,14 @@ void MainWindow::connectSignals() {
               }
             }
           }, Qt::QueuedConnection);
+  connect(videoMetadataLoader_, &VideoMetadataLoader::metadataReady, this,
+          [this](const QString& path, qint64 durationMs, int width, int height,
+                 double frameRate, const QString& codec,
+                 const QString& pixelFormat, qint64 bitRate) {
+            videoInfoCache_.insert(path, {durationMs, width, height, frameRate,
+                                          codec, pixelFormat, bitRate});
+            if (showVideoInfo_) updateVideoInfoVisibility();
+          }, Qt::QueuedConnection);
   connect(&engine_, &VideoEngine::positionChanged, this, &MainWindow::updatePosition);
   connect(&engine_, &VideoEngine::stateChanged, this, &MainWindow::updateState);
   connect(&engine_, &VideoEngine::loaded, this, [this](const QString& file) {
@@ -501,6 +532,7 @@ void MainWindow::connectSignals() {
   connect(&engine_, &VideoEngine::playbackEnded, this, &MainWindow::handlePlaybackEnded);
   connect(playlistModel_, &PlaylistModel::currentIndexChanged, this, [this] {
     syncControlAvailability();
+    updateVideoInfoVisibility();
     if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
     if (!restoringSettings_) scheduleSaveSettings();
   });
@@ -682,6 +714,7 @@ void MainWindow::showImageIndex(int index) {
 void MainWindow::setListMode(bool images) {
   showingImageList_ = images;
   updateFpsVisibility();
+  updateVideoInfoVisibility();
   playlistPanel_->setModel(images ? imageModel_ : playlistModel_);
   playlistPanel_->setImageListActive(images);
   if (playlistPanel_->isVisible()) playlistPanel_->scrollToCurrent();
@@ -1412,6 +1445,14 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
     updateFpsVisibility();
     scheduleSaveSettings();
   });
+  QAction* videoInfoAction = menu.addAction(tr("Show video information"));
+  videoInfoAction->setCheckable(true);
+  videoInfoAction->setChecked(showVideoInfo_);
+  connect(videoInfoAction, &QAction::toggled, this, [this](bool visible) {
+    showVideoInfo_ = visible;
+    updateVideoInfoVisibility();
+    scheduleSaveSettings();
+  });
   menu.addAction(isFullScreen() ? tr("Exit full screen") : tr("Full screen"),
                  this, &MainWindow::toggleFullScreen);
   menu.exec(globalPosition);
@@ -1522,6 +1563,11 @@ void MainWindow::layoutControls() {
                          controlsWidth, 58);
   controls_->raise();
   layoutNotices();
+  if (videoInfoLabel_ && videoInfoLabel_->isVisible()) {
+    videoInfoLabel_->move(
+        std::max(16, videoStack_->width() - videoInfoLabel_->width() - 16), 16);
+    videoInfoLabel_->raise();
+  }
 }
 
 void MainWindow::layoutNotices() {
@@ -1544,6 +1590,54 @@ void MainWindow::updateFpsVisibility() {
   if (!fpsLabel_) return;
   fpsLabel_->setVisible(showFps_ && !showingImageList_);
   layoutNotices();
+}
+
+void MainWindow::updateVideoInfoVisibility() {
+  if (!videoInfoLabel_ || !videoMetadataLoader_) return;
+  const int currentIndex = playlistModel_ ? playlistModel_->currentIndex() : -1;
+  if (!showVideoInfo_ || showingImageList_ || currentIndex < 0) {
+    videoInfoLabel_->hide();
+    return;
+  }
+
+  const QString path = playlistModel_->fileAt(currentIndex);
+  if (path.isEmpty()) {
+    videoInfoLabel_->hide();
+    return;
+  }
+
+  const QFileInfo file(path);
+  QStringList lines{
+      tr("Path: %1").arg(file.absoluteFilePath()),
+      tr("File size: %1").arg(formattedFileSize(file.size()))};
+  const auto iterator = videoInfoCache_.constFind(path);
+  if (iterator == videoInfoCache_.cend()) {
+    lines << tr("Reading video information…");
+    videoMetadataLoader_->request(path);
+  } else {
+    const VideoInfo& info = iterator.value();
+    if (info.width > 0 && info.height > 0)
+      lines << tr("Resolution: %1 × %2").arg(info.width).arg(info.height);
+    if (info.frameRate > 0.0)
+      lines << tr("Frame rate: %1 FPS").arg(info.frameRate, 0, 'f', 3);
+    if (!info.codec.isEmpty())
+      lines << tr("Codec: %1").arg(info.codec.toUpper());
+    if (!info.pixelFormat.isEmpty())
+      lines << tr("Pixel format: %1").arg(info.pixelFormat);
+    if (info.bitRate > 0)
+      lines << tr("Bit rate: %1 Mbps").arg(info.bitRate / 1000000.0, 0, 'f', 2);
+    if (info.durationMs > 0)
+      lines << tr("Duration: %1").arg(formattedTime(info.durationMs));
+  }
+
+  videoInfoLabel_->setMaximumWidth(
+      std::clamp(videoStack_->width() / 2, 280, 460));
+  videoInfoLabel_->setText(lines.join(QLatin1Char('\n')));
+  videoInfoLabel_->adjustSize();
+  videoInfoLabel_->show();
+  videoInfoLabel_->move(
+      std::max(16, videoStack_->width() - videoInfoLabel_->width() - 16), 16);
+  videoInfoLabel_->raise();
 }
 
 void MainWindow::syncControlAvailability() {
@@ -1605,7 +1699,10 @@ void MainWindow::restoreSettings() {
       settings.value(QStringLiteral("player/volume"), 90).toInt(), 0, 100));
   autoPlayCheck_->setChecked(settings.value(QStringLiteral("player/autoPlay"), true).toBool());
   showFps_ = settings.value(QStringLiteral("player/showFps"), true).toBool();
+  showVideoInfo_ =
+      settings.value(QStringLiteral("player/showVideoInfo"), false).toBool();
   updateFpsVisibility();
+  updateVideoInfoVisibility();
 
   const int resumeCount = settings.beginReadArray(QStringLiteral("playlist/resumePositions"));
   for (int i = 0; i < resumeCount; ++i) {
@@ -1661,6 +1758,7 @@ void MainWindow::saveSettings() {
   settings.setValue(QStringLiteral("player/volume"), volumeSlider_->value());
   settings.setValue(QStringLiteral("player/autoPlay"), autoPlayCheck_->isChecked());
   settings.setValue(QStringLiteral("player/showFps"), showFps_);
+  settings.setValue(QStringLiteral("player/showVideoInfo"), showVideoInfo_);
 
   settings.beginWriteArray(QStringLiteral("playlist/resumePositions"));
   int index = 0;
