@@ -443,12 +443,16 @@ void MainWindow::connectSignals() {
         showingImageList_ || currentIndex < 0 ||
         engine_.currentFile() != playlistModel_->fileAt(currentIndex))
       return;
+    const bool pauseAfterFirstFrame = pauseWhenPlaybackStarts_;
+    playbackStarting_ = false;
+    pauseWhenPlaybackStarts_ = false;
     waitingForPlaybackFrame_ = false;
     showingStaticVideoPreview_ = false;
     videoStack_->setCurrentWidget(engine_.renderMode() == VideoEngine::RenderMode::OpenGL
                                       ? static_cast<QWidget*>(yuvWidget_)
                                       : nativeWidget_);
     layoutControls();
+    if (pauseAfterFirstFrame) engine_.pause();
   });
   connect(yuvWidget_, &YuvOpenGLWidget::renderFpsChanged, this,
           [this](double fps) {
@@ -524,10 +528,14 @@ void MainWindow::connectSignals() {
     showControlsTemporarily();
   });
   connect(&engine_, &VideoEngine::loadFailed, this, [this](const QString& message) {
+    playbackStarting_ = false;
+    pauseWhenPlaybackStarts_ = false;
     syncControlAvailability();
     QMessageBox::critical(this, tr("Load failed"), message);
   });
   connect(&engine_, &VideoEngine::errorOccurred, this, [this](const QString& message) {
+    playbackStarting_ = false;
+    pauseWhenPlaybackStarts_ = false;
     QMessageBox::warning(this, tr("Playback error"), message);
   });
   connect(&engine_, &VideoEngine::snapshotFinished, this,
@@ -1122,6 +1130,19 @@ void MainWindow::updatePlaylistPanelMinimumWidth() {
 }
 
 void MainWindow::togglePlayback() {
+  if (playbackStarting_) {
+    // libVLC reports itself as not playing while a slow decoder is opening.
+    // Re-entering playCurrent() in that window would synchronously destroy
+    // and recreate the player on the GUI thread. Remember the user's latest
+    // intent and apply it when the first decoded frame arrives instead.
+    pauseWhenPlaybackStarts_ = !pauseWhenPlaybackStarts_;
+    playButton_->setIcon(QIcon(pauseWhenPlaybackStarts_
+                                   ? ":/player-icons/play.svg"
+                                   : ":/player-icons/pause.svg"));
+    playButton_->setToolTip(pauseWhenPlaybackStarts_ ? tr("Play") : tr("Pause"));
+    showControlsTemporarily();
+    return;
+  }
   if (showingStaticVideoPreview_ || !engine_.isReady()) {
     playCurrent();
   } else {
@@ -1130,6 +1151,8 @@ void MainWindow::togglePlayback() {
 }
 
 void MainWindow::stopPlayback() {
+  playbackStarting_ = false;
+  pauseWhenPlaybackStarts_ = false;
   engine_.stop();
   playButton_->setIcon(QIcon(":/player-icons/play.svg"));
   playButton_->setToolTip(tr("Play"));
@@ -1147,7 +1170,11 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay, bool allowAutoP
   const int currentIndex = playlistModel_->currentIndex();
   if (currentIndex < 0 || currentIndex >= playlistModel_->rowCount()) return;
   const QString currentFile = playlistModel_->fileAt(currentIndex);
+  const bool shouldStartPlayback =
+      forcePlay || (allowAutoPlay && autoPlayCheck_->isChecked());
   showingImage_ = false;
+  playbackStarting_ = shouldStartPlayback;
+  pauseWhenPlaybackStarts_ = false;
   vlcPlaybackStarted_ = false;
   pendingVlcSeekTimeMs_ = -1;
   activeVideoFrameGeneration_ = 0;
@@ -1160,10 +1187,13 @@ void MainWindow::loadCurrent(qint64 restoreTime, bool forcePlay, bool allowAutoP
   yuvWidget_->clearFrame();
   layoutControls();
   const WId id = mode == VideoEngine::RenderMode::NativeWindow ? nativeWidget_->winId() : 0;
-  if (!engine_.load(currentFile, mode, id)) return;
+  if (!engine_.load(currentFile, mode, id)) {
+    playbackStarting_ = false;
+    return;
+  }
   activeVideoFrameGeneration_ = engine_.frameGeneration();
   engine_.setVolume(volumeSlider_->value());
-  if (forcePlay || (allowAutoPlay && autoPlayCheck_->isChecked())) {
+  if (shouldStartPlayback) {
     engine_.playFrom(restoreTime);
   } else {
     // A paused VLC player cannot reliably produce a frame when pause and
@@ -1222,8 +1252,10 @@ void MainWindow::updatePosition(qint64 timeMs, qint64 durationMs, double) {
 
 void MainWindow::updateState(int state) {
   if (state == libvlc_Playing) {
-    playButton_->setIcon(QIcon(":/player-icons/pause.svg"));
-    playButton_->setToolTip(tr("Pause"));
+    const bool pendingPause = playbackStarting_ && pauseWhenPlaybackStarts_;
+    playButton_->setIcon(QIcon(pendingPause ? ":/player-icons/play.svg"
+                                           : ":/player-icons/pause.svg"));
+    playButton_->setToolTip(pendingPause ? tr("Play") : tr("Pause"));
     showControlsTemporarily();
   } else if (state == libvlc_Paused || state == libvlc_Stopped || state == libvlc_Ended) {
     playButton_->setIcon(QIcon(":/player-icons/play.svg"));

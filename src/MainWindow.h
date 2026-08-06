@@ -171,6 +171,8 @@ class MainWindow final : public CommonWindow {
   bool showingImageList_ = false;
   bool showingStaticVideoPreview_ = false;
   bool waitingForPlaybackFrame_ = false;
+  bool playbackStarting_ = false;
+  bool pauseWhenPlaybackStarts_ = false;
   bool vlcPlaybackStarted_ = false;
   bool showFps_ = true;
   bool showVideoInfo_ = false;
