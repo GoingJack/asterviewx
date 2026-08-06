@@ -1198,7 +1198,6 @@ void MainWindow::updateState(int state) {
 void MainWindow::beginSeek() {
   seeking_ = true;
   resumeAfterSeek_ = engine_.isPlaying();
-  if (resumeAfterSeek_) engine_.pause();
 }
 
 void MainWindow::finishSeek() {
@@ -1211,12 +1210,16 @@ void MainWindow::finishSeek() {
   timeLabel_->setText(formattedTime(targetTime) + " / " +
                       formattedTime(playlistModel_->durationAt(currentIndex)));
   if (resumeAfterSeek_ && engine_.isReady() && engine_.currentFile() == file) {
+    // Seeking an actively playing stream does not require a pause/play cycle.
+    // Keeping VLC in Playing state avoids flickering the toolbar icon and lets
+    // decoding continue directly from the requested timestamp.
     pendingVlcSeekTimeMs_ = targetTime;
-    engine_.playFrom(targetTime);
+    engine_.setTime(targetTime);
     resumePositions_[file] = targetTime;
   } else {
     showPausedVideoFrameAt(targetTime);
   }
+  resumeAfterSeek_ = false;
 }
 
 void MainWindow::updateVolume(int value) {
