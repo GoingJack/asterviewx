@@ -11,6 +11,7 @@
 #include <QColor>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHelpEvent>
 #include <QLabel>
@@ -316,8 +317,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
       " font-weight: 600; }"
       "#browseSection { background: rgba(255,255,255,8);"
       " border-top: 1px solid #343740; border-bottom: 1px solid #2b2e35; }"
-      "#browseScopeLabel { color: #737783; font-size: 10px;"
-      " font-weight: 600; letter-spacing: 1px; }"
+      "#mediaTabDivider { background: #3b3e47; border: none; }"
       "QPushButton#browseTab:checked { color: #aeb8ff;"
       " border-bottom: 2px solid #7887ff; border-radius: 0; }"
       "QTreeView { background: transparent; border: none; color: #d7d8dc;"
@@ -361,17 +361,18 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   mediaTabs->addButton(videoListButton_);
   mediaTabs->addButton(imageListButton_);
   tabs->addWidget(videoListButton_);
+  auto* mediaTabDivider = new QFrame(this);
+  mediaTabDivider->setObjectName("mediaTabDivider");
+  mediaTabDivider->setFixedSize(1, 20);
+  tabs->addWidget(mediaTabDivider, 0, Qt::AlignVCenter);
   tabs->addWidget(imageListButton_);
   layout->addLayout(tabs);
 
   auto* browseSection = new QWidget(this);
   browseSection->setObjectName("browseSection");
   auto* browseSectionLayout = new QVBoxLayout(browseSection);
-  browseSectionLayout->setContentsMargins(8, 6, 8, 4);
-  browseSectionLayout->setSpacing(2);
-  browseScopeLabel_ = new QLabel(tr("VIDEOS"), browseSection);
-  browseScopeLabel_->setObjectName("browseScopeLabel");
-  browseSectionLayout->addWidget(browseScopeLabel_);
+  browseSectionLayout->setContentsMargins(8, 3, 8, 3);
+  browseSectionLayout->setSpacing(0);
   auto* browseTabs = new QHBoxLayout;
   browseTabs->setContentsMargins(0, 0, 0, 0);
   browseTabs->setSpacing(12);
@@ -593,7 +594,6 @@ void PlaylistPanel::setImageListActive(bool active) {
   imageListConfigured_ = true;
   imageListActive_ = active;
   title_->setText(active ? tr("Image library") : tr("Video library"));
-  browseScopeLabel_->setText(active ? tr("IMAGES") : tr("VIDEOS"));
   videoListButton_->setChecked(!active);
   imageListButton_->setChecked(active);
   view_->setProperty("imageList", active);
