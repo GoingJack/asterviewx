@@ -21,7 +21,7 @@
 - 保持视频宽高比
 - libVLC 状态、错误、首帧和进度通知
 - Windows、macOS、Linux 平台窗口绑定
-- macOS 与 Windows 选区录屏为 H.264 MP4；完成后自动加入播放列表
+- macOS 与 Windows 选区录屏为 H.264 MP4；完成后自动加入播放列表与 Recordings 分组
 
 不包含下载进度等依赖外部消息业务的界面状态。
 
@@ -108,7 +108,8 @@ Windows SDK（含 C++/WinRT 头文件）。
 点击控制栏红色录制按钮后，会先打开录制初始化窗口：可选择区域/全屏录制，
 并通过右上角设置按钮配置鼠标指针、隐藏播放器、3 秒倒计时和 30/60 fps。确认后
 进入透明选区遮罩；拖拽后可在右下角工具栏开始、取消或停止录制。录制文件保存到
-系统“影片”目录（不可用时保存到用户主目录），并会自动加入播放列表。
+系统“影片/AsterViewX Recordings”目录（不可用时保存到用户主目录），并会自动加入
+播放列表；Videos 面板的 Recordings 分组会按最新优先展示这些文件。
 
 macOS 使用 `ScreenCaptureKit` 采集屏幕，并由 `AVAssetWriter` 使用系统 H.264
 编码器写入 MP4；Windows 使用 Windows Graphics Capture（Windows 10 1903+）采集，

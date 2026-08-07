@@ -130,6 +130,7 @@ class MainWindow final : public CommonWindow {
                             const ScreenRecordOptions& options);
   void handleScreenShot(QScreen* screen, const QRect& screenRect);
   void loadSavedScreenshots();
+  void loadSavedRecordings();
 
   VideoEngine engine_;
   ScreenRecorderService screenRecorder_;

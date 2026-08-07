@@ -77,6 +77,13 @@ QString screenshotDirectory() {
       .filePath(QStringLiteral("AsterViewX Screenshots"));
 }
 
+QString recordingDirectory() {
+  const QString movies = QStandardPaths::writableLocation(
+      QStandardPaths::MoviesLocation);
+  return QDir(movies.isEmpty() ? QDir::homePath() : movies)
+      .filePath(QStringLiteral("AsterViewX Recordings"));
+}
+
 QString formattedFileSize(qint64 bytes) {
   static const char* units[] = {"B", "KB", "MB", "GB", "TB"};
   double value = std::max<qint64>(0, bytes);
@@ -124,6 +131,7 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
   qApp->installEventFilter(this);
   restoreSettings();
   loadSavedScreenshots();
+  loadSavedRecordings();
 }
 
 void MainWindow::openMediaFiles(const QStringList& files) {
@@ -285,6 +293,7 @@ void MainWindow::buildUi() {
   rootLayout->addWidget(playlistSeparator_);
   playlistPanel_ = new PlaylistPanel(playlistModel_, root);
   playlistPanel_->setScreenshotDirectory(screenshotDirectory());
+  playlistPanel_->setRecordingDirectory(recordingDirectory());
   playlistPanel_->setImageListActive(false);
   playlistPanel_->hide();
   rootLayout->addWidget(playlistPanel_);
@@ -1407,8 +1416,13 @@ void MainWindow::takeScreenShot() {
 
 void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
                                       const ScreenRecordOptions& options) {
-  const QString directory = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
-  const QString outputDirectory = directory.isEmpty() ? QDir::homePath() : directory;
+  const QString outputDirectory = recordingDirectory();
+  if (!QDir().mkpath(outputDirectory)) {
+    QMessageBox::warning(this, tr("Screen recording"),
+                         tr("Unable to create the recordings folder."));
+    destroyScreenSelectionOverlay();
+    return;
+  }
   const QStorageInfo storage(outputDirectory);
   constexpr qint64 kMinimumFreeBytes = 512LL * 1024 * 1024;
   if (!storage.isValid() || storage.bytesAvailable() < kMinimumFreeBytes) {
@@ -1522,6 +1536,17 @@ void MainWindow::loadSavedScreenshots() {
   QStringList paths;
   for (const QFileInfo& file : files) paths << file.absoluteFilePath();
   imageModel_->prependFiles(paths, false, true);
+}
+
+void MainWindow::loadSavedRecordings() {
+  const QDir directory(recordingDirectory());
+  if (!directory.exists()) return;
+  const QFileInfoList files = directory.entryInfoList(
+      {QStringLiteral("*.mp4")}, QDir::Files | QDir::Readable,
+      QDir::Time | QDir::Reversed);
+  QStringList paths;
+  for (const QFileInfo& file : files) paths << file.absoluteFilePath();
+  playlistModel_->addFiles(paths);
 }
 
 void MainWindow::showRecordNotice(const QString& text) {
