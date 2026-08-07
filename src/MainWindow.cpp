@@ -50,6 +50,7 @@
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QStyle>
+#include <QStyleOptionSlider>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -69,6 +70,37 @@ extern "C" {
 }
 
 namespace {
+
+// QSlider's drawable track does not span its complete widget width: native
+// styles reserve space for the handle at both ends. Use the same geometry as
+// the style's click handling so timeline hover and seek agree exactly.
+int sliderValueAt(const QSlider* slider, int x) {
+  QStyleOptionSlider option;
+  option.initFrom(slider);
+  option.orientation = slider->orientation();
+  option.minimum = slider->minimum();
+  option.maximum = slider->maximum();
+  option.sliderPosition = slider->sliderPosition();
+  option.sliderValue = slider->value();
+  option.singleStep = slider->singleStep();
+  option.pageStep = slider->pageStep();
+  option.upsideDown = slider->invertedAppearance();
+  if (option.orientation == Qt::Horizontal && option.direction == Qt::RightToLeft)
+    option.upsideDown = !option.upsideDown;
+  const QRect groove = slider->style()->subControlRect(
+      QStyle::CC_Slider, &option, QStyle::SC_SliderGroove, slider);
+  const QRect handle = slider->style()->subControlRect(
+      QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, slider);
+  const int minimum = groove.x();
+  const int maximum = groove.right() - handle.width() + 1;
+  const int span = std::max(1, maximum - minimum);
+  // `position` denotes the handle's left edge. Align its center with the
+  // pointer so a click lands visually under the mouse rather than one half
+  // handle width to the right.
+  const int position = std::clamp(x - handle.width() / 2, minimum, maximum) - minimum;
+  return QStyle::sliderValueFromPosition(slider->minimum(), slider->maximum(),
+                                         position, span, option.upsideDown);
+}
 
 QString screenshotDirectory() {
   const QString pictures = QStandardPaths::writableLocation(
@@ -999,9 +1031,7 @@ void MainWindow::updateTimelinePreview(int sliderX) {
 
   sliderX = std::clamp(sliderX, 0, positionSlider_->width());
   pendingTimelinePreviewSliderX_ = sliderX;
-  pendingTimelinePreviewTimeMs_ = QStyle::sliderValueFromPosition(
-      positionSlider_->minimum(), positionSlider_->maximum(), sliderX,
-      std::max(1, positionSlider_->width()));
+  pendingTimelinePreviewTimeMs_ = sliderValueAt(positionSlider_, sliderX);
   timelinePreviewTime_->setText(formattedTime(pendingTimelinePreviewTimeMs_));
 
   positionTimelinePreview();
@@ -2079,16 +2109,45 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     return true;
   }
 
-  if (watched == positionSlider_ && event->type() == QEvent::MouseButtonPress) {
-    auto* mouse = static_cast<QMouseEvent*>(event);
-    if (mouse->button() == Qt::LeftButton && positionSlider_->maximum() > 0) {
+  if (watched == positionSlider_) {
+    if (event->type() == QEvent::MouseButtonPress) {
+      auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() != Qt::LeftButton || positionSlider_->maximum() <= 0)
+        return QWidget::eventFilter(watched, event);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       const int x = static_cast<int>(mouse->position().x());
 #else
       const int x = mouse->pos().x();
 #endif
-      positionSlider_->setValue(QStyle::sliderValueFromPosition(
-          positionSlider_->minimum(), positionSlider_->maximum(), x, positionSlider_->width()));
+      positionSlider_->setValue(sliderValueAt(positionSlider_, x));
+      beginSeek();
+      positionSlider_->setSliderDown(true);
+      updateTimelinePreview(x);
+      return true;
+    }
+    if (event->type() == QEvent::MouseMove && positionSlider_->isSliderDown()) {
+      const auto* mouse = static_cast<QMouseEvent*>(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      const int x = static_cast<int>(mouse->position().x());
+#else
+      const int x = mouse->pos().x();
+#endif
+      positionSlider_->setValue(sliderValueAt(positionSlider_, x));
+      updateTimelinePreview(x);
+      return true;
+    }
+    if (event->type() == QEvent::MouseButtonRelease && positionSlider_->isSliderDown()) {
+      const auto* mouse = static_cast<QMouseEvent*>(event);
+      if (mouse->button() != Qt::LeftButton) return true;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      const int x = static_cast<int>(mouse->position().x());
+#else
+      const int x = mouse->pos().x();
+#endif
+      positionSlider_->setValue(sliderValueAt(positionSlider_, x));
+      positionSlider_->setSliderDown(false);
+      finishSeek();
+      return true;
     }
   }
 
