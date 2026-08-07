@@ -1,16 +1,23 @@
 #include "ScreenRecorderService.h"
+#include "GifEncoder.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
 #include <QMetaObject>
+#include <QByteArray>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QUrl>
 #include <QtMath>
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <mutex>
+#include <thread>
 
 namespace {
 CGDirectDisplayID displayForScreen(QScreen* screen) {
@@ -55,6 +62,7 @@ class ScreenRecorderImpl {
     if (!requestPermission(nullptr)) return false;
 
     outputPath = path;
+    gifRecording = outputPath.endsWith(".gif", Qt::CaseInsensitive);
     const CGDirectDisplayID displayId = displayForScreen(screen);
     fps_ = qBound(1, fps, 60);
     logicalCropRect = logicalRect;
@@ -96,7 +104,9 @@ class ScreenRecorderImpl {
         // Keep the capture surface in NV12
         // and feed it directly to the hardware H.264 pipeline, instead of
         // converting BGRA on every frame.
-        streamConfiguration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+        streamConfiguration.pixelFormat = gifRecording
+            ? kCVPixelFormatType_32BGRA
+            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         streamConfiguration.showsCursor = showCursor;
         streamConfiguration.minimumFrameInterval = CMTimeMake(1, qBound(1, fps, 60));
         streamConfiguration.queueDepth = 5;
@@ -127,7 +137,10 @@ class ScreenRecorderImpl {
     if (state != ScreenRecorderService::State::Recording || stopping || !sample) return;
     CVImageBufferRef image = CMSampleBufferGetImageBuffer(sample);
     if (!image) return;
-    if (!writer) {
+    // MP4 initialization is tracked by AVAssetWriter, while GIF has its own
+    // encoder. Treating a GIF session as "no writer" recreated (and freed)
+    // its encoder for every ScreenCaptureKit frame.
+    if ((gifRecording && !gifEncoder) || (!gifRecording && !writer)) {
       NSError* error = nil;
       const int sourceWidth = static_cast<int>(CVPixelBufferGetWidth(image));
       const int sourceHeight = static_cast<int>(CVPixelBufferGetHeight(image));
@@ -149,6 +162,18 @@ class ScreenRecorderImpl {
       cropRect.setHeight(cropRect.height() & ~1);
       if (cropRect.width() < 2 || cropRect.height() < 2) {
         failAndStop(QObject::tr("The selected recording area is outside this display."));
+        return;
+      }
+      if (gifRecording) {
+        gifEncoder = std::make_unique<GifEncoder>(outputPath, cropRect.width(), cropRect.height(), fps_);
+        if (!gifEncoder->isReady()) {
+          failAndStop(gifEncoder->error());
+          return;
+        }
+        gifEncoderStarted = true;
+        writerStarted = true;
+        copyGifFrame(image);
+        startGifEncoderThread();
         return;
       }
       const QByteArray utf8Path = outputPath.toUtf8();
@@ -199,7 +224,80 @@ class ScreenRecorderImpl {
       failAndStop(QObject::tr("The display resolution changed during recording."));
       return;
     }
-    if (inputWriter.readyForMoreMediaData) appendCroppedFrame(image, CMSampleBufferGetPresentationTimeStamp(sample));
+    if (gifRecording) {
+      // Match stellar-desktop: capture callbacks only refresh the latest
+      // BGRA frame. A dedicated encoder thread samples that buffer at a fixed
+      // rate, so static desktops still yield an animated, timed GIF.
+      copyGifFrame(image);
+    } else if (inputWriter.readyForMoreMediaData) {
+      appendCroppedFrame(image, CMSampleBufferGetPresentationTimeStamp(sample));
+    }
+  }
+
+  void copyGifFrame(CVPixelBufferRef source) {
+    if (CVPixelBufferLockBaseAddress(source, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+      failAndStop(QObject::tr("Unable to process a recording frame."));
+      return;
+    }
+    const auto* pixels = static_cast<const unsigned char*>(CVPixelBufferGetBaseAddress(source));
+    const int sourceStride = static_cast<int>(CVPixelBufferGetBytesPerRow(source));
+    QByteArray copy(cropRect.width() * cropRect.height() * 4, '\0');
+    for (int row = 0; pixels && row < cropRect.height(); ++row) {
+      std::memcpy(copy.data() + row * cropRect.width() * 4,
+                  pixels + (cropRect.y() + row) * sourceStride + cropRect.x() * 4,
+                  static_cast<size_t>(cropRect.width() * 4));
+    }
+    CVPixelBufferUnlockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
+    if (!pixels) { failAndStop(QObject::tr("Unable to process a recording frame.")); return; }
+    {
+      std::lock_guard<std::mutex> lock(gifFrameMutex);
+      latestGifFrame = std::move(copy);
+      hasGifFrame = true;
+    }
+    gifFrameReady.notify_one();
+  }
+
+  void startGifEncoderThread() {
+    if (gifEncoderThread.joinable()) return;
+    {
+      std::lock_guard<std::mutex> lock(gifFrameMutex);
+      stopGifEncoderThread = false;
+      gifEncodingFailed = false;
+      gifEncodingError.clear();
+    }
+    gifEncoderThread = std::thread([this] {
+      const auto interval = std::chrono::microseconds(1'000'000 / qMax(1, fps_));
+      auto nextFrame = std::chrono::steady_clock::now();
+      std::unique_lock<std::mutex> lock(gifFrameMutex);
+      while (!stopGifEncoderThread) {
+        gifFrameReady.wait(lock, [this] { return stopGifEncoderThread || hasGifFrame; });
+        if (stopGifEncoderThread) break;
+        const QByteArray frame = latestGifFrame;
+        lock.unlock();
+        const bool encoded = gifEncoder && gifEncoder->appendBgraFrame(
+            reinterpret_cast<const unsigned char*>(frame.constData()), cropRect.width() * 4);
+        lock.lock();
+        if (!encoded) {
+          gifEncodingFailed = true;
+          gifEncodingError = gifEncoder ? gifEncoder->error()
+                                         : QObject::tr("Unable to encode the GIF frame.");
+          break;
+        }
+        nextFrame += interval;
+        gifFrameReady.wait_until(lock, nextFrame, [this] { return stopGifEncoderThread; });
+      }
+    });
+  }
+
+  bool stopGifEncodingThread() {
+    {
+      std::lock_guard<std::mutex> lock(gifFrameMutex);
+      stopGifEncoderThread = true;
+    }
+    gifFrameReady.notify_one();
+    if (gifEncoderThread.joinable()) gifEncoderThread.join();
+    std::lock_guard<std::mutex> lock(gifFrameMutex);
+    return !gifEncodingFailed;
   }
 
   void appendCroppedFrame(CVPixelBufferRef source, CMTime time) {
@@ -250,7 +348,7 @@ class ScreenRecorderImpl {
     auto finish = [this, failed, hadWriter, cancelledSession] {
       const QString path = outputPath;
       cleanup();
-      if (!failed && hadWriter) {
+      if (!failed && !failureReported && hadWriter) {
         QMetaObject::invokeMethod(service, [service = service, path] { emit service->recordingFinished(path); }, Qt::QueuedConnection);
       } else if (cancelledSession) {
         QMetaObject::invokeMethod(service, [service = service] { emit service->recordingCancelled(); }, Qt::QueuedConnection);
@@ -258,7 +356,12 @@ class ScreenRecorderImpl {
         fail(QObject::tr("No video frames were captured."));
       }
     };
-    if (writerStarted && writer) {
+    if (gifEncoderStarted) {
+      const bool encoded = stopGifEncodingThread();
+      const bool written = encoded && gifEncoder->finish();
+      if (!written) fail(encoded ? gifEncoder->error() : gifEncodingError);
+      finish();
+    } else if (writerStarted && writer) {
       [writer finishWritingWithCompletionHandler:^{ finish(); }];
     } else {
       finish();
@@ -289,17 +392,26 @@ class ScreenRecorderImpl {
   }
 
   void cleanup() {
+    stopGifEncodingThread();
+    {
+      std::lock_guard<std::mutex> lock(gifFrameMutex);
+      latestGifFrame.clear();
+      hasGifFrame = false;
+    }
     if (delegate) { delegate.context = nullptr; [delegate release]; delegate = nil; }
     if (stream) { [stream release]; stream = nil; }
     if (streamConfiguration) { [streamConfiguration release]; streamConfiguration = nil; }
     if (inputWriter) { [inputWriter release]; inputWriter = nil; }
     if (pixelBufferAdaptor) { [pixelBufferAdaptor release]; pixelBufferAdaptor = nil; }
     if (writer) { [writer release]; writer = nil; }
+    gifEncoder.reset();
     if (output) { [output release]; output = nil; }
     if (input) { [input release]; input = nil; }
     if (session) { [session release]; session = nil; }
     queue = nullptr;
     writerStarted = false;
+    gifEncoderStarted = false;
+    gifRecording = false;
     stopping = false;
     recording = false;
     state = ScreenRecorderService::State::Stopped;
@@ -309,6 +421,8 @@ class ScreenRecorderImpl {
   bool recording = false;
   bool stopping = false;
   bool writerStarted = false;
+  bool gifEncoderStarted = false;
+  bool gifRecording = false;
   bool cancelled = false;
   bool failureReported = false;
   ScreenRecorderService::State state = ScreenRecorderService::State::Stopped;
@@ -324,9 +438,19 @@ class ScreenRecorderImpl {
   AVAssetWriter* writer = nil;
   AVAssetWriterInput* inputWriter = nil;
   AVAssetWriterInputPixelBufferAdaptor* pixelBufferAdaptor = nil;
+  std::unique_ptr<GifEncoder> gifEncoder;
+  QByteArray latestGifFrame;
+  std::mutex gifFrameMutex;
+  std::condition_variable gifFrameReady;
+  std::thread gifEncoderThread;
+  bool hasGifFrame = false;
+  bool stopGifEncoderThread = false;
+  bool gifEncodingFailed = false;
+  QString gifEncodingError;
   AsterViewXScreenRecorderDelegate* delegate = nil;
   dispatch_queue_t queue = nullptr;
   CGWindowID overlayWindowNumber = 0;
+  CGDirectDisplayID gifDisplayId = CGMainDisplayID();
   SCStream* stream = nil;
   SCStreamConfiguration* streamConfiguration = nil;
 };

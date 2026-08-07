@@ -1,4 +1,5 @@
 #include "ScreenRecorderService.h"
+#include "GifEncoder.h"
 
 #include <Windows.Graphics.Capture.Interop.h>
 #include <d3d11_4.h>
@@ -103,6 +104,7 @@ class ScreenRecorderImpl {
     if (!monitor) return false;
 
     outputPath_ = outputPath;
+    gifRecording_ = outputPath_.endsWith(".gif", Qt::CaseInsensitive);
     logicalCrop_ = screenRect;
     logicalScreenSize_ = screen->geometry().size();
     fps_ = qBound(1, fps, 60);
@@ -165,6 +167,8 @@ class ScreenRecorderImpl {
         std::unique_lock<std::mutex> lock(waitMutex_);
         wake_.wait_until(lock, nextFrameTime, [this] { return stopRequested_.load(); });
       }
+      if (gifRecording_ && gifEncoder_ && !gifEncoder_->finish())
+        fail(gifEncoder_->error());
       const bool validRecording = emittedFrame_ && !failed_;
       cleanup();
       MFShutdown();
@@ -241,7 +245,13 @@ class ScreenRecorderImpl {
     session_ = framePool_.CreateCaptureSession(captureItem_);
     try { session_.IsCursorCaptureEnabled(showCursor_); } catch (...) { /* Windows 10 before 2004 */ }
     session_.StartCapture();
-    return initializeWriter();
+    return gifRecording_ ? initializeGifEncoder() : initializeWriter();
+  }
+
+  bool initializeGifEncoder() {
+    gifEncoder_ = std::make_unique<GifEncoder>(outputPath_, crop_.width(), crop_.height(), fps_);
+    if (gifEncoder_->isReady()) return true;
+    return fail(gifEncoder_->error());
   }
 
   bool initializeWriter() {
@@ -307,7 +317,10 @@ class ScreenRecorderImpl {
     D3D11_MAPPED_SUBRESOURCE mapped{};
     const HRESULT mapResult = deviceContext_->Map(stagingTexture_.get(), 0, D3D11_MAP_READ, 0, &mapped);
     if (FAILED(mapResult)) return;
-    writeFrame(static_cast<const BYTE*>(mapped.pData), mapped.RowPitch);
+    if (gifRecording_)
+      writeGifFrame(static_cast<const BYTE*>(mapped.pData), mapped.RowPitch);
+    else
+      writeFrame(static_cast<const BYTE*>(mapped.pData), mapped.RowPitch);
     deviceContext_->Unmap(stagingTexture_.get(), 0);
   }
 
@@ -344,6 +357,16 @@ class ScreenRecorderImpl {
     emittedFrame_ = true;
   }
 
+  void writeGifFrame(const BYTE* source, UINT32 sourceStride) {
+    if (!gifEncoder_ || !gifEncoder_->appendBgraFrame(source, static_cast<int>(sourceStride))) {
+      fail(gifEncoder_ ? gifEncoder_->error() : QObject::tr("Unable to encode the GIF frame."));
+      stopRequested_ = true;
+      return;
+    }
+    ++frameIndex_;
+    emittedFrame_ = true;
+  }
+
   bool fail(const QString& message) {
     if (failureReported_.exchange(true)) return false;
     failed_ = true;
@@ -356,6 +379,7 @@ class ScreenRecorderImpl {
     if (writerStarted_ && writer_) writer_->Finalize();
     writerStarted_ = false;
     writer_ = nullptr;
+    gifEncoder_.reset();
     stagingTexture_ = nullptr;
     if (session_) session_.Close();
     if (framePool_) framePool_.Close();
@@ -383,6 +407,7 @@ class ScreenRecorderImpl {
   QString outputPath_;
   int fps_ = 30;
   bool showCursor_ = true;
+  bool gifRecording_ = false;
   bool emittedFrame_ = false;
   std::atomic_bool failed_{false};
   std::atomic_bool failureReported_{false};
@@ -396,6 +421,7 @@ class ScreenRecorderImpl {
   winrt::com_ptr<ID3D11DeviceContext> deviceContext_;
   winrt::com_ptr<ID3D11Texture2D> stagingTexture_;
   winrt::com_ptr<IMFSinkWriter> writer_;
+  std::unique_ptr<GifEncoder> gifEncoder_;
 };
 
 ScreenRecorderService::ScreenRecorderService(QObject* parent)

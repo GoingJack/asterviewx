@@ -427,8 +427,15 @@ void MainWindow::connectSignals() {
           [this](const QString& path) {
             destroyScreenSelectionOverlay();
             if (restoreWindowAfterRecording_) { showNormal(); raise(); activateWindow(); restoreWindowAfterRecording_ = false; }
-            addToPlaylist({path}, true);
-            showRecordNotice(tr("Recording saved: %1").arg(path));
+            if (QFileInfo(path).suffix().compare("gif", Qt::CaseInsensitive) == 0) {
+              // GIF recordings are image assets: place them in the image model
+              // so the Images → Screenshots filter shows them immediately.
+              imageModel_->prependFiles({path}, false, true);
+              showRecordNotice(tr("GIF saved: %1").arg(path));
+            } else {
+              addToPlaylist({path}, true);
+              showRecordNotice(tr("Recording saved: %1").arg(path));
+            }
           });
   connect(&screenRecorder_, &ScreenRecorderService::recordingCancelled, this,
           [this] {
@@ -1416,7 +1423,10 @@ void MainWindow::takeScreenShot() {
 
 void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
                                       const ScreenRecordOptions& options) {
-  const QString outputDirectory = recordingDirectory();
+  const bool gif = options.format == ScreenRecordOptions::Format::Gif;
+  // GIF recordings belong to the image library and are therefore stored with
+  // screenshots; MP4 recordings remain in the recordings directory.
+  const QString outputDirectory = gif ? screenshotDirectory() : recordingDirectory();
   if (!QDir().mkpath(outputDirectory)) {
     QMessageBox::warning(this, tr("Screen recording"),
                          tr("Unable to create the recordings folder."));
@@ -1431,8 +1441,9 @@ void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
     destroyScreenSelectionOverlay();
     return;
   }
-  const QString output = QDir(outputDirectory)
-      .filePath("AsterViewX Recording " + QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss") + ".mp4");
+  const QString output = QDir(outputDirectory).filePath(
+      "AsterViewX Recording " + QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss") +
+      (gif ? ".gif" : ".mp4"));
   // Retain the visible selection mask, but crop inside its 2 px border so
   // neither the border nor the outside shade enters the recorded video.
   constexpr int kSelectionBorderWidth = 2;
@@ -1443,7 +1454,8 @@ void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
                                                       -kSelectionBorderWidth,
                                                       -kSelectionBorderWidth);
   screenSelectionOverlay_->setStarting(true);
-  if (!screenRecorder_.start(screen, captureRect, output, options.fps, options.showCursor,
+  // GIFs use 10 fps, matching stellar-desktop's size/quality trade-off.
+  if (!screenRecorder_.start(screen, captureRect, output, gif ? 10 : options.fps, options.showCursor,
                              screenSelectionOverlay_->winId())) {
     QMessageBox::warning(this, tr("Screen recording"),
                          tr("Unable to start screen recording."));
@@ -1531,7 +1543,7 @@ void MainWindow::loadSavedScreenshots() {
   const QDir directory(screenshotDirectory());
   if (!directory.exists()) return;
   const QFileInfoList files = directory.entryInfoList(
-      {QStringLiteral("*.png")}, QDir::Files | QDir::Readable,
+      {QStringLiteral("*.png"), QStringLiteral("*.gif")}, QDir::Files | QDir::Readable,
       QDir::Time | QDir::Reversed);
   QStringList paths;
   for (const QFileInfo& file : files) paths << file.absoluteFilePath();

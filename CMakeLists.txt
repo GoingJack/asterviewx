@@ -44,6 +44,8 @@ add_executable(asterviewx
   src/VideoMetadataLoader.h
   src/ScreenRecorderService.cpp
   src/ScreenRecorderService.h
+  src/GifEncoder.cpp
+  src/GifEncoder.h
   src/ScreenRecordOptions.h
   src/ScreenRecordCheckBox.cpp
   src/ScreenRecordCheckBox.h

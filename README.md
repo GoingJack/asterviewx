@@ -113,9 +113,9 @@ Windows SDK（含 C++/WinRT 头文件）。
 
 macOS 使用 `ScreenCaptureKit` 采集屏幕，并由 `AVAssetWriter` 使用系统 H.264
 编码器写入 MP4；Windows 使用 Windows Graphics Capture（Windows 10 1903+）采集，
-并由 Media Foundation 写入 H.264 MP4。GIF 选项在初始化窗口中会显示为
-“coming soon”，防止误选不可用的格式。首次使用时需要在系统设置中授予该应用
-“屏幕录制”权限。系统音频与 GIF 暂未实现；旧项目的 WASAPI + FFmpeg 音频混流
+并由 Media Foundation 写入 H.264 MP4。GIF 录制复用相同的屏幕采集流程，使用项目
+内置的 FFmpeg GIF 编码器以 10 fps 写入 `.gif` 文件，并自动归入 Images 的
+Screenshots 分组。首次使用时需要在系统设置中授予该应用“屏幕录制”权限。系统音频暂未实现；旧项目的 WASAPI + FFmpeg 音频混流
 依赖并未引入这个独立工程。
 
 ## 桌面截图

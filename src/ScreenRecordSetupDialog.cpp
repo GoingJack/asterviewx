@@ -66,7 +66,7 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   auto* formatLabel = new QLabel(tr("录制格式"), this); formatLabel->setObjectName("label");
   format->addWidget(formatLabel); format->addSpacing(18);
   mp4_ = new ScreenRecordRadioButton(tr("MP4"), this); mp4_->setChecked(true);
-  gif_ = new ScreenRecordRadioButton(tr("GIF（即将支持）"), this); gif_->setEnabled(false);
+  gif_ = new ScreenRecordRadioButton(tr("GIF"), this);
   format->addWidget(mp4_); format->addSpacing(22); format->addWidget(gif_); format->addStretch();
   root->addLayout(format);
 
@@ -120,6 +120,9 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   settingLayout->addWidget(fps30_); settingLayout->addWidget(fps60_); settingLayout->addStretch();
 
   QSettings persisted;
+  const bool gifFormat = persisted.value("screenRecord/format", "mp4").toString() == "gif";
+  mp4_->setChecked(!gifFormat);
+  gif_->setChecked(gifFormat);
   area_->setChecked(!persisted.value("screenRecord/fullScreen", false).toBool());
   fullScreen_->setChecked(persisted.value("screenRecord/fullScreen", false).toBool());
   cursor_->setChecked(persisted.value("screenRecord/showCursor", true).toBool());
@@ -143,6 +146,7 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   connect(confirm_, &QPushButton::clicked, this, [this] {
     const auto selected = options();
     QSettings persisted;
+    persisted.setValue("screenRecord/format", selected.format == ScreenRecordOptions::Format::Gif ? "gif" : "mp4");
     persisted.setValue("screenRecord/fullScreen", selected.fullScreen);
     persisted.setValue("screenRecord/showCursor", selected.showCursor);
     persisted.setValue("screenRecord/hideMainWindow", selected.hideMainWindow);
@@ -154,8 +158,15 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
 }
 
 ScreenRecordOptions ScreenRecordSetupDialog::options() const {
-  return {fullScreen_->isChecked(), cursor_->isChecked(), hideWindow_->isChecked(),
-          countdown_->isChecked(), fps60_->isChecked() ? 60 : 30};
+  ScreenRecordOptions result;
+  result.format = gif_->isChecked() ? ScreenRecordOptions::Format::Gif
+                                    : ScreenRecordOptions::Format::Mp4;
+  result.fullScreen = fullScreen_->isChecked();
+  result.showCursor = cursor_->isChecked();
+  result.hideMainWindow = hideWindow_->isChecked();
+  result.showCountdown = countdown_->isChecked();
+  result.fps = fps60_->isChecked() ? 60 : 30;
+  return result;
 }
 
 void ScreenRecordSetupDialog::showEvent(QShowEvent* event) {

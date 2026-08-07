@@ -77,8 +77,13 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   durationTimer_ = new QTimer(this); durationTimer_->setInterval(250);
   connect(durationTimer_, &QTimer::timeout, this, [this] {
     const qint64 secs = duration_.elapsed() / 1000;
-    durationLabel_->setText(QString("%1:%2 / 30:00").arg(secs / 60, 2, 10, QLatin1Char('0')).arg(secs % 60, 2, 10, QLatin1Char('0')));
-    if (secs >= 30 * 60 && !limitReached_) {
+    const int maximumSeconds = options_.format == ScreenRecordOptions::Format::Gif ? 3 * 60 : 30 * 60;
+    durationLabel_->setText(QString("%1:%2 / %3:%4")
+        .arg(secs / 60, 2, 10, QLatin1Char('0'))
+        .arg(secs % 60, 2, 10, QLatin1Char('0'))
+        .arg(maximumSeconds / 60, 2, 10, QLatin1Char('0'))
+        .arg(maximumSeconds % 60, 2, 10, QLatin1Char('0')));
+    if (secs >= maximumSeconds && !limitReached_) {
       limitReached_ = true;
       durationTimer_->stop();
       emit stopRequested();
@@ -93,7 +98,8 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   options_ = options; recording_ = false; starting_ = false; countdownValue_ = 0; limitReached_ = false;
   countdownTimer_->stop();
   durationTimer_->stop();
-  durationLabel_->setText("00:00 / 30:00");
+  durationLabel_->setText(options.format == ScreenRecordOptions::Format::Gif
+                              ? "00:00 / 03:00" : "00:00 / 30:00");
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
   setScreenRecordingOverlayClickThrough(winId(), false);
