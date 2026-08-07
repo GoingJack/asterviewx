@@ -10,6 +10,7 @@
 #include <QClipboard>
 #include <QColor>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -117,6 +118,38 @@ class FolderTreeModel final : public QAbstractItemModel {
   };
   PlaylistModel* source_ = nullptr;
   QVector<Folder> folders_;
+};
+
+class ScreenshotsProxyModel final : public QSortFilterProxyModel {
+ public:
+  explicit ScreenshotsProxyModel(QObject* parent = nullptr)
+      : QSortFilterProxyModel(parent) {
+    setDynamicSortFilter(true);
+    setSortRole(Qt::UserRole);
+  }
+
+  void setDirectory(const QString& directory) {
+    directory_ = QDir(directory).absolutePath();
+    invalidateFilter();
+    sort(0, Qt::DescendingOrder);
+  }
+
+ protected:
+  bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override {
+    if (directory_.isEmpty()) return false;
+    const QModelIndex index = sourceModel()->index(sourceRow, 0, sourceParent);
+    return QDir::cleanPath(QFileInfo(index.data(PlaylistModel::FilePathRole).toString())
+                               .absolutePath()) == QDir::cleanPath(directory_);
+  }
+
+  bool lessThan(const QModelIndex& left, const QModelIndex& right) const override {
+    const QFileInfo leftFile(left.data(PlaylistModel::FilePathRole).toString());
+    const QFileInfo rightFile(right.data(PlaylistModel::FilePathRole).toString());
+    return leftFile.lastModified() < rightFile.lastModified();
+  }
+
+ private:
+  QString directory_;
 };
 
 namespace {
@@ -373,9 +406,10 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   allButton_ = new QPushButton(tr("All"), this);
   favoritesButton_ = new QPushButton(tr("Favorites"), this);
   foldersButton_ = new QPushButton(tr("Folders"), this);
+  screenshotsButton_ = new QPushButton(tr("Screenshots"), this);
   auto* browseTabGroup = new QButtonGroup(this);
   browseTabGroup->setExclusive(true);
-  for (QPushButton* button : {allButton_, favoritesButton_, foldersButton_}) {
+  for (QPushButton* button : {allButton_, favoritesButton_, foldersButton_, screenshotsButton_}) {
     button->setObjectName("browseTab");
     button->setCheckable(true);
     browseTabGroup->addButton(button);
@@ -391,6 +425,8 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   favoritesModel_->setSourceModel(model_);
   favoritesModel_->setFilterRole(PlaylistModel::FavoriteRole);
   favoritesModel_->setDynamicSortFilter(true);
+  screenshotsModel_ = new ScreenshotsProxyModel(this);
+  screenshotsModel_->setSourceModel(model_);
   view_->setModel(model_);
   view_->setItemDelegate(new PlaylistItemDelegate(
       [this](const QString& path) { return thumbnailForPath(path); }, view_));
@@ -495,6 +531,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   connect(allButton_, &QPushButton::clicked, this, [this] { setBrowseMode(0); });
   connect(favoritesButton_, &QPushButton::clicked, this, [this] { setBrowseMode(1); });
   connect(foldersButton_, &QPushButton::clicked, this, [this] { setBrowseMode(2); });
+  connect(screenshotsButton_, &QPushButton::clicked, this, [this] { setBrowseMode(3); });
   connect(addFilesButton_, &QPushButton::clicked, this, &PlaylistPanel::addFilesRequested);
   connect(addFolderButton_, &QPushButton::clicked, this, &PlaylistPanel::addFolderRequested);
   connect(removeButton_, &QPushButton::clicked, this, [this] {
@@ -555,9 +592,10 @@ void PlaylistPanel::setModel(PlaylistModel* model) {
   disconnect(model_, nullptr, this, nullptr);
   model_ = model;
   favoritesModel_->setSourceModel(model_);
-  view_->setModel(browseMode_ == 1
-                      ? static_cast<QAbstractItemModel*>(favoritesModel_)
-                      : static_cast<QAbstractItemModel*>(model_));
+  screenshotsModel_->setSourceModel(model_);
+  view_->setModel(browseMode_ == 1 ? static_cast<QAbstractItemModel*>(favoritesModel_)
+                                   : browseMode_ == 3 ? static_cast<QAbstractItemModel*>(screenshotsModel_)
+                                                       : static_cast<QAbstractItemModel*>(model_));
   paintedCurrentRow_ = -1;
   connect(model_, &QAbstractItemModel::rowsInserted, this,
           [this] {
@@ -589,6 +627,8 @@ void PlaylistPanel::setImageListActive(bool active) {
   imageListActive_ = active;
   videoListButton_->setChecked(!active);
   imageListButton_->setChecked(active);
+  screenshotsButton_->setVisible(active);
+  if (!active && browseMode_ == 3) setBrowseMode(0);
   view_->setProperty("imageList", active);
   // The shared media actions remain available for both lists. Only the video
   // playback-order control is not applicable while browsing images.
@@ -618,7 +658,9 @@ void PlaylistPanel::syncCurrentRow() {
   const auto visibleIndex = [this](int row) {
     if (row < 0) return QModelIndex();
     const QModelIndex source = model_->index(row);
-    return browseMode_ == 1 ? favoritesModel_->mapFromSource(source) : source;
+    if (browseMode_ == 1) return favoritesModel_->mapFromSource(source);
+    if (browseMode_ == 3) return screenshotsModel_->mapFromSource(source);
+    return source;
   };
   const QModelIndex previous = visibleIndex(paintedCurrentRow_);
   const QModelIndex current = visibleIndex(currentRow);
@@ -629,17 +671,21 @@ void PlaylistPanel::syncCurrentRow() {
 
 QModelIndex PlaylistPanel::sourceIndex(const QModelIndex& viewIndex) const {
   if (!viewIndex.isValid()) return {};
-  return view_->model() == favoritesModel_
-             ? favoritesModel_->mapToSource(viewIndex)
-             : viewIndex;
+  if (view_->model() == favoritesModel_)
+    return favoritesModel_->mapToSource(viewIndex);
+  if (view_->model() == screenshotsModel_)
+    return screenshotsModel_->mapToSource(viewIndex);
+  return viewIndex;
 }
 
 void PlaylistPanel::setBrowseMode(int mode) {
-  mode = std::clamp(mode, 0, 2);
+  mode = std::clamp(mode, 0, 3);
+  if (mode == 3 && !imageListActive_) mode = 0;
   browseMode_ = mode;
   allButton_->setChecked(mode == 0);
   favoritesButton_->setChecked(mode == 1);
   foldersButton_->setChecked(mode == 2);
+  screenshotsButton_->setChecked(mode == 3);
   clearButton_->setEnabled(mode == 0);
   clearButton_->setToolTip(mode == 0 ? tr("Clear list")
                                      : tr("Available in All"));
@@ -647,9 +693,9 @@ void PlaylistPanel::setBrowseMode(int mode) {
     rebuildFolderTree();
     browserStack_->setCurrentWidget(folderTree_);
   } else {
-    view_->setModel(mode == 1
-                        ? static_cast<QAbstractItemModel*>(favoritesModel_)
-                        : static_cast<QAbstractItemModel*>(model_));
+    view_->setModel(mode == 1 ? static_cast<QAbstractItemModel*>(favoritesModel_)
+                              : mode == 3 ? static_cast<QAbstractItemModel*>(screenshotsModel_)
+                                          : static_cast<QAbstractItemModel*>(model_));
     view_->setDragDropMode(mode == 0 ? QAbstractItemView::InternalMove
                                      : QAbstractItemView::NoDragDrop);
     browserStack_->setCurrentWidget(view_);
@@ -657,6 +703,12 @@ void PlaylistPanel::setBrowseMode(int mode) {
     syncCurrentRow();
     refreshThumbnails();
   }
+}
+
+void PlaylistPanel::setScreenshotDirectory(const QString& directory) {
+  screenshotDirectory_ = directory;
+  auto* proxy = static_cast<ScreenshotsProxyModel*>(screenshotsModel_);
+  proxy->setDirectory(directory);
 }
 
 void PlaylistPanel::rebuildFolderTree() {
@@ -733,6 +785,7 @@ void PlaylistPanel::cacheThumbnail(const QString& path, const QImage& image) {
   if (row >= 0) {
     QModelIndex index = model_->index(row);
     if (browseMode_ == 1) index = favoritesModel_->mapFromSource(index);
+    else if (browseMode_ == 3) index = screenshotsModel_->mapFromSource(index);
     if (index.isValid()) view_->update(index);
   }
 }
@@ -752,6 +805,7 @@ void PlaylistPanel::scrollToCurrent() {
   if (row >= 0) {
     QModelIndex index = model_->index(row);
     if (browseMode_ == 1) index = favoritesModel_->mapFromSource(index);
+    else if (browseMode_ == 3) index = screenshotsModel_->mapFromSource(index);
     if (!index.isValid()) return;
     // QListView's EnsureVisible also adjusts partially visible rows.  In
     // particular, selecting the final row can therefore make the list jump.

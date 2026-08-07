@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QFontMetrics>
 
@@ -57,7 +58,15 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   layout->addWidget(cancelButton_); layout->addWidget(durationLabel_); layout->addWidget(actionButton_);
   toolbarWindow_->hide();
   connect(cancelButton_, &QPushButton::clicked, this, &ScreenSelectionOverlay::cancel);
-  connect(actionButton_, &QPushButton::clicked, this, [this] { if (recording_) emit stopRequested(); else startCountdown(); });
+  connect(actionButton_, &QPushButton::clicked, this, [this] {
+    if (mode_ == Mode::Screenshot) {
+      if (!selection_.isNull()) emit screenshotRequested(screen(), selection_);
+    } else if (recording_) {
+      emit stopRequested();
+    } else {
+      startCountdown();
+    }
+  });
 
   countdownTimer_ = new QTimer(this); countdownTimer_->setInterval(1000);
   connect(countdownTimer_, &QTimer::timeout, this, [this] {
@@ -80,6 +89,7 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
 ScreenSelectionOverlay::~ScreenSelectionOverlay() { delete toolbarWindow_; }
 
 void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
+  mode_ = Mode::Recording;
   options_ = options; recording_ = false; starting_ = false; countdownValue_ = 0; limitReached_ = false;
   countdownTimer_->stop();
   durationTimer_->stop();
@@ -95,6 +105,33 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   updateToolbar();
   show(); raise(); activateWindow(); setFocus();
   updateSelection(selection_);
+}
+
+void ScreenSelectionOverlay::beginScreenshot(QScreen* target) {
+  mode_ = Mode::Screenshot;
+  recording_ = false;
+  starting_ = false;
+  countdownValue_ = 0;
+  countdownTimer_->stop();
+  durationTimer_->stop();
+  durationLabel_->hide();
+  setAttribute(Qt::WA_TransparentForMouseEvents, false);
+#ifdef Q_OS_MACOS
+  setScreenRecordingOverlayClickThrough(winId(), false);
+#endif
+  if (!target) target = QGuiApplication::primaryScreen();
+  if (!target) {
+    cancel();
+    return;
+  }
+  setGeometry(target->geometry());
+  selection_ = {};
+  updateToolbar();
+  show();
+  raise();
+  activateWindow();
+  setFocus();
+  update();
 }
 
 void ScreenSelectionOverlay::setStarting(bool starting) {
@@ -154,7 +191,10 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
     for (const QPoint& pt : {selection_.topLeft(), QPoint(selection_.center().x(), selection_.top()), selection_.topRight(), QPoint(selection_.left(), selection_.center().y()), QPoint(selection_.right(), selection_.center().y()), selection_.bottomLeft(), QPoint(selection_.center().x(), selection_.bottom()), selection_.bottomRight()}) p.drawEllipse(pt, 5, 5);
   } else {
     p.fillRect(rect(), QColor(0, 0, 0, 105));
-    p.setPen(Qt::white); p.drawText(QPoint(22, 35), tr("Drag to select a recording area · Esc to cancel"));
+    p.setPen(Qt::white);
+    p.drawText(QPoint(22, 35), mode_ == Mode::Screenshot
+                                      ? tr("Drag to select a screenshot area · Esc to cancel")
+                                      : tr("Drag to select a recording area · Esc to cancel"));
   }
   if (countdownValue_ > 0) {
     const QPoint center = selection_.isNull() ? rect().center() : selection_.center();
@@ -216,14 +256,25 @@ void ScreenSelectionOverlay::updateToolbar() {
   const bool ready = !selection_.isNull(); toolbarWindow_->setVisible(ready);
   if (!ready) return;
   actionButton_->setEnabled(!starting_);
-  actionButton_->setText(starting_ ? tr("Preparing…") : (recording_ ? tr("■  Stop recording") : tr("▶  Start recording")));
-  // Use an 86×24 minimum button for Chinese labels.
-  // but grow only when a translated label actually needs more room.
-  const int actionWidth = qMax(86, actionButton_->fontMetrics().horizontalAdvance(actionButton_->text()) + 18);
-  actionButton_->setFixedSize(actionWidth, 24);
-  actionButton_->setStyleSheet(recording_
-      ? "QPushButton { background: #ef5a5a; color: white; border: none; border-radius: 6px; padding: 0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { background: #dd4c4c; } QPushButton:pressed { background: #c63f3f; }"
-      : "QPushButton { background: #5b73ff; color: white; border: none; border-radius: 6px; padding: 0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { background: #4862f4; } QPushButton:pressed { background: #3f56da; } QPushButton:disabled { background: #b8c1f5; }");
+  durationLabel_->setVisible(mode_ == Mode::Recording);
+  if (mode_ == Mode::Screenshot) {
+    actionButton_->setText(QString());
+    actionButton_->setIcon(QIcon(":/player-icons/screenshot-copy.svg"));
+    actionButton_->setIconSize(QSize(18, 18));
+    actionButton_->setFixedSize(28, 24);
+    actionButton_->setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 6px; } QPushButton:hover { background: #eef1f7; } QPushButton:pressed { background: #e0e5ee; }");
+  } else {
+    actionButton_->setIcon(QIcon());
+    actionButton_->setText(starting_ ? tr("Preparing…")
+                                     : (recording_ ? tr("■  Stop recording") : tr("▶  Start recording")));
+    // Use an 86×24 minimum button for Chinese labels, but grow only when a
+    // translated label actually needs more room.
+    const int actionWidth = qMax(86, actionButton_->fontMetrics().horizontalAdvance(actionButton_->text()) + 18);
+    actionButton_->setFixedSize(actionWidth, 24);
+    actionButton_->setStyleSheet(recording_
+        ? "QPushButton { background: #ef5a5a; color: white; border: none; border-radius: 6px; padding: 0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { background: #dd4c4c; } QPushButton:pressed { background: #c63f3f; }"
+        : "QPushButton { background: #5b73ff; color: white; border: none; border-radius: 6px; padding: 0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { background: #4862f4; } QPushButton:pressed { background: #3f56da; } QPushButton:disabled { background: #b8c1f5; }");
+  }
   toolbar_->adjustSize();
   toolbarWindow_->resize(toolbar_->size());
   const int x = qBound(8, selection_.right() - toolbar_->width() + 1, width() - toolbar_->width() - 8);

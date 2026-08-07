@@ -40,6 +40,8 @@ class PlaylistModel final : public QAbstractListModel {
   // Inserts one model batch. It stores file metadata only and never opens an
   // image or creates a thumbnail.
   int addFiles(const QStringList& files, bool keepMissing = false, bool images = false);
+  int prependFiles(const QStringList& files, bool keepMissing = false,
+                   bool images = false);
   void clear();
   QString fileAt(int row) const;
   qint64 durationAt(int row) const;

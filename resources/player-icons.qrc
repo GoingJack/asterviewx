@@ -25,6 +25,7 @@
     <file alias="rotate-right.svg">icons/rotate-right.svg</file>
     <file alias="copy.svg">icons/copy.svg</file>
     <file alias="download.svg">icons/download.svg</file>
+    <file alias="screenshot-copy.svg">icons/screenshot-copy.svg</file>
     <file alias="add.svg">icons/add.svg</file>
     <file alias="remove.svg">icons/remove.svg</file>
     <file alias="clear.svg">icons/clear.svg</file>

@@ -221,6 +221,27 @@ int PlaylistModel::addFiles(const QStringList& files, bool keepMissing, bool ima
   return first;
 }
 
+int PlaylistModel::prependFiles(const QStringList& files, bool keepMissing,
+                                bool images) {
+  QVector<Item> additions;
+  additions.reserve(files.size());
+  for (const QString& path : files) {
+    const QString normalized = normalizedPath(path);
+    if (normalized.isEmpty() || knownPaths_.contains(normalized)) continue;
+    if ((!QFileInfo::exists(normalized) && !keepMissing) ||
+        !(images ? isSupportedImage(normalized) : isSupportedVideo(normalized))) continue;
+    knownPaths_.insert(normalized);
+    additions.push_back({normalized, 0});
+  }
+  if (additions.isEmpty()) return -1;
+  beginInsertRows({}, 0, additions.size() - 1);
+  for (int i = additions.size() - 1; i >= 0; --i) items_.prepend(additions[i]);
+  if (currentIndex_ >= 0) currentIndex_ += additions.size();
+  endInsertRows();
+  if (currentIndex_ < 0) setCurrentIndex(0);
+  return 0;
+}
+
 void PlaylistModel::clear() {
   if (items_.isEmpty()) return;
   beginResetModel();

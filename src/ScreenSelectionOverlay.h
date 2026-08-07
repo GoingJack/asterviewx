@@ -14,15 +14,19 @@ class ScreenSelectionOverlay final : public QWidget {
   Q_OBJECT
 
  public:
+  enum class Mode { Recording, Screenshot };
+
   explicit ScreenSelectionOverlay(QWidget* parent = nullptr);
   ~ScreenSelectionOverlay() override;
   void begin(const ScreenRecordOptions& options);
+  void beginScreenshot(QScreen* screen);
   void setStarting(bool starting);
   void setRecording(bool recording);
 
  signals:
   void recordingRequested(QScreen* screen, const QRect& screenRect,
                           const ScreenRecordOptions& options);
+  void screenshotRequested(QScreen* screen, const QRect& screenRect);
   void stopRequested();
   void cancelled();
 
@@ -47,6 +51,7 @@ class ScreenSelectionOverlay final : public QWidget {
   QRect resizedSelection(const QPoint& point) const;
 
   ScreenRecordOptions options_;
+  Mode mode_ = Mode::Recording;
   QRect selection_;
   QPoint origin_;
   QRect dragStartSelection_;

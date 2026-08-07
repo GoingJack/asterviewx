@@ -15,6 +15,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -69,6 +70,13 @@ extern "C" {
 
 namespace {
 
+QString screenshotDirectory() {
+  const QString pictures = QStandardPaths::writableLocation(
+      QStandardPaths::PicturesLocation);
+  return QDir(pictures.isEmpty() ? QDir::homePath() : pictures)
+      .filePath(QStringLiteral("AsterViewX Screenshots"));
+}
+
 QString formattedFileSize(qint64 bytes) {
   static const char* units[] = {"B", "KB", "MB", "GB", "TB"};
   double value = std::max<qint64>(0, bytes);
@@ -115,6 +123,7 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
   setWindowTitle(tr("AsterViewX"));
   qApp->installEventFilter(this);
   restoreSettings();
+  loadSavedScreenshots();
 }
 
 void MainWindow::openMediaFiles(const QStringList& files) {
@@ -275,6 +284,7 @@ void MainWindow::buildUi() {
   playlistSeparator_->hide();
   rootLayout->addWidget(playlistSeparator_);
   playlistPanel_ = new PlaylistPanel(playlistModel_, root);
+  playlistPanel_->setScreenshotDirectory(screenshotDirectory());
   playlistPanel_->setImageListActive(false);
   playlistPanel_->hide();
   rootLayout->addWidget(playlistPanel_);
@@ -381,6 +391,9 @@ void MainWindow::buildUi() {
   nextFrameShortcut->setContext(Qt::WindowShortcut);
   connect(nextFrameShortcut, &QShortcut::activated,
           this, [this] { stepVideoFrame(false); });
+  auto* screenShotShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), this);
+  screenShotShortcut->setContext(Qt::ApplicationShortcut);
+  connect(screenShotShortcut, &QShortcut::activated, this, &MainWindow::takeScreenShot);
   videoStack_->installEventFilter(this);
   controls_->installEventFilter(this);
   yuvWidget_->installEventFilter(this);
@@ -1356,6 +1369,42 @@ void MainWindow::recordScreenArea() {
   dialog->deleteLater();
 }
 
+void MainWindow::takeScreenShot() {
+  if (screenSelectionOverlay_ || screenshotStarting_) return;
+#ifdef Q_OS_MACOS
+  QString error;
+  if (!screenRecorder_.requestScreenRecordingPermission(&error)) {
+    QMessageBox::warning(this, tr("Screenshot"), error);
+    return;
+  }
+#endif
+
+  // Like Stellar's screenshot entry point, hide the invoking window before
+  // grabbing the desktop so the player and its context menu are not captured.
+  restoreWindowAfterScreenshot_ = isVisible();
+  screenshotWasFullScreen_ = isFullScreen();
+  screenshotStarting_ = true;
+  if (restoreWindowAfterScreenshot_) hide();
+  QTimer::singleShot(200, this, [this] {
+    screenshotStarting_ = false;
+    QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen) screen = QGuiApplication::primaryScreen();
+    screenShotSource_ = screen ? screen->grabWindow(0) : QPixmap();
+    if (screenShotSource_.isNull()) {
+      if (restoreWindowAfterScreenshot_) {
+        screenshotWasFullScreen_ ? showFullScreen() : showNormal();
+        raise(); activateWindow();
+      }
+      restoreWindowAfterScreenshot_ = false;
+      screenshotWasFullScreen_ = false;
+      QMessageBox::warning(this, tr("Screenshot"), tr("Unable to capture the selected screen."));
+      return;
+    }
+    createScreenSelectionOverlay();
+    screenSelectionOverlay_->beginScreenshot(screen);
+  });
+}
+
 void MainWindow::startScreenRecording(QScreen* screen, const QRect& screenRect,
                                       const ScreenRecordOptions& options) {
   const QString directory = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
@@ -1406,9 +1455,19 @@ void MainWindow::createScreenSelectionOverlay() {
           &MainWindow::startScreenRecording);
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::stopRequested, this,
           &MainWindow::stopScreenRecording);
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotRequested, this,
+          &MainWindow::handleScreenShot);
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::cancelled, this, [this] {
     destroyScreenSelectionOverlay();
     if (screenRecorder_.isActive()) screenRecorder_.stop();
+    if (restoreWindowAfterScreenshot_) {
+      screenshotWasFullScreen_ ? showFullScreen() : showNormal();
+      raise(); activateWindow();
+    }
+    restoreWindowAfterScreenshot_ = false;
+    screenshotWasFullScreen_ = false;
+    screenshotStarting_ = false;
+    screenShotSource_ = {};
   });
 }
 
@@ -1417,6 +1476,52 @@ void MainWindow::destroyScreenSelectionOverlay() {
   screenSelectionOverlay_->hide();
   screenSelectionOverlay_->deleteLater();
   screenSelectionOverlay_ = nullptr;
+}
+
+void MainWindow::handleScreenShot(QScreen* screen, const QRect& screenRect) {
+  if (!screen || screenShotSource_.isNull()) return;
+  const qreal scale = screenShotSource_.devicePixelRatio();
+  const QRect pixelRect(qRound(screenRect.x() * scale), qRound(screenRect.y() * scale),
+                        qRound(screenRect.width() * scale), qRound(screenRect.height() * scale));
+  QPixmap shot = screenShotSource_.copy(pixelRect.intersected(screenShotSource_.rect()));
+  if (shot.isNull()) return;
+
+  const QString directory = screenshotDirectory();
+  if (!QDir().mkpath(directory)) {
+    QMessageBox::warning(this, tr("Screenshot"),
+                         tr("Unable to create the screenshot folder."));
+    return;
+  }
+  const QString path = QDir(directory).filePath(
+      QStringLiteral("AsterViewX Screenshot %1.png")
+          .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss-zzz")));
+  if (!shot.save(path, "PNG")) {
+    QMessageBox::warning(this, tr("Screenshot"), tr("Unable to save the screenshot."));
+    return;
+  }
+  QApplication::clipboard()->setPixmap(shot);
+  imageModel_->prependFiles({path}, false, true);
+  showRecordNotice(tr("Screenshot saved and copied to clipboard"));
+  destroyScreenSelectionOverlay();
+  if (restoreWindowAfterScreenshot_) {
+    screenshotWasFullScreen_ ? showFullScreen() : showNormal();
+    raise(); activateWindow();
+  }
+  restoreWindowAfterScreenshot_ = false;
+  screenshotWasFullScreen_ = false;
+  screenshotStarting_ = false;
+  screenShotSource_ = {};
+}
+
+void MainWindow::loadSavedScreenshots() {
+  const QDir directory(screenshotDirectory());
+  if (!directory.exists()) return;
+  const QFileInfoList files = directory.entryInfoList(
+      {QStringLiteral("*.png")}, QDir::Files | QDir::Readable,
+      QDir::Time | QDir::Reversed);
+  QStringList paths;
+  for (const QFileInfo& file : files) paths << file.absoluteFilePath();
+  imageModel_->prependFiles(paths, false, true);
 }
 
 void MainWindow::showRecordNotice(const QString& text) {
@@ -1457,6 +1562,7 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
                                              ? tr("Stop screen recording")
                                              : tr("Record screen area…"));
   connect(recordAction, &QAction::triggered, this, &MainWindow::recordScreenArea);
+  menu.addAction(tr("Take screenshot"), this, &MainWindow::takeScreenShot);
   menu.addAction(tr("Copy video file"), this, &MainWindow::copyCurrentFile);
   menu.addAction(tr("Save video as…"), this, &MainWindow::saveCurrentFileAs);
   menu.addAction(tr("Open with system player"), this, &MainWindow::openWithSystemPlayer);

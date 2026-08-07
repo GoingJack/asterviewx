@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QModelIndex>
+#include <QPixmap>
 #include <QSet>
 #include <QStringList>
 
@@ -79,6 +80,7 @@ class MainWindow final : public CommonWindow {
   void togglePlaylistPanel();
   void recordScreenArea();
   void stopScreenRecording();
+  void takeScreenShot();
 
  private:
   void buildUi();
@@ -126,11 +128,17 @@ class MainWindow final : public CommonWindow {
   void destroyScreenSelectionOverlay();
   void startScreenRecording(QScreen* screen, const QRect& screenRect,
                             const ScreenRecordOptions& options);
+  void handleScreenShot(QScreen* screen, const QRect& screenRect);
+  void loadSavedScreenshots();
 
   VideoEngine engine_;
   ScreenRecorderService screenRecorder_;
   ScreenSelectionOverlay* screenSelectionOverlay_ = nullptr;
   bool restoreWindowAfterRecording_ = false;
+  bool restoreWindowAfterScreenshot_ = false;
+  bool screenshotWasFullScreen_ = false;
+  bool screenshotStarting_ = false;
+  QPixmap screenShotSource_;
   YuvOpenGLWidget* yuvWidget_ = nullptr;
   YuvOpenGLWidget* videoPreviewWidget_ = nullptr;
   QWidget* nativeWidget_ = nullptr;

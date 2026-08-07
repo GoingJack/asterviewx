@@ -24,6 +24,7 @@ class PlaylistPanel final : public QWidget {
   QListView* view() const;
   void setModel(PlaylistModel* model);
   void setImageListActive(bool active);
+  void setScreenshotDirectory(const QString& directory);
   void setPlayMode(int mode);
   int playMode() const;
   void scrollToCurrent();
@@ -59,6 +60,7 @@ class PlaylistPanel final : public QWidget {
   PlaylistModel* model_ = nullptr;
   QListView* view_ = nullptr;
   QSortFilterProxyModel* favoritesModel_ = nullptr;
+  QSortFilterProxyModel* screenshotsModel_ = nullptr;
   QStackedWidget* browserStack_ = nullptr;
   QTreeView* folderTree_ = nullptr;
   FolderTreeModel* folderModel_ = nullptr;
@@ -68,6 +70,7 @@ class PlaylistPanel final : public QWidget {
   QPushButton* allButton_ = nullptr;
   QPushButton* favoritesButton_ = nullptr;
   QPushButton* foldersButton_ = nullptr;
+  QPushButton* screenshotsButton_ = nullptr;
   QWidget* playbackFooter_ = nullptr;
   QPushButton* addFilesButton_ = nullptr;
   QPushButton* addFolderButton_ = nullptr;
@@ -81,5 +84,6 @@ class PlaylistPanel final : public QWidget {
   bool imageListConfigured_ = false;
   bool imageListActive_ = false;
   int browseMode_ = 0;
+  QString screenshotDirectory_;
   int paintedCurrentRow_ = -1;
 };
