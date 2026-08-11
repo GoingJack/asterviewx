@@ -47,8 +47,13 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   // selection frame.
   toolbar_->setStyleSheet("background: white; border-radius: 9px; color: #5f6676;");
   auto* layout = new QHBoxLayout(toolbar_); layout->setContentsMargins(12, 8, 12, 8); layout->setSpacing(8);
-  cancelButton_ = new QPushButton(QString::fromUtf8("×"), toolbar_);
-  cancelButton_->setStyleSheet("QPushButton { border: none; border-radius: 6px; font-size: 23px; color: #7d8596; } QPushButton:hover { background: #f1f3f7; color: #4b5364; } QPushButton:pressed { background: #e8ebf1; }");
+  cancelButton_ = new QPushButton(toolbar_);
+  // Use an icon rather than a font glyph: the latter follows font baseline
+  // metrics and made the × appear low/off-center inside its hover background.
+  // Keep its stroke and color aligned with the screenshot copy action.
+  cancelButton_->setIcon(QIcon(":/player-icons/screenshot-close.svg"));
+  cancelButton_->setIconSize(QSize(18, 18));
+  cancelButton_->setStyleSheet("QPushButton { border: none; border-radius: 6px; } QPushButton:hover { background: #eef1f7; } QPushButton:pressed { background: #e0e5ee; }");
   cancelButton_->setFixedSize(24, 24);
   cancelButton_->setCursor(Qt::PointingHandCursor);
   durationLabel_ = new QLabel("00:00 / 30:00", toolbar_); durationLabel_->setStyleSheet("font-size: 12px; color: #6a7081;");
