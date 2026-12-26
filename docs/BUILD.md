@@ -1,0 +1,101 @@
+# 构建与发布
+
+[返回首页](../README.md) · [使用指南](USAGE.md) · [测试记录](../TESTING.md)
+
+中文系统下，媒体库、菜单和工具提示使用中文。自行构建时可安装对应 Qt 版本的 LinguistTools，CMake 会自动将中文翻译编入程序。缺少该组件时保留源码中的原文。
+
+需要 CMake 3.21+、C++17、Qt Widgets、OpenGL 和 Network、libVLC 3.x SDK 及插件、FFmpeg SDK。已验证 Qt 5.15 和 6.5、FFmpeg 5.1 和 7.1 的组合见[测试记录](../TESTING.md)。FFmpeg 需提供 `avcodec`、`avformat`、`avutil` 和 `swscale`，录制还需要 GIF、AAC 及适用的 H.264 编码器。AV1 预览建议使用带 dav1d 的 FFmpeg。
+
+## Windows x64
+
+使用 Visual Studio 2022 的 C++ 桌面开发工具及含 C++/WinRT 的 Windows SDK。脚本默认查找下列依赖。
+
+| 依赖 | 默认位置 |
+| --- | --- |
+| Qt MSVC x64 | `C:\Qt\5.15.16\msvc2019_64` |
+| VLC SDK 和运行库 | `third_party\vlc-3.0.23`，含 `sdk`、`plugins` 和两个 VLC DLL |
+| FFmpeg MSVC x64 共享库 | `third_party\ffmpeg-7.1.1-msvc-x64`，含 `include`、`lib` 和 `bin` |
+
+在项目根目录运行 PowerShell。
+
+```powershell
+.\scripts\build-windows.ps1 -Test -Package
+.\scripts\run-windows.ps1
+# 也可以直接启动发布目录中的程序
+.\dist\AsterViewX\asterviewx.exe
+```
+
+默认构建目录为 `build-vs`。构建和启动脚本都支持 `-QtRoot`、`-VlcRoot`、`-FfmpegRoot` 和 `-BuildDirectory`。FFmpeg 也可通过 `FFMPEG_ROOT` 指定。切换 Qt 主版本或 SDK 时使用新的构建目录。例如使用 Qt 6 并传入相对媒体路径。
+
+```powershell
+$kit = @{ QtRoot = 'C:\Qt\6.5.10\msvc2019_64'; BuildDirectory = 'build\qt6' }
+.\scripts\build-windows.ps1 @kit -Test
+.\scripts\run-windows.ps1 @kit -Media @('.\示例.mp4', '.\图片')
+```
+
+`-Package` 用于 Release，部署运行库和插件到 `dist\AsterViewX`。目标机需有匹配的 Visual C++ x64 运行库。屏幕采集使用 Windows Graphics Capture，要求 Windows 10 1903 或更新版本。建议 2004 及以上版本，以支持排除录制控件和控制鼠标指针。系统无法排除控制条且它与选区重叠时，应用会提示使用快捷键并隐藏控制条。系统声音和麦克风使用 WASAPI，MP4 优先使用 FFmpeg 的 `h264_mf` 编码器。
+
+## Linux X11
+
+Debian 12 的依赖和构建示例见下方。其他发行版请使用对应的开发包。
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config qtbase5-dev qttools5-dev \
+  libqt5opengl5-dev libqt5svg5 libvlc-dev vlc-plugin-base vlc-plugin-video-output \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+  libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build/linux --parallel
+./build/linux/asterviewx
+```
+
+使用 XCB 采集和注册全局快捷键。录屏时若控制条会挡住画面，它会自动隐藏，请使用[录屏快捷键](USAGE.md#快捷键)。声音需要 PulseAudio 或兼容的 PipeWire Pulse 服务。FFmpeg 需有 `libx264` 或 `libopenh264`。原生 Wayland 会话尚未接入桌面门户，录屏与全局快捷键需要登录 X11 会话。
+
+## macOS
+
+使用包含 macOS 13 及以上 SDK 的 Xcode。应用使用 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos) 采集屏幕，要求 macOS 12.3+，系统声音要求 macOS 13+。麦克风使用 AVFoundation，MP4 优先使用 `h264_videotoolbox`。首次使用请在系统设置中授予对应权限，并从应用包启动以加载权限说明。
+
+```bash
+export QT_PREFIX=/path/to/qt
+export VLC_ROOT=/path/to/vlc-sdk
+export FFMPEG_ROOT=/path/to/ffmpeg-sdk
+cmake -S . -B build/mac -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DVLC_ROOT="$VLC_ROOT" -DFFMPEG_ROOT="$FFMPEG_ROOT"
+cmake --build build/mac --parallel
+open build/mac/asterviewx.app
+./scripts/package-macos.sh
+```
+
+打包脚本需要 `VLC_ROOT/lib/libvlc.dylib`、`VLC_ROOT/plugins` 和可用的 VLC 头文件。CMake 也能查找 `lib/macOS-arm64` 或 `lib/macOS-x64` 下的库。需要指定插件目录时可设置 `VLC_PLUGIN_PATH`。脚本部署 Qt、VLC、FFmpeg 和插件，重写动态库路径，默认进行本地 ad-hoc 签名，生成 `dist/AsterViewX.app`。可用 `CODESIGN_IDENTITY` 指定签名身份。
+
+可用 `FFMPEG_PREFIX=/path/to/new-sdk ./scripts/build-ffmpeg-macos.sh` 构建 FFmpeg 7.1.1 和静态集成的 dav1d 1.5.4。与系统权限、声音和屏幕录制相关的功能需要在真实桌面环境中验证。
+
+## 发布版本
+
+[Release packages](../.github/workflows/release.yml) 使用三个独立的 GitHub 托管环境构建。Windows 和 macOS 使用 Qt 6，Ubuntu 24.04 使用系统提供的 Qt 5 和媒体库。
+
+1. 更新 `CMakeLists.txt` 中的项目版本并推送到主分支。在 **Actions → Release packages → Run workflow** 选择分支试构建。手动运行只生成保留 5 天的构建产物。
+2. 在 **Releases → Draft a new release** 选择已验证的提交，创建对应标签（如 `v1.0.0`），填写说明并发布。工作流监听 [release.published](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)，草稿和单独推送标签不会触发。
+3. 三个平台都通过检查后，工作流会把下列文件上传到对应版本。只有上传任务需要 `contents: write`，使用仓库自带的 `GITHUB_TOKEN`。如遇临时故障，在该次运行中选择 **Re-run failed jobs**。重新执行上传会覆盖该版本中的同名文件。
+
+| 文件 | 内容 |
+| --- | --- |
+| `AsterViewX-windows-x64.zip` | Windows x64 程序、Qt、VLC 插件、FFmpeg 和 VC++ 运行库 |
+| `AsterViewX-macos-arm64.zip` | macOS 13+ Apple Silicon 应用包，本地签名，未经 Apple 公证 |
+| `AsterViewX-linux-amd64.deb` | Ubuntu 24.04 x86_64 安装包，使用 X11 桌面会话 |
+| `SHA256SUMS` | 三个文件的 SHA-256 校验值 |
+
+校验下载时可使用 Windows 的 `Get-FileHash`、macOS 的 `shasum -a 256` 或 Linux 的 `sha256sum`，核对对应文件的散列值。[第三方组件说明](THIRD_PARTY.md)列出了依赖来源。
+
+## 代码入口
+
+| 模块 | 职责 |
+| --- | --- |
+| [MainWindow](../src/MainWindow.cpp)、[PlaylistPanel](../src/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
+| [MainWindowPreview](../src/MainWindowPreview.cpp)、[SingleInstance](../src/SingleInstance.cpp) | 独立预览窗口与单实例启动 |
+| [AppSettings](../src/AppSettings.cpp)、[AppSettingsDialog](../src/AppSettingsDialog.cpp)、[MainWindowTray](../src/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
+| [VideoEngine](../src/VideoEngine.cpp)、[VideoPreviewLoader](../src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
+| [MediaFiles](../src/MediaFiles.cpp)、[ImageViewerWindow](../src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
+| [ScreenshotPicker](../src/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](../src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](../src/ScreenshotToolbar.cpp)、[ScreenshotEditor](../src/ScreenshotEditor.cpp)、[PinnedScreenshot](../src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
+| [ScreenRecorderService](../src/ScreenRecorderService.cpp)、[RecordingWriter](../src/RecordingWriter.cpp)、[RecordingAudio](../src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
+| [tests](../tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

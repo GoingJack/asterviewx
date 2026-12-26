@@ -41,7 +41,7 @@
 
 ### 样本及常规测试
 
-按 [README](README.md) 准备开发依赖。生成样本还需 Python 3 和带 lavfi、libx264、AAC、`geq`、`-display_rotation` 的 FFmpeg 命令行程序。本次使用 FFmpeg CLI 9.0.2。可用 `--ffmpeg` 传入程序路径。生成器会覆盖目标目录中的同名测试样本，请使用专用目录。
+按[构建指南](docs/BUILD.md)准备开发依赖。生成样本还需 Python 3 和带 lavfi、libx264、AAC、`geq`、`-display_rotation` 的 FFmpeg 命令行程序。本次使用 FFmpeg CLI 9.0.2。可用 `--ffmpeg` 传入程序路径。生成器会覆盖目标目录中的同名测试样本，请使用专用目录。
 
 ```powershell
 python tests/make_media.py build/fixtures
