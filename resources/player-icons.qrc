@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/player-icons">
     <file>app-mark.png</file>
+    <file>tray-template.png</file>
     <file>interface.qss</file>
     <file alias="minimize.svg">icons/minimize.svg</file>
     <file alias="maximize.svg">icons/maximize.svg</file>

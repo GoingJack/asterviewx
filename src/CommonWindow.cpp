@@ -111,7 +111,7 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   closeButton_->setIconSize(QSize(22, 22));
   auto* logo = new QLabel(titleBar_);
   logo->setAttribute(Qt::WA_TransparentForMouseEvents);
-  logo->setPixmap(windowIcon().pixmap(22, 22));
+  logo->setPixmap(QIcon(":/player-icons/app-mark.png").pixmap(22, 22));
   titleLayout->addWidget(logo);
   titleLayout->addSpacing(9);
   titleLayout->addWidget(titleLabel_, 1);

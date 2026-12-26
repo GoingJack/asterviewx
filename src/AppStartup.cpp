@@ -5,8 +5,6 @@
 #include <QFile>
 #include <QIcon>
 #include <QLocale>
-#include <QPainter>
-#include <QPainterPath>
 #include <QSurfaceFormat>
 #include <QTranslator>
 #ifdef Q_OS_WIN
@@ -55,20 +53,10 @@ void configureInterface() {
       qApp->installTranslator(translator);
   }
 #endif
-  // The original macOS artwork includes an opaque matte outside its corners.
-  const QPixmap mark(QStringLiteral(":/player-icons/app-mark.png"));
-  if (!mark.isNull()) {
-    QPixmap icon(mark.size());
-    icon.fill(Qt::transparent);
-    QPainter painter(&icon);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QPainterPath outline;
-    outline.addRoundedRect(icon.rect(), 44, 44, Qt::RelativeSize);
-    painter.setClipPath(outline);
-    painter.drawPixmap(0, 0, mark);
-    painter.end();
-    QApplication::setWindowIcon(QIcon(icon));
-  }
+#ifndef Q_OS_MACOS
+  // Let the Dock use the native, inset ICNS bundled with the application.
+  QApplication::setWindowIcon(QIcon(QStringLiteral(":/player-icons/app-mark.png")));
+#endif
 #ifdef Q_OS_WIN
   // Some Chinese Windows installations still return the bitmap SimSun
   // family for dialog text. Use an installed scalable UI font at the

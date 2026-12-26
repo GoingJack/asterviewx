@@ -241,7 +241,7 @@ void MainWindow::buildUi() {
   welcome->setSpacing(0);
   welcome->addStretch();
   auto* mark = new QLabel(emptyMediaWidget_);
-  mark->setPixmap(windowIcon().pixmap(84, 84));
+  mark->setPixmap(QIcon(":/player-icons/app-mark.png").pixmap(84, 84));
   welcome->addWidget(mark, 0, Qt::AlignHCenter);
   welcome->addSpacing(16);
   auto* brand = new QLabel(tr("AsterViewX"), emptyMediaWidget_);

@@ -131,6 +131,11 @@ if(APPLE)
     "-framework VideoToolbox"
   )
 elseif(WIN32)
+  enable_language(RC)
+  target_sources(asterviewx PRIVATE resources/asterviewx.rc)
+  target_include_directories(asterviewx PRIVATE resources)
+  set_source_files_properties(resources/asterviewx.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.ico")
   # Launch the desktop application without opening a companion console.
   # The test runners keep their console entry points.
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
