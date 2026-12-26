@@ -69,6 +69,7 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 - `captureShortcutSettings` 检查快捷键、保留键、应用内回退与重启恢复，也检查关闭到托盘默认启用、手动禁用后重启仍生效。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖旧版未勾选全局的配置自动注册、两组快捷键互换、保存失败回退、启动冲突和重试。
 - `settingsLayout` 检查设置入口、键盘与鼠标选键、错误提示、恢复默认和取消操作。`systemTray` 检查默认关闭到托盘、还原窗口、从托盘打开设置、暂停继续，以及退出前完成合成录屏并解码。桌面没有系统托盘时后者会跳过。
 - `shiftedDigitKeys` 检查 Shift 与数字行 0–9 的组合、数字小键盘区分及 Windows 键盘布局差异。`shortcutEntry` 检查逐键预览、松开修饰键、移开焦点、重复组合和取消编辑。
+- Windows 的 `occupiedShortcutRelease` 在测试对话框内模拟被占用的 `Ctrl+Shift+M` 只收到松开消息的情形，验证先松开修饰键、切换输入框和撤销。交互测试 `occupiedShortcutEntry` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并确保 `Ctrl+Shift+K` 可用。测试会临时占用该组合。在测试输入框按一次该组合，检查提示、保存失败后保留原键位及释放后重试。
 - Windows 交互测试 `digitShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1`，并确保 `Ctrl+Shift+4` 未被占用。在测试设置窗口中依次按住 Ctrl、Shift，再按 4。测试会保存并重新加载临时配置。切换到独立测试窗口后再按一次该组合，验证后台截图入口收到请求，在采集桌面之前取消。
 - Windows 交互测试 `globalShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并单独运行。待独立测试窗口出现后，依次按 `Ctrl+Shift+A`、`Ctrl+Shift+R`，等设置页自动关闭并开始合成录屏后再按一次 `Ctrl+Shift+R`。检查后台已进入截图流程、录屏设置可用、停止后 MP4 可解码。该测试不读取桌面或声音设备。
 - `recordingLayout` 检查用键盘切换 MP4 / GIF 以及设置面板的大小。

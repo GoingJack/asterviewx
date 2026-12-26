@@ -17,6 +17,13 @@
 #include <QStyleOptionFrame>
 #include <QStylePainter>
 #include <QVBoxLayout>
+#ifdef Q_OS_WIN
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QTimer>
+#include <utility>
+#include <windows.h>
+#endif
 
 namespace {
 Qt::KeyboardModifier modifierForKey(int key) {
@@ -49,6 +56,10 @@ class ShortcutEdit final : public QLineEdit {
 
   QKeySequence sequence() const { return sequence_; }
   bool previewing() const { return held_ != Qt::NoModifier; }
+#ifdef Q_OS_WIN
+  void nativeKey(int vk, bool down, const AppSettings* settings);
+  void recoverShortcut(const QKeySequence& chord, const AppSettings* settings);
+#endif
   void setSequence(const QKeySequence& sequence) {
     held_ = Qt::NoModifier;
     sequence_ = sequence;
@@ -102,6 +113,10 @@ class ShortcutEdit final : public QLineEdit {
   }
 
   void focusOutEvent(QFocusEvent* event) override {
+#ifdef Q_OS_WIN
+    releasedModifiers_ = {};
+    lastPress_ = 0;
+#endif
     if (previewing()) setSequence(sequence_);
     QLineEdit::focusOutEvent(event);
   }
@@ -168,7 +183,59 @@ class ShortcutEdit final : public QLineEdit {
   void chooseKeys();
   QKeySequence sequence_;
   Qt::KeyboardModifiers held_;
+#ifdef Q_OS_WIN
+  int lastPress_ = 0;
+  Qt::KeyboardModifiers releasedModifiers_;
+  QElapsedTimer lastRelease_;
+#endif
 };
+
+#ifdef Q_OS_WIN
+void ShortcutEdit::nativeKey(int vk, bool down, const AppSettings* settings) {
+  if (down) {
+    lastPress_ = vk;
+    releasedModifiers_ = {};
+    return;
+  }
+
+  // A modifier can be released just before the main key. Keep it only
+  // through that release sequence, never across another key press.
+  if (lastRelease_.isValid() && lastRelease_.elapsed() > QApplication::keyboardInputInterval())
+    releasedModifiers_ = {};
+  switch (vk) {
+    case VK_CONTROL: releasedModifiers_ |= Qt::ControlModifier; break;
+    case VK_SHIFT: releasedModifiers_ |= Qt::ShiftModifier; break;
+    case VK_MENU: releasedModifiers_ |= Qt::AltModifier; break;
+    case VK_LWIN:
+    case VK_RWIN: releasedModifiers_ |= Qt::MetaModifier; break;
+    default: {
+      auto modifiers = releasedModifiers_;
+      releasedModifiers_ = {};
+      if (std::exchange(lastPress_, 0) == vk) return;  // Normal Qt key press.
+      if (GetKeyState(VK_CONTROL) & 0x8000) modifiers |= Qt::ControlModifier;
+      if (GetKeyState(VK_SHIFT) & 0x8000) modifiers |= Qt::ShiftModifier;
+      if (GetKeyState(VK_MENU) & 0x8000) modifiers |= Qt::AltModifier;
+      if ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) modifiers |= Qt::MetaModifier;
+      const int key = vk >= VK_F1 && vk <= VK_F12 ? Qt::Key_F1 + vk - VK_F1 : vk;
+      recoverShortcut(QKeySequence(key | int(modifiers)), settings);
+      return;
+    }
+  }
+  lastRelease_.start();
+}
+
+void ShortcutEdit::recoverShortcut(const QKeySequence& chord, const AppSettings* settings) {
+  if (!GlobalShortcut::supported(chord) || settings->registered(chord)) return;
+  // Qt may still have key events queued. Only recover a missing combination
+  // when Windows confirms someone else owns it.
+  QTimer::singleShot(0, this, [this, chord] {
+    if (!hasFocus() || sequence_ == chord) return;
+    GlobalShortcut probe;
+    bool occupied = false;
+    if (!probe.setSequence(chord, &occupied) && occupied) setSequence(chord);
+  });
+}
+#endif
 
 // A system-wide shortcut owned by another app may never reach a key event
 // handler. Let users check it without triggering the other app or using hooks.
@@ -272,7 +339,7 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
     root->addWidget(result);
   };
   root->addWidget(label(tr("Global shortcuts"), "sectionTitle"));
-  hint(tr("Click a field to change its shortcut. Both work while AsterViewX is running."));
+  hint(tr("Click a field to set a shortcut. If another app intercepts it, use the keyboard button on the right."));
 
   auto* grid = new QGridLayout;
   grid->setHorizontalSpacing(16);
@@ -350,6 +417,27 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
           [this] { captureRegisteredKey(settings_->values().recording); });
   styleSettingsTitleBar(this);
 }
+
+#ifdef Q_OS_WIN
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
+#else
+bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, long* result) {
+#endif
+  // A registered hotkey can consume WM_KEYDOWN. Windows still sends the
+  // release to the foreground dialog, but Qt drops the unpaired key-up.
+  const auto* msg = static_cast<MSG*>(message);
+  if (msg) {
+    const bool down = msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN;
+    if ((down || msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP) && isActiveWindow()) {
+      for (auto* editor : {screenshot_, recording_}) {
+        if (editor && editor->hasFocus()) editor->nativeKey(int(msg->wParam), down, settings_);
+      }
+    }
+  }
+  return QDialog::nativeEvent(type, message, result);
+}
+#endif
 
 void AppSettingsDialog::captureRegisteredKey(const QKeySequence& key) {
   for (auto* editor : {screenshot_, recording_}) {

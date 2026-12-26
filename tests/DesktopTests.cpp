@@ -554,6 +554,95 @@ class DesktopTests final : public QObject {
   }
 
 #ifdef Q_OS_WIN
+  void occupiedShortcutRelease() {
+    QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+F7");
+    QSettings().setValue("screenRecord/key", "Ctrl+Alt+Shift+F8");
+    QWidget owner;
+    AppSettings settings(&owner);
+    const auto original = settings.values();
+    const QKeySequence busy("Ctrl+Shift+M");
+    GlobalShortcut occupier;
+    bool alreadyOccupied = false;
+    QVERIFY(occupier.setSequence(busy, &alreadyOccupied) || alreadyOccupied);
+    AppSettingsDialog editor(&settings, true, nullptr);
+    editor.setModal(true);
+    editor.show();
+    auto* shot = editor.findChild<QLineEdit*>("screenshotKey");
+    auto* record = editor.findChild<QLineEdit*>("recordingKey");
+    auto* message = editor.findChild<QLabel*>("settingsWarning");
+    QVERIFY(shot && record && message);
+    record->setFocus();
+    QVERIFY(QTest::qWaitForWindowActive(&editor));
+    QTRY_VERIFY(record->hasFocus());
+    const auto hwnd = reinterpret_cast<HWND>(editor.winId());
+    // Replay just the unpaired releases in this dialog. Do not send a
+    // system shortcut to any other application or change the keyboard state.
+    const auto release = [hwnd](int vk) {
+      SendMessageW(hwnd, WM_KEYUP, vk, LPARAM(0xc0000001));
+    };
+    const auto releaseChord = [&] {
+      release(VK_SHIFT);
+      release(VK_CONTROL);
+      release('M');
+    };
+    releaseChord();
+    QTRY_COMPARE(record->text(), busy.toString(QKeySequence::NativeText));
+    QVERIFY(message->isVisible() && message->text().contains(record->text()));
+    QCOMPARE(shot->text(), original.screenshot.toString(QKeySequence::NativeText));
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI")) {
+      const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
+      QVERIFY(editor.grab().save(images.filePath("occupied-m.png")));
+    }
+    QTest::keyClick(record, Qt::Key_F8, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(!message->isVisible());
+    // If the user changes fields before deferred validation, discard the edit.
+    releaseChord();
+    shot->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(shot->text(), original.screenshot.toString(QKeySequence::NativeText));
+    QCOMPARE(record->text(), original.recording.toString(QKeySequence::NativeText));
+    editor.reject();
+    QCOMPARE(settings.values().recording, original.recording);
+  }
+
+  void occupiedShortcutEntry() {
+    if (qEnvironmentVariable("ASTERVIEWX_TEST_HOTKEYS") != "1")
+      QSKIP("Requires Ctrl+Shift+K in the test shortcut editor");
+    QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+F7");
+    QSettings().setValue("screenRecord/key", "Ctrl+Alt+Shift+F8");
+    const QKeySequence busy("Ctrl+Shift+K");
+    GlobalShortcut occupier;
+    QVERIFY(occupier.setSequence(busy));
+    QSignalSpy received(&occupier, &GlobalShortcut::triggered);
+    QWidget owner;
+    AppSettings settings(&owner);
+    AppSettingsDialog editor(&settings, true, nullptr);
+    editor.setWindowTitle("AsterViewX occupied shortcut test");
+    editor.setModal(true);
+    editor.show();
+    auto* shot = editor.findChild<QLineEdit*>("screenshotKey");
+    auto* message = editor.findChild<QLabel*>("settingsWarning");
+    auto* save = editor.findChild<QPushButton*>("confirm");
+    QVERIFY(shot && save && message);
+    shot->setFocus();
+    QTRY_COMPARE_WITH_TIMEOUT(received.count(), 1, 45000);
+    QTest::qWait(200);  // The shortcut must remain visible after all keys are up.
+    QCOMPARE(shot->text(), busy.toString(QKeySequence::NativeText));
+    QVERIFY(message->isVisible() && message->text().contains(shot->text()));
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI")) {
+      const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
+      QVERIFY(editor.grab().save(images.filePath("occupied-shortcut.png")));
+    }
+    save->click();
+    QVERIFY(editor.isVisible());
+    QCOMPARE(settings.values().screenshot, QKeySequence("Ctrl+Alt+Shift+F7"));
+    QCOMPARE(QSettings().value("screenshot/key").toString(), QStringLiteral("Ctrl+Alt+Shift+F7"));
+    QVERIFY(occupier.setSequence({}));
+    save->click();
+    QCOMPARE(editor.result(), int(QDialog::Accepted));
+    QVERIFY(settings.registered(busy));
+  }
+
   void digitShortcutDelivery() {
     if (qEnvironmentVariable("ASTERVIEWX_TEST_HOTKEYS") != "1")
       QSKIP("Requires Ctrl+Shift+4 twice, first in the editor and then in a separate process");
