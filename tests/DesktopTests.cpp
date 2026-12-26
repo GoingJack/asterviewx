@@ -11,6 +11,7 @@
 #include <QRandomGenerator>
 #include "GlobalShortcut.h"
 #include "MainWindow.h"
+#include "SingleInstance.h"
 #include "ImageViewerWindow.h"
 #include "PinnedScreenshot.h"
 #include "ScreenshotToolbar.h"
@@ -31,6 +32,7 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QFileDialog>
+#include <QFileOpenEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -38,6 +40,7 @@
 #include <QRadioButton>
 #include <QLabel>
 #include <QProcess>
+#include <QPointer>
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QMessageBox>
@@ -162,6 +165,317 @@ class DesktopTests final : public QObject {
     settings.setValue("paths/movies", media);
     settings.setValue("player/autoPlay", false);
     settings.setValue("player/volume", 0);
+  }
+
+  void minimumWindowSize() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    for (const bool expanded : {false, true, false}) {
+      if (window.playlistPanel_->isVisible() != expanded) window.togglePlaylistPanel();
+      const int expected = 640 + (expanded ? window.playlistPanel_->minimumWidth() + 1 : 0);
+      QCOMPARE(window.minimumWidth(), expected);
+      QVERIFY(window.minimumHeight() >= 440);
+#ifdef Q_OS_WIN
+      // QWidget::resize alone cannot catch a native resize bypassing Qt.
+      const auto hwnd = reinterpret_cast<HWND>(window.winId());
+      MINMAXINFO limits{};
+      SendMessageW(hwnd, WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
+      RECT outer{}, client{};
+      QVERIFY(GetWindowRect(hwnd, &outer) && GetClientRect(hwnd, &client));
+      const auto scale = window.devicePixelRatioF();
+      QCOMPARE(limits.ptMinTrackSize.x - (outer.right - outer.left - client.right),
+               static_cast<LONG>(qRound(expected * scale)));
+      QCOMPARE(limits.ptMinTrackSize.y - (outer.bottom - outer.top - client.bottom),
+               static_cast<LONG>(qRound(window.minimumHeight() * scale)));
+      QVERIFY(SetWindowPos(hwnd, nullptr, 0, 0, 120, 80,
+                           SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+      QVERIFY(GetClientRect(hwnd, &client));
+      QVERIFY(client.right >= qRound(expected * scale));
+      QVERIFY(client.bottom >= qRound(window.minimumHeight() * scale));
+      const auto hit = [&](LONG x, LONG y) {
+        POINT p{x, y};
+        ClientToScreen(hwnd, &p);
+        return static_cast<int>(SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)));
+      };
+      QCOMPARE(hit(1, 1), HTTOPLEFT);
+      QCOMPARE(hit(client.right / 2, 1), HTTOP);
+      QCOMPARE(hit(client.right - 2, 1), HTTOPRIGHT);
+      QCOMPARE(hit(1, client.bottom / 2), HTLEFT);
+      QCOMPARE(hit(client.right - 2, client.bottom / 2), HTRIGHT);
+      QCOMPARE(hit(1, client.bottom - 2), HTBOTTOMLEFT);
+      QCOMPARE(hit(client.right / 2, client.bottom - 2), HTBOTTOM);
+      QCOMPARE(hit(client.right - 2, client.bottom - 2), HTBOTTOMRIGHT);
+#else
+      window.resize(120, 80);
+      QTRY_COMPARE(window.size(), window.minimumSize());
+#endif
+      QTRY_VERIFY(window.videoStack_->width() >= 640);
+    }
+    window.close();
+  }
+
+  void singleInstance() {
+    const auto scope = profile_.path();
+    SingleInstance instance(scope);
+    QCOMPARE(instance.start({}), SingleInstance::Result::Primary);
+    MainWindow window;
+    connect(&instance, &SingleInstance::launchRequested, &window, &MainWindow::handleLaunchRequest);
+    QSignalSpy deliveries(&instance, &SingleInstance::launchRequested);
+    const auto path = profile_.filePath("预览 空格.png");
+    QVERIFY(QFile::copy(":/player-icons/app-mark.png", path));
+    window.showMinimized();
+    QTRY_VERIFY(window.isMinimized());
+    QProcess launcher;
+    launcher.start(QCoreApplication::applicationFilePath(), {"--instance-launch", scope});
+    QTRY_COMPARE(launcher.state(), QProcess::NotRunning);
+    QCOMPARE(launcher.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(launcher.exitCode(), 0);
+    QCOMPARE(deliveries.size(), 1);
+    QVERIFY(window.isVisible() && !window.isMinimized());
+
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+      window.enableSystemTray();
+      QVERIFY(!window.close());
+    } else {
+      window.hide();
+    }
+    QVERIFY(!window.isVisible());
+    launcher.start(QCoreApplication::applicationFilePath(), {"--instance-launch", scope, path});
+    QTRY_COMPARE(launcher.state(), QProcess::NotRunning);
+    QCOMPARE(launcher.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(launcher.exitCode(), 0);
+    QCOMPARE(deliveries.size(), 2);
+    QVERIFY(window.isVisible());
+    QCOMPARE(window.imageViewer_->currentFile(), path);
+    QProcess burst[4];
+    for (auto& process : burst)
+      process.start(QCoreApplication::applicationFilePath(), {"--instance-launch", scope});
+    for (auto& process : burst) {
+      QTRY_COMPARE(process.state(), QProcess::NotRunning);
+      QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+      QCOMPARE(process.exitCode(), 0);
+    }
+    QCOMPARE(deliveries.size(), 6);
+    QCOMPARE(window.imageViewer_->currentFile(), path);
+    const auto opened = profile_.filePath("打开文稿.png");
+    QVERIFY(QFile::copy(path, opened));
+    window.hide();
+    QFileOpenEvent event(opened);
+    QVERIFY(QCoreApplication::sendEvent(qApp, &event));
+    QVERIFY(window.isVisible());
+    QCOMPARE(window.imageViewer_->currentFile(), opened);
+    window.quitting_ = true;
+    window.close();
+  }
+
+  void concurrentLaunch() {
+    // Race the very first start, when a launcher can see a lock before
+    // the winning process has bound its endpoint.
+    QTemporaryDir scope;
+    QVERIFY(scope.isValid());
+    QProcess candidates[4];
+    for (auto& process : candidates) {
+      process.start(QCoreApplication::applicationFilePath(), {"--instance-candidate", scope.path()});
+    }
+    auto runningCount = [&] {
+      int count = 0;
+      for (auto& process : candidates)
+        if (process.state() != QProcess::NotRunning) ++count;
+      return count;
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(runningCount(), 1, 8000);
+    QProcess* owner = nullptr;
+    for (auto& process : candidates) {
+      if (process.state() != QProcess::NotRunning) {
+        owner = &process;
+      } else {
+        QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(process.exitCode(), 0);
+      }
+    }
+    QVERIFY(owner);
+    // This isolated helper has no media or settings. Simulate a crash
+    // so that Qt must recover the lock without a normal destructor.
+    owner->kill();
+    QVERIFY(owner->waitForFinished(3000));
+    SingleInstance recovered(scope.path());
+    QCOMPARE(recovered.start({}), SingleInstance::Result::Primary);
+  }
+
+  void independentImages() {
+    const auto file = profile_.filePath("可重复预览.png");
+    QImage pixels(320, 180, QImage::Format_RGB32);
+    pixels.fill(QColor("#3561b2"));
+    QVERIFY(pixels.save(file));
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(!window.openPreviewAction_->isEnabled());
+    window.openMediaFiles({file});
+    QVERIFY(window.openPreviewAction_->isEnabled());
+    QCOMPARE(window.openPreviewAction_->shortcut(), QKeySequence(QKeySequence::New));
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QTest::keySequence(&window, QKeySequence::New);
+    QCOMPARE(window.previews_.size(), 1);
+    QPointer<CommonWindow> first = *window.previews_.begin();
+    QVERIFY(first->isVisible() && !first->parentWidget());
+    auto* image = first->findChild<ImageViewerWindow*>();
+    QVERIFY(image);
+    QCOMPARE(image->currentFile(), file);
+    QVERIFY(!first->findChild<PlaylistPanel*>());
+    image->rotateRight();
+    QCOMPARE(image->renderedImage().size(), pixels.size().transposed());
+    QCOMPARE(window.imageViewer_->renderedImage().size(), pixels.size());
+    auto* another = first->findChild<QAction*>("openInNewWindow");
+    QVERIFY(another);
+    another->trigger();
+    QCOMPARE(window.previews_.size(), 2);
+    window.hide();
+    for (auto* preview : window.previews_) QVERIFY(preview->isVisible());
+    first->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(first));
+    QTest::keySequence(first, QKeySequence::Close);
+    QTRY_VERIFY(!first);
+    QCOMPARE(window.previews_.size(), 1);
+    QPointer<CommonWindow> second = *window.previews_.begin();
+    QCOMPARE(second->findChild<ImageViewerWindow*>()->renderedImage().size(), pixels.size());
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty()) {
+      QTest::qWait(100);
+      QVERIFY(second->grab().save(QDir(screenshots).filePath("independent-image.png")));
+    }
+    window.show();
+    for (int i = 0; i < 9; ++i) window.openPreviewAction_->trigger();
+    QCOMPARE(window.previews_.size(), 10);
+    window.close();
+    QTRY_VERIFY(window.previews_.isEmpty());
+    QVERIFY(!second);
+  }
+
+  void previewMenus() {
+    const auto first = profile_.filePath("主窗口.png");
+    const auto second = profile_.filePath("独立窗口.png");
+    QVERIFY(QFile::copy(":/player-icons/app-mark.png", first));
+    QVERIFY(QFile::copy(":/player-icons/app-mark.png", second));
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openMediaFiles({first, second});
+    window.togglePlaylistPanel();
+    auto* panel = window.playlistPanel_;
+    auto* list = panel->view();
+    auto* tree = panel->findChild<QTreeView*>();
+    QVERIFY(list && tree);
+    const auto chooseNewWindow = [&](QAbstractItemView* view, const QModelIndex& item) {
+      const auto rect = view->visualRect(item);
+      QVERIFY(!rect.isEmpty());
+      QTimer::singleShot(0, view, [] {
+        auto* menu = qobject_cast<AppMenu*>(QApplication::activePopupWidget());
+        if (!menu) return;
+        for (auto* action : menu->actions()) {
+          if (action->text() != PlaylistPanel::tr("Open in new window")) continue;
+          menu->setActiveAction(action);
+          QTest::keyClick(menu, Qt::Key_Return);
+          return;
+        }
+        menu->close();
+      });
+      emit view->customContextMenuRequested(rect.center());
+    };
+    QTRY_VERIFY(list->isVisible());
+    chooseNewWindow(list, list->model()->index(1, 0));
+    QCOMPARE(window.previews_.size(), 1);
+    for (auto* button : panel->findChildren<QPushButton*>("browseTab"))
+      if (button->text() == PlaylistPanel::tr("Folders")) button->click();
+    QTRY_VERIFY(tree->isVisible());
+    tree->expandAll();
+    const auto folder = tree->model()->index(0, 0);
+    chooseNewWindow(tree, tree->model()->index(1, 0, folder));
+    QCOMPARE(window.previews_.size(), 2);
+    for (auto* preview : window.previews_)
+      QCOMPARE(preview->findChild<ImageViewerWindow*>()->currentFile(), second);
+    QCOMPARE(window.imageViewer_->currentFile(), first);
+    window.close();
+  }
+
+  void independentVideos() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const QDir fixtures(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    const auto red = fixtures.absoluteFilePath("红色.mp4");
+    const auto blue = fixtures.absoluteFilePath("蓝色.mp4");
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openMediaFiles({red, blue});
+    QTRY_VERIFY(window.canCaptureVideoFrame() && window.positionSlider_->maximum() > 9000);
+    window.showPausedVideoFrameAt(5000);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    window.saveSettings();
+    AppMenu menu(&window);
+    window.populateVideoMenu(menu);
+    QVERIFY(menu.actions().contains(window.openPreviewAction_));
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QTest::keySequence(&window, QKeySequence::New);
+    QCOMPARE(window.previews_.size(), 1);
+    QPointer<MainWindow> first = qobject_cast<MainWindow*>(*window.previews_.begin());
+    QVERIFY(first && first->isVisible() && !first->parentWidget());
+    QVERIFY(!first->tray_ && !first->settings_ && !first->playlistPanel_);
+    QVERIFY(!first->recordButton_->isVisible());
+    QCOMPARE(first->selectedVideoFile(), red);
+    QVERIFY(first->windowTitle() != window.windowTitle());
+    QTRY_VERIFY(first->canCaptureVideoFrame() && first->positionSlider_->maximum() > 9000);
+    QVERIFY(qAbs(first->positionSlider_->value() - 5000) < 100);
+    QVERIFY(!first->engine_.isPlaying());
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty()) {
+      first->resize(first->minimumSize());
+      first->showControlsTemporarily();
+      QTest::qWait(220);
+      QVERIFY(first->grab().save(QDir(screenshots).filePath("independent-video.png")));
+    }
+    first->togglePlayback();
+    QTRY_VERIFY(first->engine_.isPlaying() && first->engine_.time() > 5100);
+    first->openPreviewAction_->trigger();
+    QCOMPARE(window.previews_.size(), 2);
+    QPointer<MainWindow> second;
+    for (auto* preview : window.previews_) {
+      if (preview != first) second = qobject_cast<MainWindow*>(preview);
+    }
+    QVERIFY(second);
+    QTRY_VERIFY(second->canCaptureVideoFrame());
+    QVERIFY(first->engine_.isPlaying());
+    QVERIFY(!second->engine_.isPlaying());
+    second->togglePlayback();
+    QTRY_VERIFY(second->engine_.isPlaying() && first->engine_.isPlaying());
+    QVERIFY(!window.engine_.isPlaying());
+    QCOMPARE(window.positionSlider_->value(), 5000);
+    first->close();
+    QTRY_VERIFY(!first);
+    QVERIFY(second->engine_.isPlaying());
+    second->togglePlayback();
+    QTRY_VERIFY(!second->engine_.isPlaying());
+    second->volumeSlider_->setValue(18);
+    QCOMPARE(window.volumeSlider_->value(), 0);
+    second->saveSettings();
+    QCOMPARE(QSettings().value("playlist/items/size").toInt(), 2);
+    QCOMPARE(QSettings().value("player/volume").toInt(), 0);
+    emit window.playlistPanel_->openInNewWindowRequested(blue);
+    QCOMPARE(window.previews_.size(), 2);
+    QCOMPARE(window.selectedVideoFile(), red);
+    for (auto* preview : window.previews_) {
+      if (preview == second) continue;
+      auto* other = qobject_cast<MainWindow*>(preview);
+      QVERIFY(other);
+      QCOMPARE(other->selectedVideoFile(), blue);
+      QTRY_VERIFY(other->canCaptureVideoFrame());
+    }
+    window.close();
+    QTRY_VERIFY(window.previews_.isEmpty());
+    QVERIFY(!second);
   }
 
   void libraryLayout() {
@@ -2076,6 +2390,16 @@ int main(int argc, char** argv) {
   configureDesktop();
   QApplication app(argc, argv);
   configureInterface();
+  const auto mode = app.arguments().value(1);
+  if (mode == "--instance-launch" || mode == "--instance-candidate") {
+    SingleInstance instance(app.arguments().value(2));
+    const auto result = instance.start(app.arguments().mid(3));
+    if (result == SingleInstance::Result::Primary && mode == "--instance-candidate") {
+      QTimer::singleShot(12000, &app, &QCoreApplication::quit);
+      return app.exec();
+    }
+    return result == SingleInstance::Result::Forwarded ? 0 : 2;
+  }
   if (app.arguments().contains("--hotkey-target")) {
     QLabel target("AsterViewX global shortcut test\n\n" +
                   app.arguments().value(2, "Ctrl + Shift + A   /   R   /   R"));

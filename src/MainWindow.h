@@ -52,6 +52,8 @@ class MainWindow final : public CommonWindow {
 
  public:
   explicit MainWindow(QWidget* parent = nullptr);
+  ~MainWindow() override;
+  void handleLaunchRequest(const QStringList& files);
   void openMediaFiles(const QStringList& files);
   void enableSystemTray();
 
@@ -98,6 +100,18 @@ class MainWindow final : public CommonWindow {
   void openAppSettings();
 
  private:
+  // A detached video uses the same playback pipeline and transport controls
+  // with a single-file model and no application services or saved library.
+  MainWindow(MainWindow& owner, const MainWindow& source, const QString& video);
+  static QAction* createPreviewAction(QWidget* window);
+  void setVideoTitle(const QString& file);
+  void openIndependentPreview(const QString& file);
+  void openImagePreview(const QString& file, QWidget* source);
+  void showPreviewWindow(CommonWindow* window, QWidget* source);
+  void buildWelcomePage();
+  void buildLibraryControls();
+  void connectRecordingSignals();
+  void connectLibrarySignals();
   void buildUi();
   void connectSignals();
   void showPlayer();
@@ -164,6 +178,9 @@ class MainWindow final : public CommonWindow {
   void loadSavedScreenshots();
   void loadSavedRecordings();
 
+  MainWindow* previewOwner_ = nullptr;
+  QSet<CommonWindow*> previews_;
+  QAction* openPreviewAction_ = nullptr;
   VideoEngine engine_;
   ScreenRecorderService screenRecorder_;
   ScreenSelectionOverlay* screenSelectionOverlay_ = nullptr;

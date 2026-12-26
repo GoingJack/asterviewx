@@ -50,6 +50,7 @@ class PlaylistPanel final : public QWidget {
   void addFilesRequested();
   void addFolderRequested();
   void previewRequested(int row);
+  void openInNewWindowRequested(const QString& path);
   void playRequested(int row);
   void removeRequested(const QModelIndexList& indexes);
   void clearRequested();

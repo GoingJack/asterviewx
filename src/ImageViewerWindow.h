@@ -16,7 +16,9 @@ class ImageViewerWindow final : public QWidget {
   Q_OBJECT
 
  public:
-  explicit ImageViewerWindow(QWidget* parent = nullptr);
+  enum class Mode { Library, Standalone };
+  explicit ImageViewerWindow(QWidget* parent = nullptr, QAction* openPreview = nullptr,
+                             Mode mode = Mode::Library);
 
   void showImage(const QString& path, int position, int count);
   void clearImage();

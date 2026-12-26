@@ -301,9 +301,7 @@ VideoFramePtr VideoPreviewLoader::decode(const QString& path, qint64 timeUs, int
   return {};
 }
 
-VideoPreviewLoader::VideoPreviewLoader(QObject* parent) : QThread(parent) {
-  start(QThread::LowPriority);
-}
+VideoPreviewLoader::VideoPreviewLoader(QObject* parent) : QThread(parent) {}
 VideoPreviewLoader::~VideoPreviewLoader() {
   shutdown();
 }
@@ -311,6 +309,8 @@ VideoPreviewLoader::~VideoPreviewLoader() {
 void VideoPreviewLoader::request(const QString& path, qint64 timeMs, quint64 requestId,
                                  const QSize& maximumSize) {
   QMutexLocker lock(&mutex_);
+  if (stopping_) return;
+  if (!isRunning()) start(QThread::LowPriority);
   request_ = {path, timeMs * 1000, 0, requestId, maximumSize};
   cancelled_ = true;
   hasRequest_ = true;
@@ -320,6 +320,8 @@ void VideoPreviewLoader::request(const QString& path, qint64 timeMs, quint64 req
 void VideoPreviewLoader::requestStep(const QString& path, qint64 fromUs, int direction,
                                      quint64 requestId) {
   QMutexLocker lock(&mutex_);
+  if (stopping_) return;
+  if (!isRunning()) start(QThread::LowPriority);
   request_ = {path, fromUs, direction, requestId, {}};
   cancelled_ = true;
   hasRequest_ = true;

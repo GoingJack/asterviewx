@@ -9,7 +9,7 @@
 
 namespace {
 bool reserved(const QKeySequence& key) {
-  for (const auto standard : {QKeySequence::Open, QKeySequence::Find, QKeySequence::Save,
+  for (const auto standard : {QKeySequence::New, QKeySequence::Open, QKeySequence::Find, QKeySequence::Save,
                               QKeySequence::SaveAs, QKeySequence::Copy, QKeySequence::Cut,
                               QKeySequence::Paste, QKeySequence::SelectAll, QKeySequence::Undo,
                               QKeySequence::Redo, QKeySequence::Quit, QKeySequence::Close}) {

@@ -64,6 +64,10 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 
 可在下面的倍速测试命令中追加界面用例名。这些用例均使用临时配置。
 
+- `minimumWindowSize` 覆盖主窗口收起、展开、再次收起侧栏，Windows 下检查实际的 `WM_GETMINMAXINFO` 并尝试将原生窗口缩到 120 × 80，再验证四边及四角的拖动命中区域。可设置 `QT_SCALE_FACTOR` 验证不同缩放倍率。
+- `singleInstance` 启动独立进程唤起最小化和隐藏的窗口，转发带空格的中文路径，并发启动四次检查请求是否各送达一次。`concurrentLaunch` 让四个进程同时首次启动，检查只有一个主实例，并验证异常退出后可重新获取锁。使用临时目录隔离测试和正式应用。
+- `independentImages`、`previewMenus`、`independentVideos` 验证工具栏快捷键、列表和文件夹右键菜单、同一张图同时打开十个窗口、同一视频同时播放、静音与进度隔离、关闭和资源回收。视频测试需要 `ASTERVIEWX_TEST_MEDIA`。
+
 - `libraryLayout` 检查拖放提示、长文件名、搜索空状态和侧栏恢复。
 - `librarySearchWidth` 在常规和最窄窗口下检查图片、视频和文件夹搜索。输入、筛选到一条或零条结果、点击清除、按退格或 Esc 时，侧栏、播放区、搜索框、排序框和列表内容区的位置与大小都应保持不变。
 - `captureShortcutSettings` 检查快捷键、保留键、应用内回退与重启恢复，也检查关闭到托盘默认启用、手动禁用后重启仍生效。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖旧版未勾选全局的配置自动注册、两组快捷键互换、保存失败回退、启动冲突和重试。

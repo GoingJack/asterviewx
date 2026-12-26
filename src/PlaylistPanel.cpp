@@ -604,6 +604,8 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
             AppMenu menu(this);
             menu.addAction(imageListActive_ ? tr("Open") : tr("Play"), this,
                            [this, row] { emit playRequested(row); });
+            menu.addAction(QIcon(":/player-icons/new-window.svg"), tr("Open in new window"),
+                           this, [this, path] { emit openInNewWindowRequested(path); });
             const bool favorite = model_->isFavorite(row);
             menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),
                            this, [this, row, favorite] {
@@ -965,6 +967,8 @@ void PlaylistPanel::showContextMenu(const QPoint& position) {
   if (!index.isValid()) return;
   AppMenu menu(this);
   menu.addAction(imageListActive_ ? tr("Open") : tr("Play"), this, [this, index] { emit playRequested(index.row()); });
+  menu.addAction(QIcon(":/player-icons/new-window.svg"), tr("Open in new window"),
+                 this, [this, path = model_->fileAt(index.row())] { emit openInNewWindowRequested(path); });
   const bool favorite = model_->isFavorite(index.row());
   menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),
                  this, [this, index, favorite] {

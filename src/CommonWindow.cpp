@@ -262,11 +262,15 @@ bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
     if (resizingEdges_ != NoEdge) {
       QRect next = pressGeometry_;
       const QPoint delta = global - pressGlobalPosition_;
-      if (resizingEdges_ & LeftEdge) next.setLeft(next.left() + delta.x());
-      if (resizingEdges_ & RightEdge) next.setRight(next.right() + delta.x());
-      if (resizingEdges_ & TopEdge) next.setTop(next.top() + delta.y());
-      if (resizingEdges_ & BottomEdge) next.setBottom(next.bottom() + delta.y());
-      if (next.width() >= minimumWidth() && next.height() >= minimumHeight()) setGeometry(next);
+      if (resizingEdges_ & LeftEdge)
+        next.setLeft(std::min(next.left() + delta.x(), next.right() - minimumWidth() + 1));
+      if (resizingEdges_ & RightEdge)
+        next.setWidth(std::max(minimumWidth(), next.width() + delta.x()));
+      if (resizingEdges_ & TopEdge)
+        next.setTop(std::min(next.top() + delta.y(), next.bottom() - minimumHeight() + 1));
+      if (resizingEdges_ & BottomEdge)
+        next.setHeight(std::max(minimumHeight(), next.height() + delta.y()));
+      setGeometry(next);
       return true;
     }
     if (dragging_) {
@@ -392,6 +396,19 @@ bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
     const HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
     MONITORINFO monitorInfo{sizeof(MONITORINFO)};
     if (info && monitor && GetMonitorInfo(monitor, &monitorInfo)) {
+      // Handling this message bypasses Qt's minimum-size calculation. Windows
+      // tracks the outer frame in physical pixels, Qt constrains the client area.
+      const auto scale = devicePixelRatioF();
+      LONG minWidth = qRound(minimumWidth() * scale);
+      LONG minHeight = qRound(minimumHeight() * scale);
+      RECT outer{}, client{};
+      if (!IsIconic(msg->hwnd) && GetWindowRect(msg->hwnd, &outer) &&
+          GetClientRect(msg->hwnd, &client)) {
+        minWidth += std::max(0L, outer.right - outer.left - client.right);
+        minHeight += std::max(0L, outer.bottom - outer.top - client.bottom);
+      }
+      info->ptMinTrackSize.x = std::max(info->ptMinTrackSize.x, minWidth);
+      info->ptMinTrackSize.y = std::max(info->ptMinTrackSize.y, minHeight);
       const RECT& work = monitorInfo.rcWork;
       const RECT& screen = monitorInfo.rcMonitor;
       info->ptMaxPosition.x = work.left - screen.left;
@@ -405,6 +422,13 @@ bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
 
   if (msg->message == WM_NCCALCSIZE) {
     *result = 0;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    // Qt 6 treats a frameless window's outer rect as its client rect. Leaving
+    // a second frame here clips the right/bottom edges and makes even a valid
+    // resize to minimumSize() disagree with Windows. WM_NCHITTEST below still
+    // provides all eight native resize handles.
+    return true;
+#else
     if (!msg->wParam) return true;
 
     auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
@@ -424,6 +448,7 @@ bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
     params->rgrc[0].top = originalTop;
     *result = 0;
     return true;
+#endif
   }
 
   if (msg->message == WM_NCHITTEST && !isMaximized() && !isFullScreen()) {
@@ -437,7 +462,7 @@ bool CommonWindow::nativeEvent(const QByteArray& eventType, void* message,
     // hit area than the visible DWM border makes every edge easy to acquire
     // without involving Qt mouse tracking.
     const int border = std::max(qRound(kResizeBorder * scale),
-                                GetSystemMetrics(SM_CXSIZEFRAME));
+                                GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER));
     const bool left = point.x >= clientRect.left && point.x < border;
     const bool right = point.x < clientRect.right &&
                        point.x >= clientRect.right - border;

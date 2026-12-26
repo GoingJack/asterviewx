@@ -2,6 +2,10 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN">
 <context>
+  <name>SingleInstance</name>
+  <message><source>Could not contact AsterViewX. Please try again.</source><translation>暂时无法连接到 AsterViewX，请稍后再试。</translation></message>
+</context>
+<context>
   <name>CommonWindow</name>
   <message><source>Minimize</source><translation>最小化</translation></message>
   <message><source>Maximize</source><translation>最大化</translation></message>
@@ -10,6 +14,7 @@
 </context>
 <context>
   <name>PlaylistPanel</name>
+  <message><source>Open in new window</source><translation>在独立窗口打开</translation></message>
   <message><source>Videos</source><translation>视频</translation></message>
   <message><source>Images</source><translation>图片</translation></message>
   <message><source>All</source><translation>全部</translation></message>
@@ -93,6 +98,9 @@
 </context>
 <context>
   <name>MainWindow</name>
+  <message><source>%1 — AsterViewX Preview</source><translation>%1 — AsterViewX 独立预览</translation></message>
+  <message><source>Open in new window</source><translation>在独立窗口打开</translation></message>
+  <message><source>File unavailable: %1</source><translation>文件不可用：%1</translation></message>
   <message><source>Application settings</source><translation>应用设置</translation></message>
   <message><source>Application settings…</source><translation>应用设置…</translation></message>
   <message><source>Show player</source><translation>显示主窗口</translation></message>

@@ -7,9 +7,7 @@ extern "C" {
 #include <libavutil/rational.h>
 }
 
-VideoMetadataLoader::VideoMetadataLoader(QObject* parent) : QThread(parent) {
-  start(QThread::LowPriority);
-}
+VideoMetadataLoader::VideoMetadataLoader(QObject* parent) : QThread(parent) {}
 VideoMetadataLoader::~VideoMetadataLoader() { shutdown(); }
 
 void VideoMetadataLoader::request(const QString& path) {
@@ -17,6 +15,7 @@ void VideoMetadataLoader::request(const QString& path) {
   if (stopping_ || path.isEmpty() || queuedPaths_.contains(path)) return;
   queuedPaths_.insert(path);
   paths_.push_back(path);
+  if (!isRunning()) start(QThread::LowPriority);
   pending_.wakeOne();
 }
 

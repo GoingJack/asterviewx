@@ -11,11 +11,11 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
-find_package(Qt6 QUIET COMPONENTS Widgets OpenGL OpenGLWidgets)
+find_package(Qt6 QUIET COMPONENTS Widgets OpenGL OpenGLWidgets Network)
 if(Qt6_FOUND)
   set(QT_PACKAGE Qt6)
 else()
-  find_package(Qt5 5.12 REQUIRED COMPONENTS Widgets OpenGL)
+  find_package(Qt5 5.12 REQUIRED COMPONENTS Widgets OpenGL Network)
   set(QT_PACKAGE Qt5)
 endif()
 
@@ -42,8 +42,11 @@ add_library(asterviewx_core STATIC
   src/CommonWindow.cpp
   src/CommonWindow.h
   src/MainWindow.cpp
+  src/MainWindowPreview.cpp
   src/MainWindowTray.cpp
   src/MainWindow.h
+  src/SingleInstance.cpp
+  src/SingleInstance.h
   src/ImageViewerWindow.cpp
   src/ImageViewerWindow.h
   src/FolderScanner.cpp
@@ -182,6 +185,7 @@ if(MSVC)
 endif()
 target_link_libraries(asterviewx_core PUBLIC
   ${QT_PACKAGE}::Widgets
+  ${QT_PACKAGE}::Network
   ${QT_PACKAGE}::OpenGL
   LibVLC::LibVLC
   FFmpeg::avcodec

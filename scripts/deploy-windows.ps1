@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $Destination = (Resolve-Path -LiteralPath $Destination).Path
 $major = if (Test-Path -LiteralPath (Join-Path $QtRoot 'bin\Qt6Core.dll')) { '6' } else { '5' }
 $suffix = if ($Configuration -eq 'Debug') { 'd' } else { '' }
-$modules = 'Core', 'Gui', 'Widgets', 'Svg', 'OpenGL'
+$modules = 'Core', 'Gui', 'Widgets', 'Svg', 'OpenGL', 'Network'
 if ($major -eq '6') { $modules += 'OpenGLWidgets' }
 if (Test-Path -LiteralPath (Join-Path $Destination 'asterviewx_tests.exe')) { $modules += 'Test' }
 

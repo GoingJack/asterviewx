@@ -2,11 +2,13 @@
 
 #include "AppMenu.h"
 #include "AppSettings.h"
+#include "ScreenSelectionOverlay.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QPainter>
 #include <QSystemTrayIcon>
+#include <QTimer>
 
 namespace {
 using State = ScreenRecorderService::State;
@@ -106,6 +108,23 @@ void MainWindow::updateTray() {
   traySettings_->setEnabled(idle);
   trayQuit_->setEnabled(ready);
   trayQuit_->setText(active ? tr("Save recording and quit") : tr("Quit AsterViewX"));
+}
+
+void MainWindow::handleLaunchRequest(const QStringList& files) {
+  if (quitting_ || closeWhenSaved_) return;
+  // Don't expose the player while the desktop is being captured or a
+  // selection is in progress. Deliver the request when selection finishes.
+  const auto retry = [this, files] { handleLaunchRequest(files); };
+  if (screenshotStarting_) {
+    QTimer::singleShot(250, this, retry);
+    return;
+  }
+  if (screenSelectionOverlay_ && !screenRecorder_.isActive()) {
+    connect(screenSelectionOverlay_, &QObject::destroyed, this, retry, Qt::QueuedConnection);
+    return;
+  }
+  showPlayer();
+  if (!files.isEmpty()) openMediaFiles(files);
 }
 
 void MainWindow::showPlayer() {

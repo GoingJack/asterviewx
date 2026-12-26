@@ -1,4 +1,5 @@
 #include "ImageViewerWindow.h"
+#include "AppMenu.h"
 #include "MediaFiles.h"
 
 #include <QAction>
@@ -25,7 +26,8 @@
 
 #include <cmath>
 
-ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
+ImageViewerWindow::ImageViewerWindow(QWidget* parent, QAction* openPreview, Mode mode)
+    : QWidget(parent) {
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(0);
@@ -42,7 +44,10 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   };
   previousAction_ = addIconAction(":/player-icons/image-previous.svg", tr("Previous image"), &ImageViewerWindow::previousImage);
   nextAction_ = addIconAction(":/player-icons/image-next.svg", tr("Next image"), &ImageViewerWindow::nextImage);
-  toolbar->addSeparator();
+  const bool library = mode == Mode::Library;
+  previousAction_->setVisible(library);
+  nextAction_->setVisible(library);
+  if (library) toolbar->addSeparator();
   addIconAction(":/player-icons/zoom-out.svg", tr("Zoom out"), &ImageViewerWindow::zoomOut);
   addIconAction(":/player-icons/zoom-in.svg", tr("Zoom in"), &ImageViewerWindow::zoomIn);
   zoomLabel_ = new QLabel(toolbar);
@@ -59,14 +64,17 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   copyAction_ = addIconAction(":/player-icons/copy.svg", tr("Copy image"), &ImageViewerWindow::copyImage);
   saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save a copy of the original"), &ImageViewerWindow::saveImageAs);
   exportAction_ = addIconAction(":/player-icons/capture.svg", tr("Export rotated image or current GIF frame…"), &ImageViewerWindow::exportImage);
-  addIconAction(":/player-icons/folder.svg", tr("Open images"), &ImageViewerWindow::openImages);
+  if (library)
+    addIconAction(":/player-icons/folder.svg", tr("Open images"), &ImageViewerWindow::openImages);
   auto* spacer = new QWidget(toolbar);
   spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   toolbar->addWidget(spacer);
-  QAction* mediaListAction = toolbar->addAction(
-      QIcon(":/player-icons/playlist.svg"), tr("Media list"));
-  connect(mediaListAction, &QAction::triggered,
-          this, &ImageViewerWindow::mediaListRequested);
+  if (openPreview) toolbar->addAction(openPreview);
+  if (library) {
+    QAction* mediaListAction = toolbar->addAction(
+        QIcon(":/player-icons/playlist.svg"), tr("Media list"));
+    connect(mediaListAction, &QAction::triggered, this, &ImageViewerWindow::mediaListRequested);
+  }
   layout->addWidget(toolbar);
 
   scene_ = new QGraphicsScene(this);
@@ -86,6 +94,18 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   view_->setResizeAnchor(QGraphicsView::AnchorViewCenter);
   view_->setDragMode(QGraphicsView::ScrollHandDrag);
   view_->viewport()->installEventFilter(this);
+  view_->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(view_, &QWidget::customContextMenuRequested, this, [this, openPreview](const QPoint& pos) {
+    AppMenu menu(this);
+    if (openPreview) {
+      menu.addAction(openPreview);
+      menu.addSeparator();
+    }
+    menu.addAction(copyAction_);
+    menu.addAction(saveAction_);
+    menu.addAction(exportAction_);
+    menu.exec(view_->viewport()->mapToGlobal(pos));
+  });
   layout->addWidget(view_, 1);
 
   auto* footer = new QFrame(this);
