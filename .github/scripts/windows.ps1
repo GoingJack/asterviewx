@@ -21,6 +21,9 @@ Install-MediaArchive 'https://github.com/GyanD/codexffmpeg/releases/download/7.1
 
 $vlc = Join-Path $deps 'vlc-3.0.23'
 $ffmpeg = Join-Path $deps 'ffmpeg-7.1.1-full_build-shared'
+$env:ASTERVIEWX_TEST_MEDIA = Join-Path $env:RUNNER_TEMP 'fixtures'
+python tests/make_media.py $env:ASTERVIEWX_TEST_MEDIA --ffmpeg "$ffmpeg\bin\ffmpeg.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Could not generate test media' }
 & ./scripts/build-windows.ps1 -QtRoot $env:QT_ROOT_DIR -VlcRoot $vlc -FfmpegRoot $ffmpeg -Test -Package
 if ($LASTEXITCODE -ne 0) { throw 'Windows build or tests failed' }
 

@@ -74,7 +74,7 @@ open build/mac/asterviewx.app
 
 [Release packages](../.github/workflows/release.yml) 使用三个独立的 GitHub 托管环境构建。Windows 和 macOS 使用 Qt 6，Ubuntu 24.04 使用系统提供的 Qt 5 和媒体库。
 
-1. 更新 `CMakeLists.txt` 中的项目版本并推送到主分支。在 **Actions → Release packages → Run workflow** 选择分支试构建。手动运行只生成保留 5 天的构建产物。
+1. 更新 `CMakeLists.txt` 中的项目版本并推送到主分支。在 **Actions → Release packages → Run workflow** 选择分支和目标平台试构建，默认构建全部平台。手动运行只生成保留 5 天的构建产物。
 2. 在 **Releases → Draft a new release** 选择已验证的提交，创建对应标签（如 `v1.0.0`），填写说明并发布。工作流监听 [release.published](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)，草稿和单独推送标签不会触发。
 3. 三个平台都通过检查后，工作流会把下列文件上传到对应版本。只有上传任务需要 `contents: write`，使用仓库自带的 `GITHUB_TOKEN`。如遇临时故障，在该次运行中选择 **Re-run failed jobs**。重新执行上传会覆盖该版本中的同名文件。
 
