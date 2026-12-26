@@ -106,6 +106,12 @@ for library_family in avcodec avformat avutil swscale swresample; do
 done
 ditto "$vlc_plugin_dir" "$plugins_dir/vlc"
 
+# VLC's standalone interface and notification modules require Sparkle and
+# Growl. AsterViewX uses its own UI and the separate macOS video output.
+# Let libVLC discover the deployed set instead of loading VLC.app's cache.
+rm -f -- "$plugins_dir/vlc/libmacosx_plugin.dylib" \
+  "$plugins_dir/vlc/libosx_notifications_plugin.dylib" "$plugins_dir/vlc/plugins.dat"
+
 # install_name_tool must be able to update copied, potentially read-only SDK
 # binaries. Symlink targets are included by the find command below.
 find "$frameworks_dir" "$plugins_dir" -type f -exec chmod u+w {} \;
@@ -192,13 +198,21 @@ bad_dependencies=$(
   find "$output_app/Contents/MacOS" "$frameworks_dir" "$plugins_dir" -type f | \
   while IFS= read -r binary; do
     is_macho "$binary" || continue
-    otool -L "$binary" | awk '/^[[:space:]]/{print $1}' | \
-      grep -E '^(/Users/|/opt/homebrew/|/usr/local/|/Applications/)' || true
+    otool -L "$binary" | awk '/^[[:space:]]/{print $1}' | while IFS= read -r dependency; do
+      case "$dependency" in
+        /System/*|/usr/lib/*) continue ;;
+        @rpath/*) target="$frameworks_dir/${dependency#@rpath/}" ;;
+        @executable_path/*) target="$output_app/Contents/MacOS/${dependency#@executable_path/}" ;;
+        @loader_path/*) target="${binary%/*}/${dependency#@loader_path/}" ;;
+        *) echo "$binary: $dependency"; continue ;;
+      esac
+      if [ ! -e "$target" ]; then echo "$binary: $dependency"; fi
+    done
   done | sort -u
 )
 if [ -n "$bad_dependencies" ]; then
   echo "$bad_dependencies" >&2
-  fail "Bundle still contains non-system absolute dependencies."
+  fail "Bundle contains unresolved or non-portable dependencies."
 fi
 
 echo "Packaged app: $output_app"

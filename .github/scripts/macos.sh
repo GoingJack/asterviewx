@@ -25,6 +25,15 @@ check="$RUNNER_TEMP/check-macos"
 ditto -x -k "$archive" "$check"
 app="$check/AsterViewX.app"
 lipo "$app/Contents/MacOS/asterviewx" -verify_arch arm64
-test -f "$app/Contents/PlugIns/vlc/libdummy_plugin.dylib"
+for plugin in dummy avcodec vout_macosx; do
+  test -f "$app/Contents/PlugIns/vlc/lib${plugin}_plugin.dylib"
+done
 codesign --verify --deep --strict "$app"
 python3 .github/scripts/smoke.py "$app/Contents/MacOS/asterviewx"
+
+# Run deterministic Qt checks without requesting screen or microphone access.
+cmake -S . -B build/package-macos -DBUILD_TESTING=ON
+cmake --build build/package-macos --target asterviewx_tests --parallel "$BUILD_JOBS"
+DYLD_LIBRARY_PATH="$app/Contents/Frameworks" VLC_PLUGIN_PATH="$app/Contents/PlugIns/vlc" \
+  build/package-macos/asterviewx_tests saveSafely writeEncodedImage hardLinkProtection \
+    screenshotPixelsAndUndo screenshotAnnotations audioClockAndMix gifRoundTrip
