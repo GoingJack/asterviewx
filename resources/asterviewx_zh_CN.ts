@@ -81,8 +81,11 @@
 </context>
 <context>
   <name>ScreenSelectionOverlay</name>
+  <message><source>Window</source><translation>窗口</translation></message>
+  <message><source>Control</source><translation>控件</translation></message>
+  <message><source>%1 · %2 × %3 · Click to select · Tab to switch</source><translation>%1 · %2 × %3 · 单击选中 · Tab 切换</translation></message>
   <message><source>Type here</source><translation>输入文字</translation></message>
-  <message><source>Drag to select · C to copy color · Ctrl+A for full screen · Esc to cancel</source><translation>拖动框选 · C 复制色值 · Ctrl+A 全屏 · Esc 取消</translation></message>
+  <message><source>Click to select · Drag for custom area · Tab for windows · C to copy color</source><translation>单击选中 · 拖动框选 · Tab 切换窗口与控件 · C 复制色值</translation></message>
   <message><source>Drag to select a recording area · Esc to cancel</source><translation>拖动选择录屏区域，按 Esc 取消</translation></message>
   <message><source>Preparing…</source><translation>准备中…</translation></message>
   <message><source>Stop recording</source><translation>停止录制</translation></message>

@@ -1,5 +1,6 @@
 #include "ScreenCaptureSource.h"
 #include "AudioEndpoint_win.h"
+#include "WindowsMonitor.h"
 
 #include <Windows.Graphics.Capture.Interop.h>
 #include <d3d11_4.h>
@@ -38,34 +39,6 @@ QString hresultMessage(const QString& prefix, HRESULT result) {
   return QString("%1 (0x%2)")
       .arg(prefix)
       .arg(static_cast<quint32>(result), 8, 16, QLatin1Char('0'));
-}
-
-HMONITOR monitorForScreen(QScreen* screen) {
-  if (screen) {
-    struct MonitorLookup {
-      QString deviceName;
-      HMONITOR result = nullptr;
-    } lookup{screen->name(), nullptr};
-    EnumDisplayMonitors(
-        nullptr, nullptr,
-        [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
-          auto* lookup = reinterpret_cast<MonitorLookup*>(data);
-          MONITORINFOEXW info{};
-          info.cbSize = sizeof(info);
-          if (GetMonitorInfoW(monitor, &info) &&
-              QString::fromWCharArray(info.szDevice)
-                      .compare(lookup->deviceName, Qt::CaseInsensitive) == 0) {
-            lookup->result = monitor;
-            return FALSE;
-          }
-          return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&lookup));
-    if (lookup.result) return lookup.result;
-  }
-  const QRect geometry = screen ? screen->geometry() : QGuiApplication::primaryScreen()->geometry();
-  const POINT center{geometry.x() + geometry.width() / 2, geometry.y() + geometry.height() / 2};
-  return MonitorFromPoint(center, MONITOR_DEFAULTTONULL);
 }
 
 class WindowsCapture final : public ScreenCaptureSource {

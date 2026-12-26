@@ -71,6 +71,8 @@ add_library(asterviewx_core STATIC
   src/ScreenRecordSetupDialog.h
   src/ScreenshotEditor.cpp
   src/ScreenshotEditor.h
+  src/ScreenshotPicker.cpp
+  src/ScreenshotPicker.h
   src/ScreenshotToolbar.cpp
   src/ScreenshotToolbar.h
   src/PinnedScreenshot.cpp
@@ -114,10 +116,12 @@ if(APPLE)
   target_sources(asterviewx_core PRIVATE
     src/ScreenRecorderService_mac.mm
     src/ScreenSelectionOverlay_mac.mm
+    src/ScreenshotPicker_mac.mm
   )
   target_link_libraries(asterviewx_core PRIVATE
     "-framework AVFoundation"
     "-framework AppKit"
+    "-framework ApplicationServices"
     "-framework Carbon"
     "-framework AudioToolbox"
     "-framework CoreGraphics"
@@ -132,6 +136,8 @@ elseif(WIN32)
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
     src/ScreenRecorderService_win.cpp
+    src/WindowsMonitor.h
+    src/ScreenshotPicker_win.cpp
     src/AudioEndpoint_win.cpp
     src/AudioEndpoint_win.h
   )
@@ -151,7 +157,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes xcb-keysyms)
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
-  target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp)
+  target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp src/ScreenshotPicker_x11.cpp)
   target_compile_definitions(asterviewx_core PRIVATE ASTER_X11)
   target_link_libraries(asterviewx_core PRIVATE PkgConfig::XCB PkgConfig::PULSE)
 else()

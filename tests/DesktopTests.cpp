@@ -11,6 +11,7 @@
 #include "ImageViewerWindow.h"
 #include "PinnedScreenshot.h"
 #include "ScreenshotToolbar.h"
+#include "ScreenshotPicker.h"
 #include "VideoStill.h"
 #include "PlaylistPanel.h"
 #include "PlaylistModel.h"
@@ -52,6 +53,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextStream>
 #include <QWidget>
 #include <QWheelEvent>
 #include <QWindow>
@@ -689,6 +691,85 @@ class DesktopTests final : public QObject {
     QVERIFY(last->presentationUs > 600000 && last->presentationUs < 1100000);
   }
 
+#ifdef Q_OS_WIN
+  void screenshotAutoSelection() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QProcess target;
+    target.start(QCoreApplication::applicationFilePath(), QStringList{"--target-surface"});
+    const auto close = qScopeGuard([&] {
+      target.terminate();
+      if (!target.waitForFinished(1500)) target.kill();
+    });
+    QVERIFY(target.waitForStarted());
+    QVERIFY(target.waitForReadyRead(5000));
+    const auto reply = target.readLine().trimmed();
+    const auto parts = reply.split(' ');
+    QCOMPARE(parts.size(), 4);
+    const QRect frame(parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), parts[3].toInt());
+    const QRect button(frame.topLeft() + QPoint(58, 106), QSize(175, 44));
+    QImage surface(screen->size() * screen->devicePixelRatio(), QImage::Format_RGB32);
+    surface.setDevicePixelRatio(screen->devicePixelRatio());
+    surface.fill(QColor("#cfd7e8"));
+    QPainter painter(&surface);
+    painter.fillRect(frame, QColor("#202635"));
+    painter.fillRect(button, QColor("#485fdf"));
+    painter.setPen(Qt::white);
+    auto font = painter.font();
+    font.setPixelSize(22);
+    painter.setFont(font);
+    painter.drawText(frame.adjusted(58, 38, -8, -8), Qt::AlignTop, "AsterViewX");
+    font.setPixelSize(15);
+    painter.setFont(font);
+    painter.drawText(button, Qt::AlignCenter, "Open file");
+    painter.end();
+    ScreenSelectionOverlay overlay;
+    QSignalSpy copies(&overlay, &ScreenSelectionOverlay::screenshotRequested);
+    overlay.beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    auto* picker = overlay.findChild<ScreenshotPicker*>();
+    auto* bar = overlay.findChild<ScreenshotToolbar*>();
+    QVERIFY(picker && bar && !bar->isVisible());
+    const QPoint at = button.center();
+    QTest::mouseMove(overlay.windowHandle(), at);
+    QTRY_VERIFY_WITH_TIMEOUT(picker->isControl(), 3000);
+    const QRect hit = picker->canvasRect();
+    qInfo() << "Button target" << hit << "expected" << button;
+    QVERIFY((hit.topLeft() - button.topLeft()).manhattanLength() <= 3);
+    QVERIFY((hit.bottomRight() - button.bottomRight()).manhattanLength() <= 3);
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty()) {
+      QCoreApplication::processEvents();
+      QVERIFY(overlay.grab(frame.adjusted(-20, -50, 20, 36))
+                  .save(QDir(screenshots).filePath("hover-control.png")));
+    }
+    QTest::keyClick(&overlay, Qt::Key_Tab);
+    QVERIFY(picker->windowOnly() && !picker->isControl());
+    QVERIFY((picker->canvasRect().topLeft() - frame.topLeft()).manhattanLength() <= 2);
+    QVERIFY((picker->canvasRect().bottomRight() - frame.bottomRight()).manhattanLength() <= 2);
+    QTest::keyClick(&overlay, Qt::Key_Tab);
+    QCOMPARE(picker->canvasRect(), hit);
+    const auto pixels = picker->pixelRect();
+    QTest::mouseClick(&overlay, Qt::LeftButton, {}, at);
+    QVERIFY(bar->isVisible());
+    QCOMPARE(copies.count(), 0);
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(copies.count(), 1);
+    const QImage copy = copies.first().first().value<QImage>();
+    surface.setDevicePixelRatio(1);
+    QCOMPARE(copy, surface.copy(pixels));
+    QTest::mouseClick(&overlay, Qt::RightButton, {}, at);
+    QVERIFY(!bar->isVisible());
+    QCOMPARE(picker->canvasRect(), hit);
+    drag(&overlay, at, at + QPoint(9, 6));
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(copies.count(), 2);
+    QVERIFY(copies.last().first().value<QImage>().width() < 25);
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+    QCOMPARE(target.state(), QProcess::Running);
+  }
+#endif
+
   void screenshotSelection() {
     auto* screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
@@ -696,7 +777,7 @@ class DesktopTests final : public QObject {
     surface.fill(Qt::darkGray);
     ScreenSelectionOverlay overlay;
     QSignalSpy saved(&overlay, &ScreenSelectionOverlay::screenshotRequested);
-    overlay.beginScreenshot(screen, surface);
+    overlay.beginScreenshot(screen, surface, false);
     drag(&overlay, {30, 50}, {45, 58});
     // The center must move the whole selection, even for a 16 x 9 icon.
     drag(&overlay, {38, 54}, {58, 74});
@@ -737,7 +818,7 @@ class DesktopTests final : public QObject {
     QImage surface(screen->size(), QImage::Format_RGB32);
     surface.fill(QColor("#e2e8f2"));
     ScreenSelectionOverlay overlay;
-    overlay.beginScreenshot(screen, surface);
+    overlay.beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(&overlay));
     drag(&overlay, {60, 60}, {overlay.width() - 120, overlay.height() - 136});
     auto* bar = toolbar(overlay);
@@ -800,7 +881,7 @@ class DesktopTests final : public QObject {
     ScreenSelectionOverlay overlay;
     QSignalSpy picked(&overlay, &ScreenSelectionOverlay::colorPicked);
     QSignalSpy copied(&overlay, &ScreenSelectionOverlay::screenshotRequested);
-    overlay.beginScreenshot(screen, surface);
+    overlay.beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(&overlay));
     auto* loupe = overlay.findChild<QWidget*>("screenshotLoupe");
     QVERIFY(loupe);
@@ -898,7 +979,7 @@ class DesktopTests final : public QObject {
     QSignalSpy copied(&overlay, &ScreenSelectionOverlay::screenshotRequested);
     QSignalSpy saveAs(&overlay, &ScreenSelectionOverlay::screenshotSaveAsRequested);
     QSignalSpy pins(&overlay, &ScreenSelectionOverlay::screenshotPinRequested);
-    overlay.beginScreenshot(screen, surface);
+    overlay.beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(&overlay));
     const QRect crop(48, 40, qMin(size.width() - 60, 636), 270);
     drag(&overlay, crop.bottomRight(), crop.topLeft());
@@ -980,7 +1061,7 @@ class DesktopTests final : public QObject {
     MainWindow window;
     window.createScreenSelectionOverlay();
     auto* overlay = window.screenSelectionOverlay_;
-    overlay->beginScreenshot(screen, surface);
+    overlay->beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
     drag(overlay, {68, 80}, {327, 219});
     QTest::keyClick(overlay, Qt::Key_A);
@@ -1001,7 +1082,7 @@ class DesktopTests final : public QObject {
     QCOMPARE(QImage(path).convertToFormat(pixels.format()), pixels);
     window.createScreenSelectionOverlay();
     overlay = window.screenSelectionOverlay_;
-    overlay->beginScreenshot(screen, surface);
+    overlay->beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
     drag(overlay, {68, 80}, {327, 219});
     const auto origin = overlay->mapToGlobal(QPoint(68, 80));
@@ -1461,6 +1542,23 @@ int main(int argc, char** argv) {
   configureDesktop();
   QApplication app(argc, argv);
   configureInterface();
+  if (app.arguments().contains("--target-surface")) {
+    auto* screen = QGuiApplication::primaryScreen();
+    QWidget frame(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    frame.setGeometry(QRect(screen->geometry().topLeft() + QPoint(86, 88), QSize(530, 314)));
+    QPushButton open("Open file", &frame);
+    open.setGeometry(58, 106, 175, 44);
+    QObject::connect(&open, &QPushButton::clicked, &app, &QCoreApplication::quit);
+    frame.show();
+    frame.raise();
+    if (!QTest::qWaitForWindowExposed(&frame)) return 2;
+    const auto bounds = frame.geometry().translated(-screen->geometry().topLeft());
+    QTextStream output(stdout);
+    output << bounds.x() << ' ' << bounds.y() << ' ' << bounds.width() << ' ' << bounds.height() << '\n';
+    output.flush();
+    QTimer::singleShot(15000, &app, &QCoreApplication::quit);
+    return app.exec();
+  }
   DesktopTests tests;
   return QTest::qExec(&tests, argc, argv);
 }

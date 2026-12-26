@@ -2,6 +2,7 @@
 
 #include "GlobalShortcut.h"
 #include "ScreenCaptureSource.h"
+#include "ScreenshotPicker.h"
 #include "ScreenshotToolbar.h"
 
 #include <QCloseEvent>
@@ -233,6 +234,9 @@ ScreenSelectionOverlay::~ScreenSelectionOverlay() {
 
 void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   mode_ = Mode::Recording;
+  delete picker_;
+  picker_ = nullptr;
+  hoverRect_ = {};
   screenshotTools_->hide();
   loupe_->hide();
   textEdit_->hide();
@@ -266,8 +270,12 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   updateSelection(selection_);
 }
 
-void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source) {
+void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source, bool detectRegions) {
   mode_ = Mode::Screenshot;
+  delete picker_;
+  picker_ = nullptr;
+  hoverRect_ = {};
+  pendingRect_ = {};
   toolbarWindow_->hide();
   textEdit_->hide();
   selection_ = {};
@@ -294,7 +302,11 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   setGeometry(target->geometry());
   editor_.reset(source, target->geometry().size());
   updateSelection({});
-  loupe_->sample(editor_.image(), QCursor::pos() - target->geometry().topLeft());
+  if (detectRegions) {
+    picker_ = new ScreenshotPicker(target, source.size(), this);
+    connect(picker_, &ScreenshotPicker::changed, this, &ScreenSelectionOverlay::refreshCandidate);
+  }
+  updateHover(QCursor::pos() - target->geometry().topLeft());
   show();
   raise();
   activateWindow();
@@ -305,7 +317,8 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
 void ScreenSelectionOverlay::finishScreenshot(Output output) {
   if (mode_ != Mode::Screenshot || selection_.isEmpty() || drawing_ || selecting_) return;
   finishText(true);
-  const QImage image = editor_.selection(selection_);
+  const QImage image = selectionPixels_.isEmpty() ? editor_.selection(selection_)
+                                                  : editor_.image().copy(selectionPixels_);
   if (image.isNull()) return;
   if (output == Output::Pin)
     emit screenshotPinRequested(image, QRect(mapToGlobal(selection_.topLeft()), selection_.size()));
@@ -523,6 +536,14 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
     p.drawRect(selection_.adjusted(1, 1, -1, -1));
   } else if (recording_ || starting_) {
     // Full-screen recording has no visible selection decoration.
+  } else if (selection_.isEmpty() && !hoverRect_.isEmpty()) {
+    QPainterPath shaded;
+    shaded.addRect(rect());
+    shaded.addRect(hoverRect_);
+    p.fillPath(shaded, QColor(5, 9, 20, 115));
+    p.setBrush(QColor(91, 115, 255, 17));
+    p.setPen(QPen(QColor("#6590ff"), 2));
+    p.drawRect(hoverRect_.adjusted(1, 1, -1, -1));
   } else if (!selection_.isNull()) {
     QPainterPath shaded;
     shaded.addRect(rect());
@@ -546,7 +567,7 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
     hintFont.setPixelSize(15);
     p.setFont(hintFont);
     const QString hint = mode_ == Mode::Screenshot
-                             ? tr("Drag to select · C to copy color · Ctrl+A for full screen · Esc to cancel")
+                             ? tr("Click to select · Drag for custom area · Tab for windows · C to copy color")
                              : tr("Drag to select a recording area · Esc to cancel");
     const QSize hintSize(p.fontMetrics().horizontalAdvance(hint) + 32, p.fontMetrics().height() + 16);
     const QRect badge(QPoint((width() - hintSize.width()) / 2, 20), hintSize);
@@ -568,14 +589,59 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
   }
 }
 
+void ScreenSelectionOverlay::updateHover(QPointF position) {
+  hoverPosition_ = position;
+  loupe_->sample(editor_.image(), position);
+  if (picker_) picker_->track(position);
+}
+
+void ScreenSelectionOverlay::refreshCandidate() {
+  if (!picker_ || selecting_ || !selection_.isEmpty()) return;
+  const QRect old = hoverRect_;
+  hoverRect_ = picker_->canvasRect();
+  if (hoverRect_.isEmpty()) {
+    sizeLabel_->hide();
+  } else {
+    const auto pixels = picker_->pixelRect();
+    const auto kind = picker_->isControl() ? tr("Control") : tr("Window");
+    sizeLabel_->setText(tr("%1 · %2 × %3 · Click to select · Tab to switch")
+                            .arg(kind).arg(pixels.width()).arg(pixels.height()));
+    sizeLabel_->adjustSize();
+    const int above = hoverRect_.top() - sizeLabel_->height() - 7;
+    int y = above >= 4 ? above : hoverRect_.bottom() + 8;
+    if (y + sizeLabel_->height() > height() - 4) y = 8;
+    const int x = qBound(4, hoverRect_.left(), qMax(4, width() - sizeLabel_->width() - 4));
+    sizeLabel_->move(x, y);
+    sizeLabel_->show();
+  }
+  if (old.isEmpty() || hoverRect_.isEmpty()) update();
+  else update(old.united(hoverRect_).adjusted(-2, -2, 2, 2));
+}
+
+bool ScreenSelectionOverlay::event(QEvent* event) {
+  if (event->type() == QEvent::KeyPress && picker_ && !selecting_ && selection_.isEmpty()) {
+    auto* key = static_cast<QKeyEvent*>(event);
+    if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
+      picker_->toggleWindowOnly();
+      return true;
+    }
+  }
+  return QWidget::event(event);
+}
+
 void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
   if (recording_ || starting_ || countdownValue_ > 0) return;
   const bool screenshot = mode_ == Mode::Screenshot;
   if (event->button() == Qt::RightButton) {
     if (screenshot && screenshotTools_->tool() != ScreenshotEditor::Select && !drawing_)
       screenshotTools_->selectTool(ScreenshotEditor::Select);
-    else
+    else if (screenshot && picker_ && !selection_.isEmpty() && !selecting_) {
+      updateSelection({});
+      setCursor(Qt::CrossCursor);
+      updateHover(event->pos());
+    } else {
       cancel();
+    }
     return;
   }
   if (event->button() != Qt::LeftButton) return;
@@ -592,9 +658,16 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
   origin_ = event->pos();
   dragMode_ = hitTest(origin_);
   dragStartSelection_ = selection_;
+  pendingRect_ = {};
+  if (picker_ && selection_.isEmpty() && !(event->modifiers() & Qt::ShiftModifier)) {
+    if ((origin_ - hoverPosition_.toPoint()).manhattanLength() > 1) picker_->track(origin_);
+    pendingRect_ = picker_->canvasRect();
+    pendingPixels_ = picker_->pixelRect();
+  }
+  if (picker_) picker_->pause();
   if (dragMode_ == DragMode::None) {
     selecting_ = true;
-    updateSelection(QRect(origin_, QSize()));
+    if (pendingRect_.isEmpty()) updateSelection({});
   }
   grabMouse();
   event->accept();
@@ -602,9 +675,9 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
 void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
   if (mode_ == Mode::Screenshot && selection_.isEmpty() && !selecting_) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    loupe_->sample(editor_.image(), event->position());
+    updateHover(event->position());
 #else
-    loupe_->sample(editor_.image(), event->localPos());
+    updateHover(event->localPos());
 #endif
     return;
   }
@@ -612,9 +685,11 @@ void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
     if (drawing_) updateStroke(event->pos(), event->modifiers());
     return;
   }
-  if (selecting_)
+  if (selecting_) {
+    if (!pendingRect_.isEmpty() && (event->pos() - origin_).manhattanLength() < 4) return;
+    pendingRect_ = {};
     updateSelection(ScreenshotEditor::dragRect(origin_, event->pos()));
-  else if (dragMode_ != DragMode::None) {
+  } else if (dragMode_ != DragMode::None) {
     updateSelection(resizedSelection(event->pos()));
     switch (dragMode_) {
       case DragMode::Move:
@@ -682,6 +757,10 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
   if (!selecting_ && dragMode_ == DragMode::None) return;
   mouseMoveEvent(event);
   selecting_ = false;
+  if (!pendingRect_.isEmpty()) {
+    updateSelection(pendingRect_, pendingPixels_);
+    pendingRect_ = {};
+  }
   dragMode_ = DragMode::None;
   const int minimum = mode_ == Mode::Screenshot ? 1 : 92;
   if (selection_.width() < minimum || selection_.height() < minimum)
@@ -701,7 +780,10 @@ void ScreenSelectionOverlay::mouseDoubleClickEvent(QMouseEvent* event) {
 
 void ScreenSelectionOverlay::wheelEvent(QWheelEvent* event) {
   if (mode_ == Mode::Screenshot && !drawing_ && event->angleDelta().y()) {
-    screenshotTools_->changeSize(event->angleDelta().y() > 0 ? 1 : -1);
+    if (picker_ && selection_.isEmpty() && !selecting_)
+      picker_->step(event->angleDelta().y() > 0 ? 1 : -1);
+    else
+      screenshotTools_->changeSize(event->angleDelta().y() > 0 ? 1 : -1);
     event->accept();
     return;
   }
@@ -771,12 +853,15 @@ void ScreenSelectionOverlay::closeEvent(QCloseEvent* event) {
 QRect ScreenSelectionOverlay::selection() const {
   return selection_;
 }
-void ScreenSelectionOverlay::updateSelection(const QRect& rect) {
+void ScreenSelectionOverlay::updateSelection(const QRect& rect, const QRect& exactPixels) {
+  if (picker_) picker_->pause();
+  hoverRect_ = {};
   selection_ = rect.intersected(this->rect());
+  selectionPixels_ = exactPixels;
   if (!selection_.isNull()) {
     loupe_->hide();
-    const QSize size = mode_ == Mode::Screenshot ? editor_.pixelRect(selection_).size()
-                                                  : selection_.size();
+    const QSize size = !exactPixels.isEmpty() ? exactPixels.size() :
+        (mode_ == Mode::Screenshot ? editor_.pixelRect(selection_).size() : selection_.size());
     sizeLabel_->setText(QString("%1 × %2").arg(size.width()).arg(size.height()));
     sizeLabel_->adjustSize();
     sizeLabel_->move(qMin(selection_.left(), qMax(0, width() - sizeLabel_->width() - 4)),

@@ -13,6 +13,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QScreen;
 class ScreenshotLoupe;
+class ScreenshotPicker;
 class ScreenshotToolbar;
 class QTimer;
 
@@ -25,7 +26,7 @@ class ScreenSelectionOverlay final : public QWidget {
   explicit ScreenSelectionOverlay(QWidget* parent = nullptr);
   ~ScreenSelectionOverlay() override;
   void begin(const ScreenRecordOptions& options);
-  void beginScreenshot(QScreen* screen, const QImage& source);
+  void beginScreenshot(QScreen* screen, const QImage& source, bool detectRegions = true);
   void setPaused(bool paused);
   WId toolbarId() const { return toolbarWindow_->winId(); }
   void setStarting(bool starting);
@@ -43,6 +44,7 @@ class ScreenSelectionOverlay final : public QWidget {
   void cancelled();
 
  protected:
+  bool event(QEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
@@ -68,7 +70,9 @@ class ScreenSelectionOverlay final : public QWidget {
     BottomRight
   };
   QRect selection() const;
-  void updateSelection(const QRect& rect);
+  void updateSelection(const QRect& rect, const QRect& exactPixels = {});
+  void updateHover(QPointF position);
+  void refreshCandidate();
   void updateToolbar();
   enum class Output { Copy, SaveAs, Pin };
   void finishScreenshot(Output output = Output::Copy);
@@ -98,6 +102,12 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenshotEditor::Stroke stroke_;
   ScreenshotToolbar* screenshotTools_ = nullptr;
   ScreenshotLoupe* loupe_ = nullptr;
+  ScreenshotPicker* picker_ = nullptr;
+  QRect hoverRect_;
+  QPointF hoverPosition_;
+  QRect pendingRect_;
+  QRect pendingPixels_;
+  QRect selectionPixels_;
   QPlainTextEdit* textEdit_ = nullptr;
   bool drawing_ = false;
   bool paused_ = false;
