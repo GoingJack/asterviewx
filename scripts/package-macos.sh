@@ -194,7 +194,7 @@ else
 fi
 codesign --verify --deep --strict --verbose=1 "$output_app"
 
-bad_dependencies=$(
+list_bad_dependencies() {
   find "$output_app/Contents/MacOS" "$frameworks_dir" "$plugins_dir" -type f | \
   while IFS= read -r binary; do
     is_macho "$binary" || continue
@@ -208,8 +208,10 @@ bad_dependencies=$(
       esac
       if [ ! -e "$target" ]; then echo "$binary: $dependency"; fi
     done
-  done | sort -u
-)
+  done
+}
+
+bad_dependencies=$(list_bad_dependencies | sort -u)
 if [ -n "$bad_dependencies" ]; then
   echo "$bad_dependencies" >&2
   fail "Bundle contains unresolved or non-portable dependencies."
