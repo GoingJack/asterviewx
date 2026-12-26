@@ -4,6 +4,7 @@
 #include "AppStartup.h"
 #include "ImageViewerWindow.h"
 #include "MediaFiles.h"
+#include "PinnedScreenshot.h"
 #include "GlobalShortcut.h"
 #include <QKeySequenceEdit>
 #include <QDialogButtonBox>
@@ -1785,8 +1786,8 @@ void MainWindow::takeScreenShot() {
 #endif
 
   // Hide the player and its context menu before grabbing the desktop.
-  restoreWindowAfterScreenshot_ = isVisible();
-  screenshotWasFullScreen_ = isFullScreen();
+  restoreWindowAfterScreenshot_ = isVisible() && !isMinimized();
+  screenshotWindowState_ = windowState();
   screenshotStarting_ = true;
   if (restoreWindowAfterScreenshot_) hide();
   QTimer::singleShot(200, this, [this] {
@@ -1795,12 +1796,7 @@ void MainWindow::takeScreenShot() {
     if (!screen) screen = QGuiApplication::primaryScreen();
     const auto source = screen ? screen->grabWindow(0) : QPixmap();
     if (source.isNull()) {
-      if (restoreWindowAfterScreenshot_) {
-        screenshotWasFullScreen_ ? showFullScreen() : showNormal();
-        raise(); activateWindow();
-      }
-      restoreWindowAfterScreenshot_ = false;
-      screenshotWasFullScreen_ = false;
+      finishScreenShot();
       QMessageBox::warning(this, tr("Screenshot"), tr("Unable to capture the selected screen."));
       return;
     }
@@ -1884,16 +1880,34 @@ void MainWindow::createScreenSelectionOverlay() {
           &MainWindow::stopScreenRecording);
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotRequested, this,
           &MainWindow::handleScreenShot);
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::colorPicked, this,
+          [this](const QString& hex) {
+            QApplication::clipboard()->setText(hex);
+            finishScreenShot();
+            showRecordNotice(tr("Color copied: %1").arg(hex));
+          });
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotSaveAsRequested, this,
+          [this](const QImage& image) {
+            const auto path = PinnedScreenshot::saveAs(screenSelectionOverlay_, image);
+            if (path.isEmpty()) return;
+            imageModel_->prependFiles({path}, false, true);
+            finishScreenShot();
+            showRecordNotice(tr("Screenshot saved"));
+          });
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotPinRequested, this,
+          [this](const QImage& image, const QRect& globalRect) {
+            finishScreenShot();
+            // Native owned windows disappear when the owner minimizes. A pin
+            // stays above other applications until it or the player closes.
+            auto* pin = new PinnedScreenshot(image, globalRect);
+            connect(this, &QObject::destroyed, pin, &QWidget::close);
+            pin->show();
+            pin->raise();
+            pin->activateWindow();
+          });
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::cancelled, this, [this] {
-    destroyScreenSelectionOverlay();
     if (screenRecorder_.isActive()) screenRecorder_.stop();
-    if (restoreWindowAfterScreenshot_) {
-      screenshotWasFullScreen_ ? showFullScreen() : showNormal();
-      raise(); activateWindow();
-    }
-    restoreWindowAfterScreenshot_ = false;
-    screenshotWasFullScreen_ = false;
-    screenshotStarting_ = false;
+    finishScreenShot();
   });
 }
 
@@ -1906,9 +1920,10 @@ void MainWindow::destroyScreenSelectionOverlay() {
 
 void MainWindow::handleScreenShot(const QImage& shot) {
   if (shot.isNull()) return;
+  QWidget* owner = screenSelectionOverlay_ ? static_cast<QWidget*>(screenSelectionOverlay_) : this;
   const QString directory = screenshotDirectory();
   if (!QDir().mkpath(directory)) {
-    QMessageBox::warning(this, tr("Screenshot"),
+    QMessageBox::warning(owner, tr("Screenshot"),
                          tr("Unable to create the screenshot folder."));
     return;
   }
@@ -1917,19 +1932,26 @@ void MainWindow::handleScreenShot(const QImage& shot) {
           .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss-zzz")));
   const QString error = MediaFiles::writeImage(shot, path);
   if (!error.isEmpty()) {
-    QMessageBox::warning(this, tr("Screenshot"), error);
+    QMessageBox::warning(owner, tr("Screenshot"), error);
     return;
   }
   QApplication::clipboard()->setImage(shot);
   imageModel_->prependFiles({path}, false, true);
+  finishScreenShot();
   showRecordNotice(tr("Screenshot saved and copied to clipboard"));
+}
+
+void MainWindow::finishScreenShot() {
   destroyScreenSelectionOverlay();
   if (restoreWindowAfterScreenshot_) {
-    screenshotWasFullScreen_ ? showFullScreen() : showNormal();
-    raise(); activateWindow();
+    if (screenshotWindowState_.testFlag(Qt::WindowFullScreen)) showFullScreen();
+    else if (screenshotWindowState_.testFlag(Qt::WindowMaximized)) showMaximized();
+    else showNormal();
+    raise();
+    activateWindow();
   }
   restoreWindowAfterScreenshot_ = false;
-  screenshotWasFullScreen_ = false;
+  screenshotWindowState_ = {};
   screenshotStarting_ = false;
 }
 

@@ -8,10 +8,12 @@
 #include <QWidget>
 
 class GlobalShortcut;
-class QButtonGroup;
 class QLabel;
+class QPlainTextEdit;
 class QPushButton;
 class QScreen;
+class ScreenshotLoupe;
+class ScreenshotToolbar;
 class QTimer;
 
 class ScreenSelectionOverlay final : public QWidget {
@@ -33,6 +35,9 @@ class ScreenSelectionOverlay final : public QWidget {
   void recordingRequested(QScreen* screen, const QRect& screenRect,
                           const ScreenRecordOptions& options);
   void screenshotRequested(const QImage& image);
+  void screenshotSaveAsRequested(const QImage& image);
+  void screenshotPinRequested(const QImage& image, const QRect& globalRect);
+  void colorPicked(const QString& hex);
   void pauseRequested(bool paused);
   void stopRequested();
   void cancelled();
@@ -42,7 +47,10 @@ class ScreenSelectionOverlay final : public QWidget {
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
+  void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void wheelEvent(QWheelEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void closeEvent(QCloseEvent* event) override;
 
@@ -62,8 +70,15 @@ class ScreenSelectionOverlay final : public QWidget {
   QRect selection() const;
   void updateSelection(const QRect& rect);
   void updateToolbar();
-  void finishScreenshot();
+  enum class Output { Copy, SaveAs, Pin };
+  void finishScreenshot(Output output = Output::Copy);
+  void startStroke(const QPoint& position);
+  void updateStroke(const QPoint& position, Qt::KeyboardModifiers modifiers);
+  void layoutText();
+  void finishText(bool commit);
+  void updateHistory();
   void undo();
+  void redo();
   void startCountdown();
   void completeCountdown();
   void cancel();
@@ -80,14 +95,14 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenRecordOptions options_;
   Mode mode_ = Mode::Recording;
   ScreenshotEditor editor_;
-  ScreenshotEditor::Stroke stroke_{ScreenshotEditor::Select, {}, {}, {}};
+  ScreenshotEditor::Stroke stroke_;
+  ScreenshotToolbar* screenshotTools_ = nullptr;
+  ScreenshotLoupe* loupe_ = nullptr;
+  QPlainTextEdit* textEdit_ = nullptr;
   bool drawing_ = false;
   bool paused_ = false;
   qint64 elapsedMs_ = 0;
-  QWidget* tools_ = nullptr;
-  QButtonGroup* toolGroup_ = nullptr;
   QPushButton* pauseButton_ = nullptr;
-  QPushButton* undoButton_ = nullptr;
   QRect selection_;
   QPoint origin_;
   QRect dragStartSelection_;

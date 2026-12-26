@@ -2,31 +2,33 @@
 
 #include "GlobalShortcut.h"
 #include "ScreenCaptureSource.h"
+#include "ScreenshotToolbar.h"
 
-#include <QGuiApplication>
-#include <QMessageBox>
-#ifdef Q_OS_WIN
-#include <windows.h>
-#endif
-#include <QButtonGroup>
-#include <QInputDialog>
-#include <QLineEdit>
-#include <QKeySequence>
-#include <QShortcut>
 #include <QCloseEvent>
+#include <QFontMetrics>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QIcon>
 #include <QKeyEvent>
+#include <QKeySequence>
+#include <QLabel>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
 #include <QStyle>
+#include <QTextDocument>
 #include <QTimer>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QIcon>
-#include <QLabel>
-#include <QFontMetrics>
+#include <QWheelEvent>
+
+#include <cmath>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 #ifdef Q_OS_MACOS
 void setScreenRecordingOverlayClickThrough(WId windowId, bool enabled);
@@ -36,6 +38,71 @@ namespace {
 const Qt::WindowFlags recordingToolFlags =
     Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint;
 }  // namespace
+
+// Only the small native-pixel sample is copied while the pointer moves.
+// Like the toolbar, this widget is never part of the exported image.
+class ScreenshotLoupe final : public QWidget {
+ public:
+  explicit ScreenshotLoupe(QWidget* parent) : QWidget(parent) {
+    setObjectName("screenshotLoupe");
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setFixedSize(145, 138);
+    hide();
+  }
+
+  void sample(const QImage& image, QPointF position) {
+    const auto canvas = parentWidget()->size();
+    if (image.isNull() || !QRectF(QPointF(), canvas).contains(position)) {
+      hide();
+      return;
+    }
+    const int x = qMin(image.width() - 1, int(position.x() * image.width() / canvas.width()));
+    const int y = qMin(image.height() - 1, int(position.y() * image.height() / canvas.height()));
+    pixels_ = image.copy(x - 7, y - 5, 15, 11);
+    const auto anchor = position.toPoint();
+    const int left = anchor.x() + width() + 24 <= canvas.width() ? anchor.x() + 18
+                                                                : anchor.x() - width() - 18;
+    const int top = anchor.y() + height() + 24 <= canvas.height() ? anchor.y() + 18
+                                                                  : anchor.y() - height() - 18;
+    move(qMax(4, left), qMax(4, top));
+    show();
+    update();
+  }
+
+  QString hex() const { return pixels_.pixelColor(7, 5).name().toUpper(); }
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QColor("#536079"));
+    painter.setBrush(QColor("#1c2230"));
+    painter.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 9, 9);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
+    painter.drawImage(QRect(5, 5, 135, 99), pixels_);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(Qt::black, 3));
+    painter.drawRect(QRect(68, 50, 9, 9));
+    painter.setPen(QPen(Qt::white, 1));
+    painter.drawRect(QRect(68, 50, 9, 9));
+    painter.setPen(QColor("#9ca8bf"));
+    painter.setBrush(pixels_.pixelColor(7, 5));
+    painter.drawRoundedRect(QRect(10, 113, 16, 16), 4, 4);
+    QFont font = painter.font();
+    font.setPixelSize(13);
+    painter.setFont(font);
+    painter.setPen(QColor("#f1f3ff"));
+    painter.drawText(QRect(33, 105, 78, 31), Qt::AlignVCenter, hex());
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#384460"));
+    painter.drawRoundedRect(QRect(114, 111, 21, 20), 4, 4);
+    painter.setPen(Qt::white);
+    painter.drawText(QRect(114, 111, 21, 20), Qt::AlignCenter, "C");
+  }
+
+ private:
+  QImage pixels_;
+};
 
 ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent) {
 #if defined(ASTER_X11) || defined(Q_OS_WIN)
@@ -82,51 +149,58 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   pauseButton_ = new QPushButton(tr("暂停"), toolbar_);
   pauseButton_->setObjectName("pauseRecording");
   connect(pauseButton_, &QPushButton::clicked, this, [this] { emit pauseRequested(!paused_); });
-  tools_ = new QWidget(toolbar_);
-  auto* toolsLayout = new QHBoxLayout(tools_);
-  toolsLayout->setContentsMargins(0, 0, 0, 0);
-  toolsLayout->setSpacing(2);
-  toolGroup_ = new QButtonGroup(tools_);
-  const auto tool = [&](const QString& label, ScreenshotEditor::Tool type) {
-    auto* button = new QPushButton(label, tools_);
-    button->setCursor(Qt::PointingHandCursor);
-    button->setCheckable(true);
-    button->setChecked(type == ScreenshotEditor::Select);
-    toolGroup_->addButton(button, type);
-    toolsLayout->addWidget(button);
-    connect(button, &QPushButton::clicked, this, [this, type] {
-      stroke_.tool = type;
-      drawing_ = false;
-      setFocus(Qt::MouseFocusReason);
-    });
-  };
-  tool(tr("选区"), ScreenshotEditor::Select);
-  tool(tr("箭头"), ScreenshotEditor::Arrow);
-  tool(tr("文字"), ScreenshotEditor::Text);
-  tool(tr("马赛克"), ScreenshotEditor::Mosaic);
-  undoButton_ = new QPushButton(tr("撤销"), tools_);
-  undoButton_->setToolTip(tr("撤销 (Ctrl+Z)"));
-  undoButton_->setEnabled(false);
-  toolsLayout->addWidget(undoButton_);
-  connect(undoButton_, &QPushButton::clicked, this, &ScreenSelectionOverlay::undo);
   layout->addWidget(cancelButton_);
   layout->addWidget(durationLabel_);
   layout->addWidget(pauseButton_);
-  layout->addWidget(tools_);
   layout->addWidget(actionButton_);
   for (auto* button : toolbar_->findChildren<QPushButton*>())
     button->setCursor(Qt::PointingHandCursor);
   toolbarWindow_->hide();
   connect(cancelButton_, &QPushButton::clicked, this, &ScreenSelectionOverlay::cancel);
   connect(actionButton_, &QPushButton::clicked, this, [this] {
-    if (mode_ == Mode::Screenshot) {
-      finishScreenshot();
-    } else if (recording_) {
+    if (recording_) {
       emit stopRequested();
     } else {
       startCountdown();
     }
   });
+
+  // A child widget cannot slip behind the topmost canvas when it gains focus.
+  screenshotTools_ = new ScreenshotToolbar(this);
+  loupe_ = new ScreenshotLoupe(this);
+  textEdit_ = new QPlainTextEdit(this);
+  textEdit_->setObjectName("annotationText");
+  textEdit_->setPlaceholderText(tr("Type here"));
+  textEdit_->setLineWrapMode(QPlainTextEdit::NoWrap);
+  textEdit_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  textEdit_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  textEdit_->setAttribute(Qt::WA_NoMousePropagation);
+  textEdit_->document()->setDocumentMargin(0);
+  textEdit_->installEventFilter(this);
+  textEdit_->hide();
+  connect(textEdit_, &QPlainTextEdit::textChanged, this, &ScreenSelectionOverlay::layoutText);
+  connect(screenshotTools_, &ScreenshotToolbar::toolChanged, this, [this] {
+    finishText(true);
+    setCursor(screenshotTools_->tool() == ScreenshotEditor::Text
+                  ? Qt::IBeamCursor : Qt::CrossCursor);
+    setFocus(Qt::MouseFocusReason);
+    updateToolbar();
+  });
+  connect(screenshotTools_, &ScreenshotToolbar::styleChanged, this, [this] {
+    if (textEdit_->isVisible()) {
+      stroke_.style = screenshotTools_->styleForTool();
+      layoutText();
+    }
+    updateToolbar();
+  });
+  connect(screenshotTools_, &ScreenshotToolbar::undoRequested, this, &ScreenSelectionOverlay::undo);
+  connect(screenshotTools_, &ScreenshotToolbar::redoRequested, this, &ScreenSelectionOverlay::redo);
+  connect(screenshotTools_, &ScreenshotToolbar::copyRequested, this, [this] { finishScreenshot(); });
+  connect(screenshotTools_, &ScreenshotToolbar::saveAsRequested, this,
+          [this] { finishScreenshot(Output::SaveAs); });
+  connect(screenshotTools_, &ScreenshotToolbar::pinRequested, this,
+          [this] { finishScreenshot(Output::Pin); });
+  connect(screenshotTools_, &ScreenshotToolbar::cancelRequested, this, &ScreenSelectionOverlay::cancel);
 
   countdownTimer_ = new QTimer(this);
   countdownTimer_->setInterval(1000);
@@ -159,7 +233,9 @@ ScreenSelectionOverlay::~ScreenSelectionOverlay() {
 
 void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   mode_ = Mode::Recording;
-  if (!toolbarWindow_->isWindow()) toolbarWindow_->setParent(nullptr, recordingToolFlags);
+  screenshotTools_->hide();
+  loupe_->hide();
+  textEdit_->hide();
   options_ = options;
   recording_ = false;
   starting_ = false;
@@ -192,17 +268,13 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
 
 void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source) {
   mode_ = Mode::Screenshot;
-  // A second topmost window can be covered as soon as the canvas regains
-  // focus. Screenshot controls belong to the canvas, never the desktop stack.
-  toolbarWindow_->setParent(this, Qt::Widget);
-  toolbarWindow_->setCursor(Qt::ArrowCursor);
-  for (auto* button : toolbar_->findChildren<QPushButton*>())
-    button->setFocusPolicy(Qt::NoFocus);
-  stroke_.tool = ScreenshotEditor::Select;
+  toolbarWindow_->hide();
+  textEdit_->hide();
+  selection_ = {};
+  stroke_ = {};
   drawing_ = selecting_ = false;
   dragMode_ = DragMode::None;
-  undoButton_->setEnabled(false);
-  toolGroup_->button(ScreenshotEditor::Select)->setChecked(true);
+  screenshotTools_->reset();
   recording_ = false;
   starting_ = false;
   countdownValue_ = 0;
@@ -222,6 +294,7 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   setGeometry(target->geometry());
   editor_.reset(source, target->geometry().size());
   updateSelection({});
+  loupe_->sample(editor_.image(), QCursor::pos() - target->geometry().topLeft());
   show();
   raise();
   activateWindow();
@@ -229,16 +302,138 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   update();
 }
 
-void ScreenSelectionOverlay::finishScreenshot() {
-  if (mode_ != Mode::Screenshot || selection_.isEmpty()) return;
+void ScreenSelectionOverlay::finishScreenshot(Output output) {
+  if (mode_ != Mode::Screenshot || selection_.isEmpty() || drawing_ || selecting_) return;
+  finishText(true);
   const QImage image = editor_.selection(selection_);
-  if (!image.isNull()) emit screenshotRequested(image);
+  if (image.isNull()) return;
+  if (output == Output::Pin)
+    emit screenshotPinRequested(image, QRect(mapToGlobal(selection_.topLeft()), selection_.size()));
+  else if (output == Output::SaveAs)
+    emit screenshotSaveAsRequested(image);
+  else
+    emit screenshotRequested(image);
+}
+
+void ScreenSelectionOverlay::updateHistory() {
+  screenshotTools_->setHistory(editor_.canUndo(), editor_.canRedo());
+  update();
 }
 
 void ScreenSelectionOverlay::undo() {
+  finishText(true);
   editor_.undo();
-  undoButton_->setEnabled(editor_.canUndo());
-  update();
+  updateHistory();
+}
+
+void ScreenSelectionOverlay::redo() {
+  finishText(true);
+  editor_.redo();
+  updateHistory();
+}
+
+void ScreenSelectionOverlay::startStroke(const QPoint& position) {
+  using Editor = ScreenshotEditor;
+  stroke_ = {};
+  stroke_.tool = screenshotTools_->tool();
+  stroke_.style = screenshotTools_->styleForTool();
+  stroke_.clip = selection_;
+  stroke_.start = stroke_.end = position;
+  if (stroke_.tool == Editor::Number) {
+    editor_.add(stroke_);
+    updateHistory();
+  } else if (stroke_.tool == Editor::Text) {
+    textEdit_->clear();
+    textEdit_->show();
+    layoutText();
+    textEdit_->raise();
+    textEdit_->setFocus(Qt::MouseFocusReason);
+  } else {
+    drawing_ = true;
+    grabMouse();
+  }
+}
+
+void ScreenSelectionOverlay::updateStroke(const QPoint& position, Qt::KeyboardModifiers modifiers) {
+  QPoint point = position;
+  if (modifiers.testFlag(Qt::ShiftModifier)) {
+    const QPoint delta = position - stroke_.start;
+    if (stroke_.tool == ScreenshotEditor::Rectangle || stroke_.tool == ScreenshotEditor::Ellipse) {
+      const int side = qMax(qAbs(delta.x()), qAbs(delta.y()));
+      point = stroke_.start + QPoint(delta.x() < 0 ? -side : side, delta.y() < 0 ? -side : side);
+    } else if (stroke_.tool == ScreenshotEditor::Line || stroke_.tool == ScreenshotEditor::Arrow) {
+      constexpr double step = 3.14159265358979323846 / 4;
+      const double angle = qRound(std::atan2(delta.y(), delta.x()) / step) * step;
+      const double length = std::hypot(delta.x(), delta.y());
+      point = stroke_.start + QPoint(qRound(length * std::cos(angle)), qRound(length * std::sin(angle)));
+    }
+  }
+  point.setX(qBound(selection_.left(), point.x(), selection_.right()));
+  point.setY(qBound(selection_.top(), point.y(), selection_.bottom()));
+  if (point == stroke_.end) return;
+  if (stroke_.tool == ScreenshotEditor::Pen || stroke_.tool == ScreenshotEditor::Highlighter)
+    stroke_.points.push_back(stroke_.end);
+  stroke_.end = point;
+  update(selection_);
+}
+
+void ScreenSelectionOverlay::layoutText() {
+  if (textEdit_->isHidden()) return;
+  QFont font = this->font();
+  font.setPixelSize(ScreenshotEditor::textSize(stroke_.style.size));
+  font.setBold(true);
+  textEdit_->setFont(font);
+  const bool light = stroke_.style.color.lightness() < 75;
+  if (textEdit_->property("light").toBool() != light) {
+    textEdit_->setProperty("light", light);
+    textEdit_->style()->unpolish(textEdit_);
+    textEdit_->style()->polish(textEdit_);
+  }
+  auto palette = textEdit_->palette();
+  palette.setColor(QPalette::Text, stroke_.style.color);
+  textEdit_->setPalette(palette);
+  const QFontMetrics metrics(font);
+  int w = 100;
+  const auto lines = textEdit_->toPlainText().split('\n');
+  for (const auto& line : lines) w = qMax(w, metrics.horizontalAdvance(line) + 24);
+  const int h = int(lines.size()) * metrics.lineSpacing() + 12;
+  const QSize extent = QSize(w, h).boundedTo(selection_.size());
+  const QPoint corner(qBound(selection_.left(), stroke_.start.x() - 3,
+                             selection_.right() - extent.width() + 1),
+                      qBound(selection_.top(), stroke_.start.y() - 3,
+                             selection_.bottom() - extent.height() + 1));
+  textEdit_->setGeometry(QRect(corner, extent));
+}
+
+void ScreenSelectionOverlay::finishText(bool commit) {
+  if (textEdit_->isHidden()) return;
+  stroke_.text = textEdit_->toPlainText();
+  stroke_.start = textEdit_->pos() + QPoint(3, 3);
+  textEdit_->hide();
+  if (commit) editor_.add(stroke_);
+  setFocus(Qt::OtherFocusReason);
+  updateHistory();
+}
+
+bool ScreenSelectionOverlay::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == textEdit_ && event->type() == QEvent::KeyPress) {
+    const auto* key = static_cast<QKeyEvent*>(event);
+    if (key->key() == Qt::Key_Escape) {
+      finishText(false);
+      return true;
+    }
+    if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+        !key->modifiers().testFlag(Qt::ShiftModifier)) {
+      finishText(true);
+      return true;
+    }
+    if (key->matches(QKeySequence::Save) ||
+        (key->modifiers() == Qt::ControlModifier && key->key() == Qt::Key_T)) {
+      finishScreenshot(key->matches(QKeySequence::Save) ? Output::SaveAs : Output::Pin);
+      return true;
+    }
+  }
+  return QWidget::eventFilter(watched, event);
 }
 
 void ScreenSelectionOverlay::setPaused(bool paused) {
@@ -314,10 +509,8 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
   if (mode_ == Mode::Screenshot) {
-    if (drawing_)
-      p.drawImage(rect(), editor_.preview(stroke_));
-    else
-      p.drawImage(rect(), editor_.image());
+    p.drawImage(rect(), editor_.image());
+    if (drawing_) editor_.paintPreview(p, stroke_);
   }
   if ((recording_ || starting_) && !options_.fullScreen) {
     // Keep the selected area transparent and its surrounding mask visible
@@ -353,7 +546,7 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
     hintFont.setPixelSize(15);
     p.setFont(hintFont);
     const QString hint = mode_ == Mode::Screenshot
-                             ? tr("Drag to select a screenshot area · Esc to cancel")
+                             ? tr("Drag to select · C to copy color · Ctrl+A for full screen · Esc to cancel")
                              : tr("Drag to select a recording area · Esc to cancel");
     const QSize hintSize(p.fontMetrics().horizontalAdvance(hint) + 32, p.fontMetrics().height() + 16);
     const QRect badge(QPoint((width() - hintSize.width()) / 2, 20), hintSize);
@@ -376,31 +569,23 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
 }
 
 void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
-  // Selection is immutable once capture
-  // begins so the visible boundary always represents the encoded rectangle.
-  if (!recording_ && countdownValue_ == 0 && event->button() == Qt::RightButton) {
-    cancel();
+  if (recording_ || starting_ || countdownValue_ > 0) return;
+  const bool screenshot = mode_ == Mode::Screenshot;
+  if (event->button() == Qt::RightButton) {
+    if (screenshot && screenshotTools_->tool() != ScreenshotEditor::Select && !drawing_)
+      screenshotTools_->selectTool(ScreenshotEditor::Select);
+    else
+      cancel();
     return;
   }
-  if (recording_ || starting_ || countdownValue_ > 0 || event->button() != Qt::LeftButton) return;
-  if (mode_ == Mode::Screenshot && stroke_.tool != ScreenshotEditor::Select) {
-    if (!selection_.contains(event->pos())) return;
-    stroke_.start = stroke_.end = event->pos();
-    stroke_.text.clear();
-    if (stroke_.tool == ScreenshotEditor::Text) {
-      bool ok = false;
-      const auto text =
-          QInputDialog::getText(this, tr("添加文字"), tr("文字"), QLineEdit::Normal, {}, &ok);
-      if (ok && !text.trimmed().isEmpty()) {
-        stroke_.text = text;
-        editor_.add(stroke_);
-        undoButton_->setEnabled(true);
-        update();
-      }
-    } else {
-      drawing_ = true;
-      grabMouse();
+  if (event->button() != Qt::LeftButton) return;
+  loupe_->hide();
+  if (screenshot && screenshotTools_->tool() != ScreenshotEditor::Select) {
+    if (textEdit_->isVisible()) {
+      finishText(true);
+      return;
     }
+    if (selection_.contains(event->pos())) startStroke(event->pos());
     event->accept();
     return;
   }
@@ -415,17 +600,20 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
   event->accept();
 }
 void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
-  if (mode_ == Mode::Screenshot && stroke_.tool != ScreenshotEditor::Select) {
-    setCursor(stroke_.tool == ScreenshotEditor::Text ? Qt::IBeamCursor : Qt::CrossCursor);
-    if (drawing_) {
-      stroke_.end = QPoint(qBound(selection_.left(), event->pos().x(), selection_.right()),
-                           qBound(selection_.top(), event->pos().y(), selection_.bottom()));
-      update();
-    }
+  if (mode_ == Mode::Screenshot && selection_.isEmpty() && !selecting_) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    loupe_->sample(editor_.image(), event->position());
+#else
+    loupe_->sample(editor_.image(), event->localPos());
+#endif
+    return;
+  }
+  if (mode_ == Mode::Screenshot && screenshotTools_->tool() != ScreenshotEditor::Select) {
+    if (drawing_) updateStroke(event->pos(), event->modifiers());
     return;
   }
   if (selecting_)
-    updateSelection(QRect(origin_, event->pos()).normalized());
+    updateSelection(ScreenshotEditor::dragRect(origin_, event->pos()));
   else if (dragMode_ != DragMode::None) {
     updateSelection(resizedSelection(event->pos()));
     switch (dragMode_) {
@@ -481,18 +669,18 @@ void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
 }
 void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
   if (event->button() != Qt::LeftButton || recording_ || starting_) return;
-  releaseMouse();
+  if (mouseGrabber() == this) releaseMouse();
   if (drawing_) {
-    mouseMoveEvent(event);
+    updateStroke(event->pos(), event->modifiers());
     drawing_ = false;
-    if (stroke_.start != stroke_.end) {
+    if (stroke_.start != stroke_.end || stroke_.tool == ScreenshotEditor::Pen ||
+        stroke_.tool == ScreenshotEditor::Highlighter)
       editor_.add(stroke_);
-      undoButton_->setEnabled(true);
-    }
-    update();
+    updateHistory();
     return;
   }
-  if (selecting_ || dragMode_ != DragMode::None) mouseMoveEvent(event);
+  if (!selecting_ && dragMode_ == DragMode::None) return;
+  mouseMoveEvent(event);
   selecting_ = false;
   dragMode_ = DragMode::None;
   const int minimum = mode_ == Mode::Screenshot ? 1 : 92;
@@ -502,24 +690,77 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
     mouseMoveEvent(event);
 }
 
-void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
-  if (event->key() == Qt::Key_Escape) {
-    cancel();
+void ScreenSelectionOverlay::mouseDoubleClickEvent(QMouseEvent* event) {
+  if (mode_ == Mode::Screenshot && event->button() == Qt::LeftButton &&
+      screenshotTools_->tool() == ScreenshotEditor::Select && selection_.contains(event->pos())) {
+    finishScreenshot();
     return;
   }
-  if (mode_ == Mode::Screenshot) {
-    if (event->matches(QKeySequence::Undo)) {
-      undo();
-      return;
-    }
-    if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return ||
-        event->matches(QKeySequence::Copy)) {
-      finishScreenshot();
-      return;
-    }
-  }
-  QWidget::keyPressEvent(event);
+  QWidget::mouseDoubleClickEvent(event);
 }
+
+void ScreenSelectionOverlay::wheelEvent(QWheelEvent* event) {
+  if (mode_ == Mode::Screenshot && !drawing_ && event->angleDelta().y()) {
+    screenshotTools_->changeSize(event->angleDelta().y() > 0 ? 1 : -1);
+    event->accept();
+    return;
+  }
+  QWidget::wheelEvent(event);
+}
+
+void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
+  if (event->key() == Qt::Key_Escape) {
+    if (drawing_) {
+      drawing_ = false;
+      releaseMouse();
+      update();
+    } else {
+      cancel();
+    }
+    return;
+  }
+  if (mode_ != Mode::Screenshot) {
+    QWidget::keyPressEvent(event);
+    return;
+  }
+  if (drawing_ || selecting_ || dragMode_ != DragMode::None) return;
+  if (event->matches(QKeySequence::SelectAll)) {
+    updateSelection(rect());
+    return;
+  }
+  if (event->key() == Qt::Key_C && event->modifiers() == Qt::NoModifier && loupe_->isVisible()) {
+    emit colorPicked(loupe_->hex());
+    return;
+  }
+  if (selection_.isEmpty()) return;
+  const auto key = event->key();
+  const auto mods = event->modifiers();
+  if (event->matches(QKeySequence::Undo)) {
+    undo();
+  } else if (event->matches(QKeySequence::Redo) ||
+             (key == Qt::Key_Z && mods == (Qt::ControlModifier | Qt::ShiftModifier))) {
+    redo();
+  } else if (event->matches(QKeySequence::Save)) {
+    finishScreenshot(Output::SaveAs);
+  } else if (key == Qt::Key_T && mods == Qt::ControlModifier) {
+    finishScreenshot(Output::Pin);
+  } else if (key == Qt::Key_Enter || key == Qt::Key_Return || event->matches(QKeySequence::Copy)) {
+    finishScreenshot();
+  } else if (mods == Qt::NoModifier && (key == Qt::Key_BracketLeft || key == Qt::Key_BracketRight)) {
+    screenshotTools_->changeSize(key == Qt::Key_BracketRight ? 1 : -1);
+  } else if ((mods == Qt::NoModifier || mods == Qt::ShiftModifier) &&
+             (key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down)) {
+    const QPoint step((key == Qt::Key_Right) - (key == Qt::Key_Left),
+                      (key == Qt::Key_Down) - (key == Qt::Key_Up));
+    QRect moved = selection_;
+    if (mods == Qt::ShiftModifier) moved.setBottomRight(moved.bottomRight() + step);
+    else moved.translate(step);
+    if (moved.isValid() && rect().contains(moved)) updateSelection(moved);
+  } else if (mods != Qt::NoModifier || !screenshotTools_->handleToolKey(key)) {
+    QWidget::keyPressEvent(event);
+  }
+}
+
 void ScreenSelectionOverlay::resizeEvent(QResizeEvent*) {
   updateToolbar();
 }
@@ -533,9 +774,13 @@ QRect ScreenSelectionOverlay::selection() const {
 void ScreenSelectionOverlay::updateSelection(const QRect& rect) {
   selection_ = rect.intersected(this->rect());
   if (!selection_.isNull()) {
-    sizeLabel_->setText(QString("%1 × %2").arg(selection_.width()).arg(selection_.height()));
+    loupe_->hide();
+    const QSize size = mode_ == Mode::Screenshot ? editor_.pixelRect(selection_).size()
+                                                  : selection_.size();
+    sizeLabel_->setText(QString("%1 × %2").arg(size.width()).arg(size.height()));
     sizeLabel_->adjustSize();
-    sizeLabel_->move(selection_.left(), qMax(8, selection_.top() - sizeLabel_->height() - 8));
+    sizeLabel_->move(qMin(selection_.left(), qMax(0, width() - sizeLabel_->width() - 4)),
+                     qMax(8, selection_.top() - sizeLabel_->height() - 8));
     sizeLabel_->show();
   } else
     sizeLabel_->hide();
@@ -543,38 +788,31 @@ void ScreenSelectionOverlay::updateSelection(const QRect& rect) {
   update();
 }
 void ScreenSelectionOverlay::updateToolbar() {
+  if (mode_ == Mode::Screenshot) {
+    screenshotTools_->place(selection_);
+    return;
+  }
   bool ready = !selection_.isEmpty() && !countdownValue_;
 #if defined(ASTER_X11) || defined(Q_OS_WIN)
   ready = ready && !hideToolbar_;
 #endif
   toolbarWindow_->setVisible(ready);
   if (!ready) return;
-  tools_->setVisible(mode_ == Mode::Screenshot);
   pauseButton_->setVisible(recording_);
   cancelButton_->setVisible(!recording_);
   actionButton_->setEnabled(!starting_);
-  durationLabel_->setVisible(mode_ == Mode::Recording);
-  const bool screenshot = mode_ == Mode::Screenshot;
-  const QString action = screenshot ? QStringLiteral("copy")
-                                   : (recording_ ? QStringLiteral("stop") : QStringLiteral("start"));
+  durationLabel_->show();
+  const QString action = recording_ ? QStringLiteral("stop") : QStringLiteral("start");
   if (actionButton_->property("action").toString() != action) {
     actionButton_->setProperty("action", action);
     actionButton_->style()->unpolish(actionButton_);
     actionButton_->style()->polish(actionButton_);
-    actionButton_->setToolTip(screenshot ? tr("保存并复制 (Enter)") : QString());
     actionButton_->setIconSize(QSize(18, 18));
-    actionButton_->setIcon(QIcon(screenshot ? ":/player-icons/screenshot-copy.svg"
-                                            : (recording_ ? ":/player-icons/stop.svg"
-                                                          : ":/player-icons/play.svg")));
+    actionButton_->setIcon(QIcon(recording_ ? ":/player-icons/stop.svg" : ":/player-icons/play.svg"));
   }
-  if (screenshot) {
-    actionButton_->setText(QString());
-    actionButton_->setFixedSize(34, 30);
-  } else {
-    actionButton_->setText(starting_ ? tr("Preparing…")
-                                     : (recording_ ? tr("Stop recording") : tr("Start recording")));
-    actionButton_->setFixedSize(qMax(100, actionButton_->sizeHint().width()), 30);
-  }
+  actionButton_->setText(starting_ ? tr("Preparing…")
+                                   : (recording_ ? tr("Stop recording") : tr("Start recording")));
+  actionButton_->setFixedSize(qMax(100, actionButton_->sizeHint().width()), 30);
   toolbar_->adjustSize();
   toolbarWindow_->resize(toolbar_->size());
   const int x =
@@ -584,7 +822,7 @@ void ScreenSelectionOverlay::updateToolbar() {
   if (y < 8) y = height() - toolbar_->height() - 8;
   toolbar_->move(0, 0);
   const QPoint position(x, y);
-  toolbarWindow_->move(screenshot ? position : mapToGlobal(position));
+  toolbarWindow_->move(mapToGlobal(position));
   if (ready) toolbarWindow_->raise();
 }
 void ScreenSelectionOverlay::startCountdown() {

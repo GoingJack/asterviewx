@@ -729,6 +729,71 @@ class MediaTests final : public QObject {
         QRect(0, 0, 300, 160));
   }
 
+  void screenshotAnnotations() {
+    using Editor = ScreenshotEditor;
+    QImage source(500, 375, QImage::Format_RGB32);
+    for (int y = 0; y < source.height(); ++y)
+      for (int x = 0; x < source.width(); ++x)
+        source.setPixel(x, y, qRgb(x % 220, y % 230, ((x / 4) % 2) * 255));
+    Editor editor;
+    editor.reset(source, QSize(400, 300));
+    const QRect clip(40, 32, 290, 160);
+    QCOMPARE(Editor::dragRect(clip.topLeft(), clip.bottomRight()), clip);
+    QCOMPARE(Editor::dragRect(clip.bottomRight(), clip.topLeft()), clip);
+    QCOMPARE(Editor::dragRect(QPoint(3, 3), QPoint(2, 2)), QRect(2, 2, 2, 2));
+    QCOMPARE(editor.pixelRect(clip), QRect(50, 40, 363, 200));
+    for (auto tool : {Editor::Rectangle, Editor::Ellipse, Editor::Pen, Editor::Highlighter,
+                      Editor::Line, Editor::Arrow, Editor::Number, Editor::Text, Editor::Mosaic}) {
+      Editor::Stroke stroke{tool, {60, 65}, {230, 147}, QStringLiteral("图形\nAB")};
+      stroke.style.color = QColor("#3ba7ff");
+      stroke.style.size = 2;
+      stroke.clip = clip;
+      stroke.points = {{65, 80}, {80, 60}, {154, 120}};
+      const auto before = editor.image();
+      editor.add(stroke);
+      const auto after = editor.image();
+      QVERIFY2(after != before, qPrintable(QString::number(int(tool))));
+      QVERIFY(!editor.canRedo());
+      editor.undo();
+      QCOMPARE(editor.image(), before);
+      QVERIFY(editor.canRedo());
+      editor.redo();
+      QCOMPARE(editor.image(), after);
+    }
+    while (editor.canUndo()) editor.undo();
+    QCOMPARE(editor.image(), source);
+    Editor::Stroke mask{Editor::Mosaic, clip.bottomRight(), clip.topLeft(), {}};
+    mask.style.mask = Editor::Cover;
+    editor.add(mask);
+    QVERIFY(!editor.canRedo());
+    const auto pixels = editor.pixelRect(clip);
+    QImage expected = source;
+    QPainter painter(&expected);
+    painter.fillRect(pixels, QColor("#171b24"));
+    painter.end();
+    QCOMPARE(editor.image(), expected);
+    editor.undo();
+    mask.style.mask = Editor::Blur;
+    editor.add(mask);
+    const auto blurred = editor.image();
+    QVERIFY(blurred != expected && blurred != source);
+    editor.undo();
+    mask.style.mask = Editor::Pixelate;
+    editor.add(mask);
+    QVERIFY(editor.image() != blurred);
+
+    // Expanding a selection later must not reveal paint outside its original bounds.
+    editor.reset(source, {400, 300});
+    Editor::Stroke filled{Editor::Rectangle, {10, 10}, {350, 250}, {}};
+    filled.clip = clip;
+    filled.style.filled = true;
+    filled.style.color = QColor("#171b24");
+    editor.add(filled);
+    QCOMPARE(editor.image(), expected);
+    editor.undo();
+    QCOMPARE(editor.image(), source);
+  }
+
   void recordingControls() {
     QSettings().setValue("screenRecord/fps", 60);
     ScreenRecordSetupDialog dialog;

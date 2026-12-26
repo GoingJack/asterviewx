@@ -81,7 +81,8 @@
 </context>
 <context>
   <name>ScreenSelectionOverlay</name>
-  <message><source>Drag to select a screenshot area · Esc to cancel</source><translation>拖动选择截图区域，按 Esc 取消</translation></message>
+  <message><source>Type here</source><translation>输入文字</translation></message>
+  <message><source>Drag to select · C to copy color · Ctrl+A for full screen · Esc to cancel</source><translation>拖动框选 · C 复制色值 · Ctrl+A 全屏 · Esc 取消</translation></message>
   <message><source>Drag to select a recording area · Esc to cancel</source><translation>拖动选择录屏区域，按 Esc 取消</translation></message>
   <message><source>Preparing…</source><translation>准备中…</translation></message>
   <message><source>Stop recording</source><translation>停止录制</translation></message>
@@ -89,6 +90,8 @@
 </context>
 <context>
   <name>MainWindow</name>
+  <message><source>Color copied: %1</source><translation>已复制色值 %1</translation></message>
+  <message><source>Screenshot saved</source><translation>截图已保存</translation></message>
   <message><source>Media files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;Video files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;Image files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>媒体文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;视频文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;图片文件 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
   <message><source>Previous video</source><translation>上一个视频</translation></message>
   <message><source>Next video</source><translation>下一个视频</translation></message>
@@ -180,5 +183,54 @@
   <message><source>At least 512 MB of free disk space is required to start recording.</source><translation>开始录制需要至少 512 MB 可用磁盘空间。</translation></message>
   <message><source>Unable to start screen recording.</source><translation>无法开始录屏。</translation></message>
   <message><source>Unable to create the screenshot folder.</source><translation>无法创建截图文件夹。</translation></message>
+</context>
+<context>
+  <name>ScreenshotToolbar</name>
+  <message><source>Drag to move the toolbar</source><translation>拖动调整工具栏位置</translation></message>
+  <message><source>Select</source><translation>选区</translation></message>
+  <message><source>Rectangle</source><translation>矩形</translation></message>
+  <message><source>Ellipse</source><translation>椭圆</translation></message>
+  <message><source>Line</source><translation>直线</translation></message>
+  <message><source>Arrow</source><translation>箭头</translation></message>
+  <message><source>Pen</source><translation>画笔</translation></message>
+  <message><source>Highlighter</source><translation>荧光笔</translation></message>
+  <message><source>Mosaic</source><translation>马赛克</translation></message>
+  <message><source>Text</source><translation>文字</translation></message>
+  <message><source>Number</source><translation>序号</translation></message>
+  <message><source>Undo</source><translation>撤销</translation></message>
+  <message><source>Redo</source><translation>重做</translation></message>
+  <message><source>Pin to screen</source><translation>贴到屏幕</translation></message>
+  <message><source>Save as…</source><translation>另存为…</translation></message>
+  <message><source>Cancel</source><translation>取消</translation></message>
+  <message><source>Save and copy</source><translation>保存并复制</translation></message>
+  <message><source>Copy</source><translation>复制</translation></message>
+  <message><source>Pixelate</source><translation>像素化</translation></message>
+  <message><source>Blur</source><translation>模糊</translation></message>
+  <message><source>Cover</source><translation>纯色遮盖</translation></message>
+  <message><source>Small</source><translation>小</translation></message>
+  <message><source>Medium</source><translation>中</translation></message>
+  <message><source>Large</source><translation>大</translation></message>
+  <message><source>Adjust size with the mouse wheel or [ and ]</source><translation>用滚轮或 [ 和 ] 调整大小</translation></message>
+  <message><source>Fill</source><translation>填充</translation></message>
+</context>
+<context>
+  <name>PinnedScreenshot</name>
+  <message><source>Pinned screenshot</source><translation>屏幕贴图</translation></message>
+  <message><source>Drag to move · Wheel to zoom · Ctrl+wheel for opacity · Double-click to close</source><translation>拖动移动 · 滚轮缩放 · Ctrl+滚轮调整透明度 · 双击关闭</translation></message>
+  <message><source>Save screenshot as…</source><translation>截图另存为…</translation></message>
+  <message><source>Replace the existing file?
+%1</source><translation>要替换已有文件吗？
+%1</translation></message>
+  <message><source>Copy	Ctrl+C</source><translation>复制	Ctrl+C</translation></message>
+  <message><source>Save as…	Ctrl+S</source><translation>另存为…	Ctrl+S</translation></message>
+  <message><source>Reset zoom and opacity	0</source><translation>恢复原始大小和不透明度	0</translation></message>
+  <message><source>Close pin	Esc</source><translation>关闭贴图	Esc</translation></message>
+</context>
+<context>
+  <name>QObject</name>
+  <message><source>No image is available.</source><translation>没有可用的图片。</translation></message>
+  <message><source>Choose a PNG, JPEG, BMP or WebP filename.</source><translation>请使用 PNG、JPEG、BMP 或 WebP 文件扩展名。</translation></message>
+  <message><source>PNG (*.png);;JPEG (*.jpg *.jpeg);;Bitmap (*.bmp)</source><translation>PNG 图片 (*.png);;JPEG 图片 (*.jpg *.jpeg);;位图 (*.bmp)</translation></message>
+  <message><source>;;WebP (*.webp)</source><translation>;;WebP 图片 (*.webp)</translation></message>
 </context>
 </TS>

@@ -67,6 +67,8 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 - `libraryLayout` 检查拖放提示、长文件名、搜索空状态和侧栏恢复。
 - `recordingLayout` 检查用键盘切换 MP4 / GIF 以及设置面板的大小。
 - `menuAppearance` 检查右键菜单和两级子菜单的透明圆角、勾号尺寸及 Esc 逐层关闭。设置 `ASTERVIEWX_TEST_UI` 时会将三个菜单按实际位置导出为 `menu.png`。
+- `screenshotToolbarStacking` 通过鼠标命中测试验证选中马赛克、绘制、拖动工具栏、贴近屏幕边缘和全屏选区时仍能操作复制按钮。`captureToolbars` 检查窄屏布局和独立录屏控制条。
+- `screenshotSelection`、`screenshotEditing`、`screenshotMagnifier` 和 `screenshotOutput` 使用合成图像验证选区、标注、撤销重做、取色、另存及置顶贴图。测试不读取真实桌面内容，也不会写入系统剪贴板。另存文件写入测试临时目录。
 
 底部倍速按钮可单独验证。设置好 `ASTERVIEWX_TEST_MEDIA` 后，运行以下命令。测试使用合成视频，检查最小窗口布局、7 档菜单、右键同步、取消选择、暂停状态和设置恢复。播放中还会比较 `2×` 和 `0.5×` 的媒体进度与实际耗时。这项测试不采集桌面或音频设备。
 

@@ -324,7 +324,7 @@ QFrame#settingsPanel { background: #252b3b; border: 1px solid #49536a; border-ra
 #frameRates { border-top: 1px solid #41495e; }
 
 /* Screen selection */
-#selectionSize, #captureToolbar {
+#selectionSize, #captureToolbar, #screenshotToolbar {
   color: #f1f5ff;
   background: #202635;
   border: 1px solid #4a546b;
@@ -349,3 +349,34 @@ QFrame#settingsPanel { background: #252b3b; border: 1px solid #49536a; border-ra
 #captureToolbar QPushButton#captureAction[action="stop"] { background: #c63850; }
 #captureToolbar QPushButton#captureAction[action="stop"]:hover { background: #df435d; }
 #captureToolbar QPushButton#captureAction:disabled { background: #3d4669; color: #ced5e6; }
+
+#screenshotToolbar QPushButton {
+  background: transparent;
+  color: #e6ecfa;
+  font-size: 13px;
+  border: 1px solid transparent;
+  padding: 0;
+  border-radius: 6px;
+}
+#screenshotToolbar #shotDivider { background: #424b60; }
+#screenshotToolbar #shotOptions { background: #171c29; border-radius: 6px; }
+#screenshotToolbar #shotOptions QPushButton {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+}
+#screenshotToolbar #shotToolName { font-size: 13px; color: #cad4ee; padding: 0 4px; }
+#screenshotToolbar QPushButton:hover { background: #374158; }
+#screenshotToolbar QPushButton:checked { background: #384b85; border-color: #738ef4; }
+#screenshotToolbar QPushButton:pressed { background: #485a8f; }
+#screenshotToolbar QPushButton#captureAction { background: #485fdf; color: white; font-size: 14px; }
+#screenshotToolbar QPushButton#captureAction:hover { background: #6075ee; }
+#screenshotToolbar QPushButton#screenshot-close:hover { background: #bc3e54; }
+QPlainTextEdit#annotationText {
+  border: 1px dashed #7892ff;
+  border-radius: 4px;
+  padding: 2px;
+  background: rgba(23, 28, 41, 220);
+  selection-background-color: #5065d1;
+}
+QPlainTextEdit#annotationText[light="true"] { background: rgba(247, 249, 255, 235); }

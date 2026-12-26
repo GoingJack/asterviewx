@@ -20,8 +20,25 @@ AsterViewX 是一个本地桌面媒体工具。它用 Qt 构建界面，用 libV
 
 - 图片查看器支持缩放、拖动、旋转及复制。“另存原图”保留原始字节和 GIF 动画。“导出旋转后的图片或 GIF 当前帧…”可导出旋转后的静态图或 GIF 当前帧，可选 PNG、JPEG、BMP 和 WebP。WebP、TIFF、HEIC 等格式的支持取决于 Qt 图像插件。
 - 另存和图片导出会检查源文件身份，包括硬链接。目标先写入临时文件，成功后提交。请为导出结果选择与原件不同的文件名。
-- 首页的截图按钮、右键菜单或 `Ctrl+Shift+A` 可截取鼠标所在屏幕。拖选后可移动、调整边界，或添加箭头、文字和马赛克。`Ctrl+Z` 撤销，`Enter` 或 `Ctrl+C` 将相同的标注结果保存为 PNG 并复制到剪贴板，`Esc` 取消。
+- 首页的截图按钮、右键菜单或 `Ctrl+Shift+A` 可截取鼠标所在屏幕。框选前，放大镜显示光标附近的像素。按 `C` 可复制当前色值，按 `Ctrl+A` 可选取全屏。
 - 在右键菜单的“截图快捷键…”中修改截图组合键。默认仅在应用内生效，勾选“其他应用在前台时也可使用”可注册全局快捷键。组合键被占用时会提示。
+
+#### 截图标注和贴图
+
+拖动框选后，尺寸标签显示实际导出的像素数。可拖动工具栏左侧的六个点，把工具栏移到不挡画面的位置。截图只包含选区内的图像和标注。
+
+| 操作 | 用法 |
+| --- | --- |
+| 调整选区 | 按 `V` 或在标注时右键回到选区工具，拖动内部移动，拖动边缘缩放。方向键微调位置，`Shift` 加方向键微调大小。 |
+| 图形 | 矩形 `R`、椭圆 `O`、直线 `L`、箭头 `A`。按住 `Shift` 可画正方形、圆或按 45° 间隔约束角度。 |
+| 标记 | 画笔 `P`、荧光笔 `H`、序号 `N`。在选项栏选颜色，滚轮或 `[` / `]` 调整大小。 |
+| 文字 | 按 `T` 后单击输入，`Shift+Enter` 换行，`Enter` 确认文字，`Esc` 放弃当前文字。 |
+| 遮挡 | 按 `M` 后选择像素化、模糊或纯色遮盖，再拖动框选。需要完全遮住信息时使用纯色遮盖。 |
+| 编辑 | `Ctrl+Z` 撤销，`Ctrl+Shift+Z` 重做，`Esc` 取消正在绘制的笔画或退出截图。 |
+| 保存和复制 | 按 `Enter`、`Ctrl+C` 或在选区模式下双击，将截图保存为 PNG 并复制到剪贴板。`Ctrl+S` 另存为指定文件，取消对话框可继续编辑。 |
+| 贴到屏幕 | `Ctrl+T` 将截图置顶显示。拖动移动，滚轮缩放，`Ctrl` 加滚轮调整透明度，`0` 重置。贴图中 `Ctrl+C` 复制，`Ctrl+S` 另存，双击或按 `Esc` 关闭。 |
+
+贴图保留标注后的原始像素，缩放和透明度只影响屏幕上的显示。贴图本身不会自动保存到磁盘，退出播放器前请另存需要保留的内容。
 
 ### 录屏
 
@@ -130,6 +147,6 @@ open build/mac/asterviewx.app
 | [MainWindow](src/MainWindow.cpp)、[PlaylistPanel](src/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
 | [VideoEngine](src/VideoEngine.cpp)、[VideoPreviewLoader](src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
 | [MediaFiles](src/MediaFiles.cpp)、[ImageViewerWindow](src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
-| [ScreenSelectionOverlay](src/ScreenSelectionOverlay.cpp)、[ScreenshotEditor](src/ScreenshotEditor.cpp) | 选区、工具栏、截图标注 |
+| [ScreenSelectionOverlay](src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](src/ScreenshotToolbar.cpp)、[ScreenshotEditor](src/ScreenshotEditor.cpp)、[PinnedScreenshot](src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
 | [ScreenRecorderService](src/ScreenRecorderService.cpp)、[RecordingWriter](src/RecordingWriter.cpp)、[RecordingAudio](src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
 | [tests](tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

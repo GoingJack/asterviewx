@@ -71,6 +71,10 @@ add_library(asterviewx_core STATIC
   src/ScreenRecordSetupDialog.h
   src/ScreenshotEditor.cpp
   src/ScreenshotEditor.h
+  src/ScreenshotToolbar.cpp
+  src/ScreenshotToolbar.h
+  src/PinnedScreenshot.cpp
+  src/PinnedScreenshot.h
   src/ScreenSelectionOverlay.cpp
   src/ScreenSelectionOverlay.h
   src/VideoEngine.cpp

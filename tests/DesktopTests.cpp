@@ -9,6 +9,8 @@
 #include "GlobalShortcut.h"
 #include "MainWindow.h"
 #include "ImageViewerWindow.h"
+#include "PinnedScreenshot.h"
+#include "ScreenshotToolbar.h"
 #include "VideoStill.h"
 #include "PlaylistPanel.h"
 #include "PlaylistModel.h"
@@ -25,6 +27,7 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QListView>
 #include <QRadioButton>
 #include <QLabel>
@@ -45,10 +48,12 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QWidget>
+#include <QWheelEvent>
 #include <QWindow>
 #ifdef Q_OS_WIN
 #include "AudioEndpoint_win.h"
@@ -83,7 +88,8 @@ bool solid(const QImage& image, int channel) {
 }
 
 QWidget* toolbar(const ScreenSelectionOverlay& overlay) {
-  if (auto* embedded = overlay.findChild<QWidget*>("captureToolbar")) return embedded;
+  if (auto* embedded = overlay.findChild<QWidget*>("screenshotToolbar", Qt::FindDirectChildrenOnly);
+      embedded && embedded->isVisible()) return embedded;
   for (auto* widget : QApplication::topLevelWidgets())
     if (widget->internalWinId() == overlay.toolbarId()) return widget;
   return nullptr;
@@ -102,6 +108,7 @@ class DesktopTests final : public QObject {
 #ifdef Q_OS_LINUX
   QUrl opened_;
   Q_INVOKABLE void captureUrl(const QUrl& url) { opened_ = url; }
+#endif
 
   void answerFileDialog(const QString& path) {
     QTimer::singleShot(160, this, [path] {
@@ -125,7 +132,6 @@ class DesktopTests final : public QObject {
         dialog->reject();
     });
   }
-#endif
  private slots:
   void initTestCase() {
     if (qEnvironmentVariable("ASTERVIEWX_TEST_DESKTOP") != "1")
@@ -700,12 +706,8 @@ class DesktopTests final : public QObject {
     drag(&overlay, {150, 150}, {355, 295});
     auto* window = toolbar(overlay);
     QVERIFY(window && window->isVisible());
-    QPushButton* arrow = nullptr;
-    QPushButton* undo = nullptr;
-    for (auto* button : window->findChildren<QPushButton*>()) {
-      if (button->text() == "箭头") arrow = button;
-      if (button->text() == "撤销") undo = button;
-    }
+    auto* arrow = window->findChild<QPushButton*>("shot-arrow");
+    auto* undo = window->findChild<QPushButton*>("shot-undo");
     QVERIFY(arrow && undo);
     arrow->click();
     const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
@@ -740,9 +742,7 @@ class DesktopTests final : public QObject {
     drag(&overlay, {60, 60}, {overlay.width() - 120, overlay.height() - 136});
     auto* bar = toolbar(overlay);
     QVERIFY(bar && bar->isVisible());
-    QPushButton* mosaic = nullptr;
-    for (auto* button : bar->findChildren<QPushButton*>())
-      if (button->text() == "马赛克") mosaic = button;
+    auto* mosaic = bar->findChild<QPushButton*>("shot-mosaic");
     QVERIFY(mosaic);
     auto* copy = bar->findChild<QPushButton*>("captureAction");
     QVERIFY(copy);
@@ -759,7 +759,297 @@ class DesktopTests final : public QObject {
     QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
     drag(&overlay, {110, 100}, {250, 180});
     QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
+    QVERIFY(overlay.rect().contains(bar->geometry()));
+    QVERIFY(bar->findChild<QPushButton*>("mask0")->isChecked());
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty())
+      QVERIFY(bar->grab().save(QDir(screenshots).filePath("mosaic.png")));
+    QTest::keyClick(&overlay, Qt::Key_V);
+    drag(&overlay, {15, overlay.height() - 120}, {overlay.width() - 16, overlay.height() - 4});
+    QTest::keyClick(&overlay, Qt::Key_M);
+    QVERIFY(overlay.rect().contains(bar->geometry()));
+    QVERIFY(bar->geometry().bottom() < overlay.height() - 120);
+    QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
+    QTest::keyClick(&overlay, Qt::Key_A, Qt::ControlModifier);
+    QVERIFY(overlay.rect().contains(bar->geometry()));
+    QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
+    auto* grip = bar->findChild<QWidget*>("shotGrip");
+    QVERIFY(grip);
+    const QPoint before = bar->pos();
+    const QPoint start = grip->mapTo(&overlay, grip->rect().center());
+    const QPoint target = start - QPoint(0, 110);
+    QTest::mousePress(overlay.windowHandle(), Qt::LeftButton, {}, start);
+    QTest::mouseMove(overlay.windowHandle(), target);
+    QTest::mouseRelease(overlay.windowHandle(), Qt::LeftButton, {}, target);
+    QTRY_VERIFY_WITH_TIMEOUT(bar->y() < before.y() - 80, 1000);
+    const QPoint moved = bar->pos();
+    QTest::keyClick(&overlay, Qt::Key_P);
+    QCOMPARE(bar->pos(), moved);
+    QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
     QTest::keyClick(&overlay, Qt::Key_Escape);
+  }
+
+  void screenshotMagnifier() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(Qt::white);
+    QPainter painter(&surface);
+    painter.fillRect(QRect(180, 184, 40, 21), QColor("#465FFF"));
+    painter.end();
+    ScreenSelectionOverlay overlay;
+    QSignalSpy picked(&overlay, &ScreenSelectionOverlay::colorPicked);
+    QSignalSpy copied(&overlay, &ScreenSelectionOverlay::screenshotRequested);
+    overlay.beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    auto* loupe = overlay.findChild<QWidget*>("screenshotLoupe");
+    QVERIFY(loupe);
+    QTest::mouseMove(overlay.windowHandle(), {100, 101});
+    QTRY_VERIFY(loupe->isVisible());
+    QTest::keyClick(&overlay, Qt::Key_C);
+    QCOMPARE(picked.count(), 1);
+    QCOMPARE(picked.first().first().toString(), QString("#465FFF"));
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty())
+      QVERIFY(loupe->grab().save(QDir(screenshots).filePath("loupe.png")));
+    QTest::mouseMove(overlay.windowHandle(), overlay.rect().bottomRight() - QPoint(2, 2));
+    QVERIFY(overlay.rect().contains(loupe->geometry()));
+    drag(&overlay, {114, 110}, {100, 101});
+    QVERIFY(!loupe->isVisible());
+    QTest::keyClick(&overlay, Qt::Key_Left);
+    QTest::keyClick(&overlay, Qt::Key_Down, Qt::ShiftModifier);
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(copied.count(), 1);
+    QCOMPARE(copied.first().first().value<QImage>(), surface.copy(198, 202, 30, 22));
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+  }
+
+  void captureToolbars() {
+    QWidget canvas;
+    canvas.resize(480, 400);
+    ScreenshotToolbar bar(&canvas);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    for (auto tool : {ScreenshotEditor::Select, ScreenshotEditor::Rectangle,
+                      ScreenshotEditor::Highlighter, ScreenshotEditor::Mosaic}) {
+      bar.selectTool(tool);
+      bar.place(canvas.rect());
+      QCoreApplication::processEvents();
+      const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+      if (!screenshots.isEmpty() && tool == ScreenshotEditor::Rectangle)
+        QVERIFY(bar.grab().save(QDir(screenshots).filePath("narrow-tools.png")));
+      QVERIFY(canvas.rect().contains(bar.geometry()));
+      for (auto* button : bar.findChildren<QPushButton*>()) {
+        if (!button->isVisible()) continue;
+        QVERIFY(bar.rect().contains(QRect(button->mapTo(&bar, QPoint()), button->size())));
+      }
+    }
+    canvas.hide();
+
+    // No capture is started. Exercise the real independent recording controls.
+    ScreenSelectionOverlay overlay;
+    ScreenRecordOptions options;
+    options.fullScreen = true;
+    overlay.begin(options);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    auto* controls = toolbar(overlay);
+    QVERIFY(controls && controls->isWindow() && controls->isVisible());
+    QVERIFY(!overlay.findChild<ScreenshotToolbar*>()->isVisible());
+    auto* pause = controls->findChild<QPushButton*>("pauseRecording");
+    auto* stop = controls->findChild<QPushButton*>("captureAction");
+    QVERIFY(pause && stop);
+    QSignalSpy paused(&overlay, &ScreenSelectionOverlay::pauseRequested);
+    QSignalSpy stopped(&overlay, &ScreenSelectionOverlay::stopRequested);
+    overlay.setStarting(true);
+    overlay.setRecording(true);
+    QVERIFY(pause->isVisible() && stop->isEnabled());
+    QTest::mouseClick(pause, Qt::LeftButton);
+    QCOMPARE(paused.count(), 1);
+    overlay.setPaused(true);
+    QTest::mouseClick(stop, Qt::LeftButton);
+    QCOMPARE(stopped.count(), 1);
+    overlay.setRecording(false);
+    QVERIFY(!controls->isVisible() && !overlay.isVisible());
+  }
+
+  void screenshotEditing() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    const QSize size = screen->size();
+    const auto dpr = screen->devicePixelRatio();
+    QImage surface(size * dpr, QImage::Format_RGB32);
+    surface.setDevicePixelRatio(dpr);
+    surface.fill(QColor("#e1e6f1"));
+    QPainter painter(&surface);
+    painter.fillRect(QRect(48, 40, 636, 270), QColor("#ffffff"));
+    painter.setPen(QColor("#202635"));
+    QFont font = painter.font();
+    font.setPixelSize(22);
+    font.setBold(true);
+    painter.setFont(font);
+    painter.drawText(96, 107, "AsterViewX");
+    font.setPixelSize(17);
+    font.setBold(false);
+    painter.setFont(font);
+    painter.drawText(96, 165, "Project preview");
+    painter.drawText(96, 228, "sample@example.com");
+    painter.end();
+    ScreenSelectionOverlay overlay;
+    QSignalSpy copied(&overlay, &ScreenSelectionOverlay::screenshotRequested);
+    QSignalSpy saveAs(&overlay, &ScreenSelectionOverlay::screenshotSaveAsRequested);
+    QSignalSpy pins(&overlay, &ScreenSelectionOverlay::screenshotPinRequested);
+    overlay.beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    const QRect crop(48, 40, qMin(size.width() - 60, 636), 270);
+    drag(&overlay, crop.bottomRight(), crop.topLeft());
+    auto* bar = toolbar(overlay);
+    QVERIFY(bar && bar->isVisible());
+    auto* text = overlay.findChild<QPlainTextEdit*>("annotationText");
+    auto* redo = bar->findChild<QPushButton*>("shot-redo");
+    auto* undo = bar->findChild<QPushButton*>("shot-undo");
+    auto* big = bar->findChild<QPushButton*>("size2");
+    auto* cover = bar->findChild<QPushButton*>("mask2");
+    QVERIFY(text && redo && undo && big && cover);
+    QVERIFY(!redo->isEnabled() && !undo->isEnabled());
+    QTest::keyClick(&overlay, Qt::Key_R);
+    drag(&overlay, {84, 76}, {240, 121});
+    QTest::keyClick(&overlay, Qt::Key_A);
+    drag(&overlay, {315, 98}, {252, 98});
+    QTest::keyClick(&overlay, Qt::Key_H);
+    drag(&overlay, {96, 159}, {223, 159});
+    QTest::keyClick(&overlay, Qt::Key_N);
+    QTest::mouseClick(&overlay, Qt::LeftButton, {}, {69, 99});
+    QTest::mouseClick(&overlay, Qt::LeftButton, {}, {69, 160});
+    QTest::keyClick(&overlay, Qt::Key_T);
+    QTest::mouseClick(&overlay, Qt::LeftButton, {}, {328, 84});
+    QVERIFY(text->isVisible());
+    text->setPlainText(QStringLiteral("标题"));
+    QTest::keyClick(text, Qt::Key_Return);
+    QVERIFY(!text->isVisible());
+    QTest::mouseClick(&overlay, Qt::LeftButton, {}, {328, 140});
+    text->setPlainText("discard");
+    QTest::keyClick(text, Qt::Key_Escape);
+    QVERIFY(!text->isVisible() && overlay.isVisible());
+    QTest::keyClick(&overlay, Qt::Key_M);
+    QTest::keyClick(&overlay, Qt::Key_BracketRight);
+    QVERIFY(big->isChecked());
+    drag(&overlay, {92, 208}, {294, 237});
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty() && size.width() >= 700)
+      QVERIFY(overlay.grab(QRect(22, 0, 686, 424)).save(QDir(screenshots).filePath("annotate.png")));
+    QTest::keyClick(&overlay, Qt::Key_S, Qt::ControlModifier);
+    QCOMPARE(saveAs.count(), 1);
+    const auto marked = saveAs.first().first().value<QImage>();
+    QCOMPARE(marked.width(), qRound((crop.x() + crop.width()) * dpr) - qRound(crop.x() * dpr));
+    QVERIFY(marked != surface.copy(QRect(crop.topLeft() * dpr, marked.size())));
+    QVERIFY(undo->isEnabled() && !redo->isEnabled());
+    QTest::keyClick(&overlay, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(redo->isEnabled());
+    QTest::keyClick(&overlay, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(copied.count(), 1);
+    QVERIFY(copied.first().first().value<QImage>() != marked);
+    QTest::keyClick(&overlay, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::keyClick(&overlay, Qt::Key_T, Qt::ControlModifier);
+    QCOMPARE(pins.count(), 1);
+    QCOMPARE(pins.first().first().value<QImage>(), marked);
+    QCOMPARE(pins.first().at(1).toRect(), crop.translated(screen->geometry().topLeft()));
+    QTest::mouseClick(cover, Qt::LeftButton);
+    drag(&overlay, {105, 208}, {160, 237});
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(copied.count(), 2);
+    QCOMPARE(copied.last().first().value<QImage>().pixelColor((QPoint(160, 237) - crop.topLeft()) * dpr),
+             QColor("#171b24"));
+    QTest::mouseClick(&overlay, Qt::RightButton, {}, {210, 218});
+    QVERIFY(bar->findChild<QPushButton*>("shot-select")->isChecked());
+    QTest::mouseDClick(&overlay, Qt::LeftButton, {}, {126, 146});
+    QCOMPARE(copied.count(), 3);
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+  }
+
+  void screenshotOutput() {
+    // Keep the file chooser inside the test application and the file inside its profile.
+    const auto native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restore = qScopeGuard([native] {
+      QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+    });
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(QColor("#e1e6f1"));
+    MainWindow window;
+    window.createScreenSelectionOverlay();
+    auto* overlay = window.screenSelectionOverlay_;
+    overlay->beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(overlay));
+    drag(overlay, {68, 80}, {327, 219});
+    QTest::keyClick(overlay, Qt::Key_A);
+    drag(overlay, {120, 130}, {251, 186});
+    QSignalSpy saved(overlay, &ScreenSelectionOverlay::screenshotSaveAsRequested);
+    answerFileDialog({});
+    QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
+    QCOMPARE(window.screenSelectionOverlay_, overlay);
+    QVERIFY(overlay->isVisible() && toolbar(*overlay)->isVisible());
+    QCOMPARE(saved.count(), 1);
+    const QImage pixels = saved.first().first().value<QImage>();
+    QCOMPARE(pixels.size(), QSize(520, 280));
+    QVERIFY(pixels != surface.copy(136, 160, 520, 280));
+    const auto path = profile_.filePath("screenshot-output.png");
+    answerFileDialog(path);
+    QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
+    QVERIFY(!window.screenSelectionOverlay_);
+    QCOMPARE(QImage(path).convertToFormat(pixels.format()), pixels);
+    window.createScreenSelectionOverlay();
+    overlay = window.screenSelectionOverlay_;
+    overlay->beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(overlay));
+    drag(overlay, {68, 80}, {327, 219});
+    const auto origin = overlay->mapToGlobal(QPoint(68, 80));
+    QTest::keyClick(overlay, Qt::Key_A);
+    drag(overlay, {120, 130}, {251, 186});
+    window.restoreWindowAfterScreenshot_ = true;
+    window.screenshotWindowState_ = Qt::WindowMaximized;
+    QTest::keyClick(overlay, Qt::Key_T, Qt::ControlModifier);
+    QVERIFY(!window.screenSelectionOverlay_);
+    QTRY_VERIFY(window.isMaximized());
+    QPointer<PinnedScreenshot> pin;
+    for (auto* widget : QApplication::topLevelWidgets())
+      if (auto* candidate = qobject_cast<PinnedScreenshot*>(widget)) pin = candidate;
+    QVERIFY(pin && pin->isVisible() && pin->windowFlags().testFlag(Qt::WindowStaysOnTopHint));
+    QCOMPARE(pin->size(), QSize(260, 140));
+    QVERIFY((pin->pos() - origin).manhattanLength() <= 2);
+    window.showMinimized();
+    QTRY_VERIFY(window.isMinimized());
+    QTest::qWait(150);
+    QTRY_VERIFY_WITH_TIMEOUT(QApplication::widgetAt(pin->mapToGlobal(pin->rect().center())) == pin,
+                             800);
+    const QPoint shift(36, 25);
+    const QPoint center = pin->rect().center();
+    const auto previous = pin->pos();
+    QTest::mousePress(pin->windowHandle(), Qt::LeftButton, {}, center);
+    QTest::mouseMove(pin->windowHandle(), center + shift);
+    QTest::mouseRelease(pin->windowHandle(), Qt::LeftButton, {}, center);
+    QVERIFY((pin->pos() - previous - shift).manhattanLength() <= 2);
+    const auto wheel = [&pin](int delta, Qt::KeyboardModifiers modifiers) {
+      const QPoint anchor(82, 44);
+      QWheelEvent event(QPointF(anchor), QPointF(pin->mapToGlobal(anchor)), QPoint(),
+                        QPoint(0, delta), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+      QCoreApplication::sendEvent(pin, &event);
+    };
+    wheel(120, Qt::NoModifier);
+    QVERIFY(pin->width() > 260);
+    wheel(-120, Qt::ControlModifier);
+    QVERIFY(pin->windowOpacity() < 1);
+    const auto savedPin = profile_.filePath("pin-original.png");
+    answerFileDialog(savedPin);
+    QTest::keyClick(pin, Qt::Key_S, Qt::ControlModifier);
+    QCOMPARE(QImage(savedPin).convertToFormat(pixels.format()), pixels);
+    QTest::keyClick(pin, Qt::Key_0);
+    QCOMPARE(pin->size(), QSize(260, 140));
+    QCOMPARE(pin->windowOpacity(), qreal(1));
+    QTest::keyClick(pin, Qt::Key_Escape);
+    QTRY_VERIFY(pin.isNull());
+    window.close();
   }
 
 #ifdef Q_OS_WIN

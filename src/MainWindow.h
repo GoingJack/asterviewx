@@ -151,6 +151,7 @@ class MainWindow final : public CommonWindow {
   void startScreenRecording(QScreen* screen, const QRect& screenRect,
                             const ScreenRecordOptions& options);
   void handleScreenShot(const QImage& image);
+  void finishScreenShot();
   void loadSavedScreenshots();
   void loadSavedRecordings();
 
@@ -162,7 +163,7 @@ class MainWindow final : public CommonWindow {
   bool closeWhenSaved_ = false;
   QStringList captureDirectories_;
   bool restoreWindowAfterScreenshot_ = false;
-  bool screenshotWasFullScreen_ = false;
+  Qt::WindowStates screenshotWindowState_;
   bool screenshotStarting_ = false;
   QShortcut* screenshotShortcut_ = nullptr;
   GlobalShortcut* globalScreenshot_ = nullptr;
