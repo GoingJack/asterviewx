@@ -13,13 +13,9 @@ class AppSettings final : public QObject {
   Q_OBJECT
 
  public:
-  struct Binding {
-    QKeySequence key;
-    bool global = false;
-  };
   struct Preferences {
-    Binding screenshot{QKeySequence(QStringLiteral("Ctrl+Shift+A"))};
-    Binding recording{QKeySequence(QStringLiteral("Ctrl+Shift+R"))};
+    QKeySequence screenshot{QStringLiteral("Ctrl+Shift+A")};
+    QKeySequence recording{QStringLiteral("Ctrl+Shift+R")};
     bool closeToTray = false;
   };
 

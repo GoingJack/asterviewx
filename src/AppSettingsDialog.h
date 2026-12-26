@@ -23,8 +23,6 @@ class AppSettingsDialog final : public QDialog {
   AppSettings* settings_;
   ShortcutEdit* screenshot_;
   ShortcutEdit* recording_;
-  QCheckBox* screenshotGlobal_;
-  QCheckBox* recordingGlobal_;
   QCheckBox* closeToTray_;
   QLabel* warning_;
 };

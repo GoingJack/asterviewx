@@ -176,15 +176,15 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
     result->setWordWrap(true);
     root->addWidget(result);
   };
-  root->addWidget(label(tr("Keyboard shortcuts"), "sectionTitle"));
-  hint(tr("Click a field and press a shortcut. Global shortcuts also work in other apps."));
+  root->addWidget(label(tr("Global shortcuts"), "sectionTitle"));
+  hint(tr("Click a field to change its shortcut. Both work while AsterViewX is running."));
 
   auto* grid = new QGridLayout;
   grid->setHorizontalSpacing(16);
   grid->setVerticalSpacing(12);
   grid->setColumnStretch(2, 1);
   auto row = [&](int index, const QString& name, const QString& icon, const QString& prefix,
-                 ShortcutEdit*& editor, QCheckBox*& global) {
+                 ShortcutEdit*& editor) {
     auto* glyph = new QLabel(this);
     glyph->setPixmap(QIcon(":/player-icons/" + icon + ".svg").pixmap(18, 18));
     grid->addWidget(glyph, index, 0);
@@ -194,15 +194,11 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
     editor->setObjectName(prefix + "Key");
     editor->setMinimumWidth(178);
     text->setBuddy(editor);
-    global = new ScreenRecordCheckBox(tr("Global"), this);
-    global->setAccessibleName(tr("Global shortcut for %1").arg(name));
-    global->setObjectName(prefix + "Global");
     grid->addWidget(text, index, 1);
     grid->addWidget(editor, index, 2);
-    grid->addWidget(global, index, 3);
   };
-  row(0, tr("Screenshot"), "capture", "screenshot", screenshot_, screenshotGlobal_);
-  row(1, tr("Record screen"), "record", "recording", recording_, recordingGlobal_);
+  row(0, tr("Screenshot"), "capture", "screenshot", screenshot_);
+  row(1, tr("Record screen"), "record", "recording", recording_);
   root->addLayout(grid);
   hint(tr("The recording shortcut opens setup. Press it again while recording to stop and save."));
   warning_ = label({}, "settingsWarning");
@@ -251,14 +247,12 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   });
   for (auto* field : {screenshot_, recording_})
     connect(field, &QLineEdit::textChanged, this, &AppSettingsDialog::check);
-  for (auto* box : {screenshotGlobal_, recordingGlobal_})
-    connect(box, &QCheckBox::toggled, this, &AppSettingsDialog::check);
   // Native registrations can consume the key before the focused editor gets
   // a key press. Forward just those two registered chords to the active field.
   connect(settings_, &AppSettings::screenshotRequested, this,
-          [this] { captureRegisteredKey(settings_->values().screenshot.key); });
+          [this] { captureRegisteredKey(settings_->values().screenshot); });
   connect(settings_, &AppSettings::recordingRequested, this,
-          [this] { captureRegisteredKey(settings_->values().recording.key); });
+          [this] { captureRegisteredKey(settings_->values().recording); });
   styleSettingsTitleBar(this);
 }
 
@@ -269,15 +263,12 @@ void AppSettingsDialog::captureRegisteredKey(const QKeySequence& key) {
 }
 
 AppSettings::Preferences AppSettingsDialog::editedValues() const {
-  return {{screenshot_->sequence(), screenshotGlobal_->isChecked()},
-          {recording_->sequence(), recordingGlobal_->isChecked()}, closeToTray_->isChecked()};
+  return {screenshot_->sequence(), recording_->sequence(), closeToTray_->isChecked()};
 }
 
 void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
-  screenshot_->setSequence(values.screenshot.key);
-  recording_->setSequence(values.recording.key);
-  screenshotGlobal_->setChecked(values.screenshot.global);
-  recordingGlobal_->setChecked(values.recording.global);
+  screenshot_->setSequence(values.screenshot);
+  recording_->setSequence(values.recording);
   closeToTray_->setChecked(values.closeToTray);
   check();
 }

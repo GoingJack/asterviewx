@@ -37,22 +37,23 @@ AppSettings::AppSettings(QWidget* window)
   }
   QSettings settings;
   Preferences saved;
-  auto load = [&](const QString& prefix, Binding& binding) {
-    binding.key = QKeySequence::fromString(
-        settings.value(prefix + "/key", binding.key.toString(QKeySequence::PortableText)).toString(),
+  // Keep custom combinations from earlier profiles. The old per-action
+  // opt-in flags no longer affect registration.
+  auto load = [&](const QString& path, QKeySequence& key) {
+    key = QKeySequence::fromString(
+        settings.value(path, key.toString(QKeySequence::PortableText)).toString(),
         QKeySequence::PortableText);
-    binding.global = settings.value(prefix + "/global", false).toBool();
   };
-  load("screenshot", saved.screenshot);
-  load("screenRecord", saved.recording);
+  load("screenshot/key", saved.screenshot);
+  load("screenRecord/key", saved.recording);
   saved.closeToTray = settings.value("application/closeToTray", false).toBool();
   startupWarning_ = configure(saved, Mode::Startup);
 }
 
 void AppSettings::trigger(const QKeySequence& key) {
-  if (key == values_.screenshot.key)
+  if (key == values_.screenshot)
     emit screenshotRequested();
-  else if (key == values_.recording.key)
+  else if (key == values_.recording)
     emit recordingRequested();
 }
 
@@ -61,23 +62,23 @@ QString AppSettings::save(const Preferences& values) { return configure(values, 
 
 QString AppSettings::configure(Preferences values, Mode mode) {
   QStringList warnings;
-  const auto invalid = [&](const Binding& binding) {
-    return !GlobalShortcut::supported(binding.key) || reserved(binding.key);
+  const auto invalid = [](const QKeySequence& key) {
+    return !GlobalShortcut::supported(key) || reserved(key);
   };
   if (mode == Mode::Startup) {
     const Preferences defaults;
     if (invalid(values.screenshot)) {
       values.screenshot = defaults.screenshot;
-      warnings << tr("Screenshot shortcut reset to %1.").arg(displayKey(values.screenshot.key));
+      warnings << tr("Screenshot shortcut reset to %1.").arg(displayKey(values.screenshot));
     }
-    if (invalid(values.recording) || values.recording.key == values.screenshot.key) {
+    if (invalid(values.recording) || values.recording == values.screenshot) {
       // A previously configured screenshot shortcut can use the new recording default.
-      values.recording = values.screenshot.key == defaults.recording.key ? defaults.screenshot
-                                                                        : defaults.recording;
-      warnings << tr("Recording shortcut set to %1.").arg(displayKey(values.recording.key));
+      values.recording = values.screenshot == defaults.recording ? defaults.screenshot
+                                                                  : defaults.recording;
+      warnings << tr("Recording shortcut set to %1.").arg(displayKey(values.recording));
     }
   }
-  if (values.screenshot.key == values.recording.key)
+  if (values.screenshot == values.recording)
     return tr("Choose different shortcuts for screenshots and recording.");
 
   // Stage both keys together. Reusing by key also allows a direct swap. A failed
@@ -85,12 +86,12 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   decltype(registrations_) next;
   for (const auto* binding : {&values.screenshot, &values.recording}) {
     const QString name = binding == &values.screenshot ? tr("Screenshot") : tr("Recording");
-    const auto& key = binding->key;
+    const auto& key = *binding;
     if (!GlobalShortcut::supported(key))
       return tr("%1 needs a function key or a modifier with a letter or number.").arg(name);
     if (reserved(key))
-      return tr("%1 is reserved for another command. Choose a different shortcut.").arg(displayKey(key));
-    if (!binding->global) continue;
+      return tr("%1 is reserved for another command. Choose a different shortcut.")
+          .arg(displayKey(key));
     auto registration = registrations_.value(key);
     if (!registration) {
       registration = QSharedPointer<GlobalShortcut>::create();
@@ -100,7 +101,7 @@ QString AppSettings::configure(Preferences values, Mode mode) {
                                       : tr("The system cannot register %1 shortcut %2."))
                                 .arg(name, displayKey(key));
         if (mode != Mode::Startup)
-          return reason + " " + tr("Change the shortcut or turn off Global.");
+          return reason + " " + tr("Choose another shortcut or release it in the other app.");
         warnings << reason + " " + tr("It works in AsterViewX only.");
         continue;
       }
@@ -111,12 +112,10 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   if (mode == Mode::Check) return {};
   if (mode == Mode::Save) {
     QSettings settings;
-    auto write = [&](const QString& prefix, const Binding& binding) {
-      settings.setValue(prefix + "/key", binding.key.toString(QKeySequence::PortableText));
-      settings.setValue(prefix + "/global", binding.global);
-    };
-    write("screenshot", values.screenshot);
-    write("screenRecord", values.recording);
+    settings.setValue("screenshot/key", values.screenshot.toString(QKeySequence::PortableText));
+    settings.setValue("screenRecord/key", values.recording.toString(QKeySequence::PortableText));
+    settings.remove("screenshot/global");
+    settings.remove("screenRecord/global");
     settings.setValue("application/closeToTray", values.closeToTray);
     settings.sync();
     if (settings.status() != QSettings::NoError)
@@ -125,9 +124,9 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   }
   values_ = values;
   registrations_.swap(next);
-  screenshot_->setKey(values.screenshot.key);
-  screenshot_->setEnabled(!registered(values.screenshot.key));
-  recording_->setKey(values.recording.key);
-  recording_->setEnabled(!registered(values.recording.key));
+  screenshot_->setKey(values.screenshot);
+  screenshot_->setEnabled(!registered(values.screenshot));
+  recording_->setKey(values.recording);
+  recording_->setEnabled(!registered(values.recording));
   return warnings.join('\n');
 }

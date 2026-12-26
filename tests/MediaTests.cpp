@@ -874,27 +874,29 @@ class MediaTests final : public QObject {
     QWidget window;
     AppSettings settings(&window);
     auto values = settings.values();
-    QCOMPARE(values.screenshot.key, QKeySequence("Ctrl+Shift+A"));
-    QCOMPARE(values.recording.key, QKeySequence("Ctrl+Shift+R"));
-    QVERIFY(!values.screenshot.global && !values.recording.global && !values.closeToTray);
+    QCOMPARE(values.screenshot, QKeySequence("Ctrl+Shift+A"));
+    QCOMPARE(values.recording, QKeySequence("Ctrl+Shift+R"));
+    QVERIFY(!values.closeToTray);
     for (const char* invalid : {"Ctrl+Shift+A", "Ctrl+T", "Ctrl+Alt+Shift+P", "Ctrl+Alt+Shift+X",
                                 "Ctrl+O", "Ctrl+F", "Ctrl+C", "F11", "Alt+F4", "A",
                                 "Ctrl+A,Ctrl+B", ""}) {
-      values.recording.key = QKeySequence(invalid);
+      values.recording = QKeySequence(invalid);
       QVERIFY2(!settings.save(values).isEmpty(), invalid);
     }
-    QCOMPARE(settings.values().recording.key, QKeySequence("Ctrl+Shift+R"));
+    QCOMPARE(settings.values().recording, QKeySequence("Ctrl+Shift+R"));
     QVERIFY(!QSettings().contains("screenRecord/key"));
-    values.recording.key = QKeySequence("F8");
+    values.screenshot = QKeySequence("Ctrl+Alt+Shift+F7");
+    values.recording = QKeySequence("Ctrl+Alt+Shift+F8");
     values.closeToTray = true;
     QCOMPARE(settings.save(values), QString());
+    // Another instance owns the keys. An unregistered action still has a local fallback.
     QWidget second;
     AppSettings restored(&second);
-    QCOMPARE(restored.values().recording.key, values.recording.key);
+    QCOMPARE(restored.values().recording, values.recording);
     QVERIFY(restored.values().closeToTray);
     QSignalSpy recording(&restored, &AppSettings::recordingRequested);
     for (auto* shortcut : second.findChildren<QShortcut*>()) {
-      if (shortcut->key() == values.recording.key && shortcut->isEnabled()) emit shortcut->activated();
+      if (shortcut->key() == values.recording && shortcut->isEnabled()) emit shortcut->activated();
     }
     QCOMPARE(recording.count(), 1);
 
@@ -903,22 +905,30 @@ class MediaTests final : public QObject {
     QSettings().remove("screenRecord/key");
     QWidget third;
     AppSettings upgraded(&third);
-    QCOMPARE(upgraded.values().screenshot.key, QKeySequence("Ctrl+Shift+R"));
-    QVERIFY(upgraded.values().screenshot.key != upgraded.values().recording.key);
+    QCOMPARE(upgraded.values().screenshot, QKeySequence("Ctrl+Shift+R"));
+    QVERIFY(upgraded.values().screenshot != upgraded.values().recording);
   }
 
 #ifdef Q_OS_WIN
   void globalShortcutTransaction() {
     const QKeySequence a("Ctrl+Alt+Shift+F5"), b("Ctrl+Alt+Shift+F6");
     const QKeySequence c("Ctrl+Alt+Shift+F7"), d("Ctrl+Alt+Shift+F9");
+    // Opt-out flags written by older versions must not disable global shortcuts.
+    QSettings().setValue("screenshot/key", a.toString());
+    QSettings().setValue("screenRecord/key", b.toString());
+    QSettings().setValue("screenshot/global", false);
+    QSettings().setValue("screenRecord/global", false);
     GlobalShortcut occupied;
     QVERIFY(occupied.setSequence(d));
     {
       QWidget window;
       AppSettings settings(&window);
-      AppSettings::Preferences original{{a, true}, {b, true}, false};
+      QVERIFY(settings.registered(a) && settings.registered(b));
+      AppSettings::Preferences original{a, b, false};
       QCOMPARE(settings.save(original), QString());
-      AppSettings::Preferences candidate{{c, true}, {d, true}, true};
+      QVERIFY(!QSettings().contains("screenshot/global"));
+      QVERIFY(!QSettings().contains("screenRecord/global"));
+      AppSettings::Preferences candidate{c, d, true};
       QVERIFY(settings.check(candidate).contains(d.toString(QKeySequence::NativeText)));
       QVERIFY(settings.save(candidate).contains(d.toString(QKeySequence::NativeText)));
       QVERIFY(settings.registered(a) && settings.registered(b));
@@ -931,10 +941,11 @@ class MediaTests final : public QObject {
       QVERIFY(probe.setSequence(c));
       std::swap(original.screenshot, original.recording);
       QCOMPARE(settings.save(original), QString());
-      QCOMPARE(settings.values().screenshot.key, b);
-      QCOMPARE(settings.values().recording.key, a);
+      QCOMPARE(settings.values().screenshot, b);
+      QCOMPARE(settings.values().recording, a);
       QVERIFY(settings.registered(a) && settings.registered(b));
-      original.recording.global = false;
+      QVERIFY(probe.setSequence({}));
+      original.recording = c;
       QCOMPARE(settings.save(original), QString());
       QVERIFY(probe.setSequence(a));
       QVERIFY(!probe.setSequence(b));
@@ -944,15 +955,16 @@ class MediaTests final : public QObject {
     QWidget window;
     AppSettings settings(&window);
     QVERIFY(settings.startupWarning().contains(b.toString(QKeySequence::NativeText)));
-    QVERIFY(settings.values().screenshot.global);
+    QVERIFY(settings.registered(c));
     QVERIFY(!settings.registered(b));
-    for (const auto* local : window.findChildren<QShortcut*>()) QVERIFY(local->isEnabled());
+    for (const auto* local : window.findChildren<QShortcut*>())
+      QCOMPARE(local->isEnabled(), local->key() == b);
     QVERIFY(occupied.setSequence({}));
     QCOMPARE(settings.save(settings.values()), QString());
     QVERIFY(settings.registered(b));
     QVERIFY(settings.startupWarning().isEmpty());
     QVERIFY(!occupied.setSequence(b));
-    QCOMPARE(settings.save({}), QString());
+    QCOMPARE(settings.save({a, c, false}), QString());
     QVERIFY(occupied.setSequence(b));
   }
 #endif

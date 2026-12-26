@@ -65,9 +65,9 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 可在下面的倍速测试命令中追加界面用例名。这些用例均使用临时配置。
 
 - `libraryLayout` 检查拖放提示、长文件名、搜索空状态和侧栏恢复。
-- `captureShortcutSettings` 检查应用内快捷键、保留键、旧配置迁移与重启恢复。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖两组快捷键互换、保存失败回退、启动冲突和重试。
+- `captureShortcutSettings` 检查快捷键、保留键、应用内回退与重启恢复。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖旧版未勾选全局的配置自动注册、两组快捷键互换、保存失败回退、启动冲突和重试。
 - `settingsLayout` 检查设置入口、键盘与鼠标选键、错误提示和取消操作。`systemTray` 检查隐藏与还原、从托盘打开设置、暂停继续，以及退出前完成合成录屏并解码。桌面没有系统托盘时后者会跳过。
-- Windows 交互测试 `globalShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并单独运行。待独立测试窗口出现后，依次按 `Ctrl+Alt+Shift+F7`、`Ctrl+Alt+Shift+F8`，等设置页自动关闭并开始合成录屏后再按一次 `Ctrl+Alt+Shift+F8`。检查后台收到截图信号、录屏设置可用、停止后 MP4 可解码。该测试不读取桌面或声音设备。
+- Windows 交互测试 `globalShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并单独运行。待独立测试窗口出现后，依次按 `Ctrl+Shift+A`、`Ctrl+Shift+R`，等设置页自动关闭并开始合成录屏后再按一次 `Ctrl+Shift+R`。检查后台已进入截图流程、录屏设置可用、停止后 MP4 可解码。该测试不读取桌面或声音设备。
 - `recordingLayout` 检查用键盘切换 MP4 / GIF 以及设置面板的大小。
 - `menuAppearance` 检查右键菜单和两级子菜单的透明圆角、勾号尺寸及 Esc 逐层关闭。设置 `ASTERVIEWX_TEST_UI` 时会将三个菜单按实际位置导出为 `menu.png`。
 - `recordingPreviewAfterStop` 用合成双路音频和 1394 × 952 的选区生成 MP4。停止后检查入库、122 × 84 缩略图的行跨度和末像素、自动播放首帧及原尺寸预览，无需读取麦克风或真实桌面。

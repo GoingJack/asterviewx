@@ -36,7 +36,7 @@ bool MainWindow::trayAvailable() const {
 
 QString MainWindow::recordingActionText() const {
   const QString title = screenRecorder_.isActive() ? tr("Stop screen recording") : tr("Record screen…");
-  return title + '\t' + settings_->values().recording.key.toString(QKeySequence::NativeText);
+  return title + '\t' + settings_->values().recording.toString(QKeySequence::NativeText);
 }
 
 void MainWindow::enableSystemTray() {
@@ -94,7 +94,7 @@ void MainWindow::updateTray() {
   tray_->setToolTip(paused ? tr("AsterViewX · Recording paused")
                            : active ? tr("AsterViewX · Recording") : QStringLiteral("AsterViewX"));
   trayScreenshot_->setText(tr("Take screenshot\t%1").arg(
-      settings_->values().screenshot.key.toString(QKeySequence::NativeText)));
+      settings_->values().screenshot.toString(QKeySequence::NativeText)));
   trayScreenshot_->setEnabled(idle);
   trayRecording_->setText(state == State::Stopping ? tr("Saving recording…") : recordingActionText());
   trayRecording_->setIcon(QIcon(active ? ":/player-icons/stop.svg" : ":/player-icons/record.svg"));

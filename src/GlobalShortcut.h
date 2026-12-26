@@ -5,7 +5,7 @@
 #include <memory>
 
 // One explicitly registered shortcut, released with its owner. Never listen
-// to arbitrary keystrokes. The application-local shortcut remains the default.
+// to arbitrary keystrokes. A local shortcut is used if registration fails.
 class GlobalShortcut final : public QObject {
   Q_OBJECT
  public:

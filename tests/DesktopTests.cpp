@@ -295,16 +295,16 @@ class DesktopTests final : public QObject {
     QVERIFY(QTest::qWaitForWindowExposed(&dialog));
     auto* shot = dialog.findChild<QLineEdit*>("screenshotKey");
     auto* record = dialog.findChild<QLineEdit*>("recordingKey");
-    auto* global = dialog.findChild<QCheckBox*>("recordingGlobal");
+    QCOMPARE(dialog.findChildren<QCheckBox*>().size(), 1);  // Only close-to-tray remains.
     auto* close = dialog.findChild<QCheckBox*>("closeToTray");
     auto* message = dialog.findChild<QLabel*>("settingsWarning");
     auto* save = dialog.findChild<QPushButton*>("confirm");
     auto* reset = dialog.findChild<QPushButton*>("resetSettings");
-    QVERIFY(shot && record && global && close && message && save && reset);
+    QVERIFY(shot && record && close && message && save && reset);
     QVERIFY(!message->isVisible());
     QVERIFY(dialog.width() <= 600 && dialog.height() <= 500);
     QCOMPARE(shot->width(), record->width());
-    QVERIFY(!shot->geometry().intersects(global->geometry()));
+    QVERIFY(!shot->geometry().intersects(record->geometry()));
     if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
       QVERIFY(dialog.grab().save(images.filePath("settings.png")));
     QTest::keyClick(record, Qt::Key_A, Qt::ControlModifier | Qt::ShiftModifier);
@@ -314,7 +314,7 @@ class DesktopTests final : public QObject {
     QVERIFY(!QSettings().contains("screenRecord/key"));
     QTest::keyClick(record, Qt::Key_F, Qt::ControlModifier);
     QVERIFY(message->isVisible());
-    QCOMPARE(window.settings_->values().recording.key, QKeySequence("Ctrl+Shift+R"));
+    QCOMPARE(window.settings_->values().recording, QKeySequence("Ctrl+Shift+R"));
     reset->click();
     QTRY_VERIFY(!message->isVisible());
     auto* choose = record->findChild<QAction*>("chooseKeys");
@@ -342,7 +342,6 @@ class DesktopTests final : public QObject {
     GlobalShortcut owner;
     QVERIFY(owner.setSequence(QKeySequence("Ctrl+Shift+Alt+F3")));
     QTest::keyClick(record, Qt::Key_F3, Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
-    global->click();
     close->click();
     QTRY_VERIFY(message->isVisible());
     QVERIFY(message->text().contains("F3"));
@@ -356,7 +355,8 @@ class DesktopTests final : public QObject {
     save->click();
     QTRY_COMPARE(dialog.result(), int(QDialog::Accepted));
     QVERIFY(window.settings_->registered(QKeySequence("Ctrl+Shift+Alt+F3")));
-    QVERIFY(QSettings().value("screenRecord/global").toBool());
+    QVERIFY(!QSettings().contains("screenRecord/global"));
+    QVERIFY(!QSettings().contains("screenshot/global"));
     QVERIFY(QSettings().value("application/closeToTray").toBool());
 #else
     dialog.reject();
@@ -366,7 +366,7 @@ class DesktopTests final : public QObject {
     const auto prior = window.settings_->values();
     cancelled.findChild<QPushButton*>("resetSettings")->click();
     cancelled.reject();
-    QCOMPARE(window.settings_->values().recording.key, prior.recording.key);
+    QCOMPARE(window.settings_->values().recording, prior.recording);
     // No tray was enabled on this test window. A saved close-to-tray option
     // must not make the player unreachable.
     QSignalSpy exit(&window, &MainWindow::exitRequested);
@@ -383,12 +383,16 @@ class DesktopTests final : public QObject {
     QTemporaryDir folder;
     MainWindow window;
     window.enableSystemTray();
-    AppSettings::Preferences keys{{QKeySequence("Ctrl+Alt+Shift+F7"), true},
-                                  {QKeySequence("Ctrl+Alt+Shift+F8"), true}, true};
-    QCOMPARE(window.settings_->save(keys), QString());
-    // Count the screenshot request without reading the actual desktop.
-    disconnect(window.settings_, &AppSettings::screenshotRequested, &window,
-               &MainWindow::takeScreenShot);
+    QVERIFY2(window.settings_->registered(QKeySequence("Ctrl+Shift+A")),
+             qPrintable(window.settings_->startupWarning()));
+    QVERIFY2(window.settings_->registered(QKeySequence("Ctrl+Shift+R")),
+             qPrintable(window.settings_->startupWarning()));
+    // Verify that the real slot ran, then cancel before the deferred desktop grab.
+    bool captureStarted = false;
+    connect(window.settings_, &AppSettings::screenshotRequested, &window, [&] {
+      captureStarted = window.screenshotStarting_;
+      window.finishScreenShot();
+    });
     QSignalSpy shots(window.settings_, &AppSettings::screenshotRequested);
     QSignalSpy records(window.settings_, &AppSettings::recordingRequested);
     QProcess target;
@@ -399,6 +403,7 @@ class DesktopTests final : public QObject {
     });
     QVERIFY(target.waitForStarted());
     QTRY_COMPARE_WITH_TIMEOUT(shots.count(), 1, 45000);
+    QVERIFY(captureStarted);
     bool configured = false;
     QTimer dismiss;
     connect(&dismiss, &QTimer::timeout, this, [&] {
@@ -1583,7 +1588,7 @@ class DesktopTests final : public QObject {
     if (qEnvironmentVariable("ASTERVIEWX_TEST_ISOLATED") != "1" ||
         QStandardPaths::findExecutable("xdotool").isEmpty())
       QSKIP("Requires an isolated X11 desktop with xdotool");
-    QSettings().setValue("screenshot/global", true);
+    QSettings().setValue("screenshot/global", false);  // Legacy profiles are global too.
     QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+J");
     MainWindow window;
     window.show();
@@ -1759,7 +1764,7 @@ int main(int argc, char** argv) {
   QApplication app(argc, argv);
   configureInterface();
   if (app.arguments().contains("--hotkey-target")) {
-    QLabel target("AsterViewX global shortcut test\n\nCtrl + Alt + Shift + F7   /   F8   /   F8");
+    QLabel target("AsterViewX global shortcut test\n\nCtrl + Shift + A   /   R   /   R");
     target.setWindowTitle("AsterViewX shortcut target");
     target.setMargin(28);
     target.show();

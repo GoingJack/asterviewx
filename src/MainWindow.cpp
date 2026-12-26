@@ -2018,7 +2018,7 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
 
   menu.addSeparator();
   menu.addAction(recordButton_->icon(), recordingActionText(), this, &MainWindow::recordScreenArea);
-  const auto captureKey = settings_->values().screenshot.key.toString(QKeySequence::NativeText);
+  const auto captureKey = settings_->values().screenshot.toString(QKeySequence::NativeText);
   menu.addAction(QIcon(":/player-icons/capture.svg"), tr("Take screenshot\t%1").arg(captureKey),
                  this, &MainWindow::takeScreenShot)->setEnabled(!screenRecorder_.isActive());
   menu.addAction(QIcon(":/player-icons/record-settings.svg"), tr("Application settings…"),

@@ -250,7 +250,7 @@
   <message><source>Recording shortcut set to %1.</source><translation>录屏快捷键已调整为 %1。</translation></message>
   <message><source>%1 shortcut %2 is already in use.</source><translation>%1快捷键 %2 已被占用。</translation></message>
   <message><source>The system cannot register %1 shortcut %2.</source><translation>系统无法注册%1快捷键 %2。</translation></message>
-  <message><source>Change the shortcut or turn off Global.</source><translation>请换一个组合，或取消勾选「全局」。</translation></message>
+  <message><source>Choose another shortcut or release it in the other app.</source><translation>请更换组合，或在其他应用中解除占用。</translation></message>
   <message><source>It works in AsterViewX only.</source><translation>暂时仅在 AsterViewX 内生效。</translation></message>
   <message><source>Choose different shortcuts for screenshots and recording.</source><translation>截图和录屏不能使用同一个快捷键。</translation></message>
   <message><source>Screenshot</source><translation>截图</translation></message>
@@ -266,10 +266,8 @@
   <message><source>Select modifiers, then click a key.</source><translation>先选择修饰键，再点击下方按键。</translation></message>
   <message><source>Press a shortcut</source><translation>按下快捷键</translation></message>
   <message><source>Application settings</source><translation>应用设置</translation></message>
-  <message><source>Keyboard shortcuts</source><translation>快捷键</translation></message>
-  <message><source>Click a field and press a shortcut. Global shortcuts also work in other apps.</source><translation>点击输入框后按下快捷键。勾选「全局」后，在其他应用中也能使用。</translation></message>
-  <message><source>Global</source><translation>全局</translation></message>
-  <message><source>Global shortcut for %1</source><translation>%1全局快捷键</translation></message>
+  <message><source>Global shortcuts</source><translation>全局快捷键</translation></message>
+  <message><source>Click a field to change its shortcut. Both work while AsterViewX is running.</source><translation>应用运行时，在其他窗口也能使用。点击输入框即可修改快捷键。</translation></message>
   <message><source>Screenshot</source><translation>截图</translation></message>
   <message><source>Record screen</source><translation>录屏</translation></message>
   <message><source>The recording shortcut opens setup. Press it again while recording to stop and save.</source><translation>按录屏快捷键打开录制设置，录制中再按一次即可停止并保存。</translation></message>
