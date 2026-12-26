@@ -19,6 +19,7 @@
     <file alias="capture.svg">icons/capture.svg</file>
     <file alias="record.svg">icons/record.svg</file>
     <file alias="record-settings.svg">icons/record-settings.svg</file>
+    <file alias="keyboard.svg">icons/keyboard.svg</file>
     <file alias="fullscreen.svg">icons/fullscreen.svg</file>
     <file alias="folder.svg">icons/folder.svg</file>
     <file alias="more.svg">icons/more.svg</file>

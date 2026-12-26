@@ -21,7 +21,6 @@ AsterViewX 是一个本地桌面媒体工具。它用 Qt 构建界面，用 libV
 - 图片查看器支持缩放、拖动、旋转及复制。“另存原图”保留原始字节和 GIF 动画。“导出旋转后的图片或 GIF 当前帧…”可导出旋转后的静态图或 GIF 当前帧，可选 PNG、JPEG、BMP 和 WebP。WebP、TIFF、HEIC 等格式的支持取决于 Qt 图像插件。
 - 另存和图片导出会检查源文件身份，包括硬链接。目标先写入临时文件，成功后提交。请为导出结果选择与原件不同的文件名。
 - 首页的截图按钮、右键菜单或 `Ctrl+Shift+A` 可截取鼠标所在屏幕。框选前，放大镜显示光标附近的像素。按 `C` 可复制当前色值，按 `Ctrl+A` 可选取全屏。
-- 在右键菜单的“截图快捷键…”中修改截图组合键。默认仅在应用内生效，勾选“其他应用在前台时也可使用”可注册全局快捷键。组合键被占用时会提示。
 
 #### 截图标注和贴图
 
@@ -56,6 +55,14 @@ AsterViewX 是一个本地桌面媒体工具。它用 Qt 构建界面，用 libV
 - 录制期间只写同目录下的私有临时文件。封装、关闭和媒体校验成功后才使用正式文件名并入库。遇到同名冲突时保留已完成的临时文件，并提示恢复路径。异常退出留下的 `.part` 文件不会作为媒体导入。
 - 声音取自系统默认设备。请确认声音选项后再开始录制，应用会记住上次确认的 MP4 设置。设备不可用时可关闭对应选项重试。
 
+### 应用设置与托盘
+
+- 从标题栏齿轮、右键菜单或托盘菜单打开“应用设置”。macOS 可从菜单栏图标进入。
+- 截图和录屏默认只在应用内生效。点输入框按下新组合，也可以点右侧的小键盘用鼠标选键。分别勾选“全局”并保存后，在其他应用前台也能用。可使用功能键，或用 Ctrl、Alt、系统键搭配字母或数字。已分配给播放器、截图编辑器或系统的组合可能无法使用。
+- 编辑时会检查重复、保留键和系统占用。保存未成功时，原来的两项快捷键都保留。下次启动时若某个全局键已被占用，会提示该项暂时仅在应用内生效。释放占用后重新打开设置并保存即可重试。
+- 录屏快捷键先打开录制设置。录制中或暂停时再按一次会停止并保存。托盘菜单可显示主窗口、截图、录屏、暂停或继续，退出时会等待录屏文件保存完毕。
+- 默认关闭主窗口会退出。勾选“关闭主窗口后继续在后台运行”后，关闭时隐藏主窗口，录制可继续。单击 Windows 托盘图标可恢复窗口，右键打开菜单。桌面不支持托盘时仍正常退出。
+
 ### 快捷键
 
 | 操作 | 默认按键 |
@@ -67,7 +74,9 @@ AsterViewX 是一个本地桌面媒体工具。它用 Qt 构建界面，用 libV
 | 后退 / 前进 10 秒 | `Shift+←` / `Shift+→` |
 | 静音或恢复 / 减小或增大音量 | `F10` / `F11`、`F12` |
 | 退出全屏或取消选区 | `Esc` |
+| 应用设置 | `Ctrl+,` |
 | 桌面区域截图 | `Ctrl+Shift+A` |
+| 打开录屏设置 / 停止并保存 | `Ctrl+Shift+R` |
 | 隐藏录屏控制条时暂停或继续 / 停止 | `Ctrl+Alt+Shift+P` / `Ctrl+Alt+Shift+X` |
 
 macOS 以菜单显示的系统快捷键为准。搜索框输入文字时，字母、空格和光标键用于编辑。
@@ -121,7 +130,7 @@ cmake --build build/linux --parallel
 ./build/linux/asterviewx
 ```
 
-使用 XCB 采集和注册全局快捷键。录屏时若控制条会挡住画面，它会自动隐藏，请使用表中的暂停和停止组合键。声音需要 PulseAudio 或兼容的 PipeWire Pulse 服务。FFmpeg 需有 `libx264` 或 `libopenh264`。原生 Wayland 会话尚未接入桌面门户，录屏与全局截图快捷键需要登录 X11 会话。
+使用 XCB 采集和注册全局快捷键。录屏时若控制条会挡住画面，它会自动隐藏，请使用表中的暂停和停止组合键。声音需要 PulseAudio 或兼容的 PipeWire Pulse 服务。FFmpeg 需有 `libx264` 或 `libopenh264`。原生 Wayland 会话尚未接入桌面门户，录屏与全局快捷键需要登录 X11 会话。
 
 ### macOS
 
@@ -147,8 +156,9 @@ open build/mac/asterviewx.app
 | 模块 | 职责 |
 | --- | --- |
 | [MainWindow](src/MainWindow.cpp)、[PlaylistPanel](src/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
+| [AppSettings](src/AppSettings.cpp)、[AppSettingsDialog](src/AppSettingsDialog.cpp)、[MainWindowTray](src/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
 | [VideoEngine](src/VideoEngine.cpp)、[VideoPreviewLoader](src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
 | [MediaFiles](src/MediaFiles.cpp)、[ImageViewerWindow](src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
-| [ScreenSelectionOverlay](src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](src/ScreenshotToolbar.cpp)、[ScreenshotEditor](src/ScreenshotEditor.cpp)、[PinnedScreenshot](src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
+| [ScreenshotPicker](src/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](src/ScreenshotToolbar.cpp)、[ScreenshotEditor](src/ScreenshotEditor.cpp)、[PinnedScreenshot](src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
 | [ScreenRecorderService](src/ScreenRecorderService.cpp)、[RecordingWriter](src/RecordingWriter.cpp)、[RecordingAudio](src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
 | [tests](tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

@@ -11,7 +11,7 @@ class GlobalShortcut final : public QObject {
  public:
   explicit GlobalShortcut(QObject* parent = nullptr);
   ~GlobalShortcut() override;
-  bool setSequence(const QKeySequence& shortcut);
+  bool setSequence(const QKeySequence& shortcut, bool* occupied = nullptr);
   QKeySequence sequence() const { return sequence_; }
   static bool supported(const QKeySequence& shortcut);
 

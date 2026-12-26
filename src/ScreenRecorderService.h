@@ -15,6 +15,7 @@ class ScreenRecorderImpl;
 class ScreenRecorderService final : public QObject {
   Q_OBJECT
   friend class MediaTests;
+  friend class DesktopTests;
   friend class RecorderSoak;
 
  public:

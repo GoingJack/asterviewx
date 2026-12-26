@@ -1,4 +1,6 @@
 #include "AppStartup.h"
+#include "AppSettings.h"
+#include <QShortcut>
 #include "GifEncoder.h"
 #include "RecordingWriter.h"
 #include "TestCapture.h"
@@ -859,11 +861,101 @@ class MediaTests final : public QObject {
     GlobalShortcut first, other;
     const QKeySequence testKey("Ctrl+Shift+Alt+F8");
     QVERIFY(first.setSequence(testKey));
-    QVERIFY(!other.setSequence(testKey));
+    bool occupied = false;
+    QVERIFY(!other.setSequence(testKey, &occupied));
+    QVERIFY(occupied);
     QVERIFY(first.setSequence({}));
-    QVERIFY(other.setSequence(testKey));
+    QVERIFY(other.setSequence(testKey, &occupied));
+    QVERIFY(!occupied);
 #endif
   }
+
+  void captureShortcutSettings() {
+    QWidget window;
+    AppSettings settings(&window);
+    auto values = settings.values();
+    QCOMPARE(values.screenshot.key, QKeySequence("Ctrl+Shift+A"));
+    QCOMPARE(values.recording.key, QKeySequence("Ctrl+Shift+R"));
+    QVERIFY(!values.screenshot.global && !values.recording.global && !values.closeToTray);
+    for (const char* invalid : {"Ctrl+Shift+A", "Ctrl+T", "Ctrl+Alt+Shift+P", "Ctrl+Alt+Shift+X",
+                                "Ctrl+O", "Ctrl+F", "Ctrl+C", "F11", "Alt+F4", "A",
+                                "Ctrl+A,Ctrl+B", ""}) {
+      values.recording.key = QKeySequence(invalid);
+      QVERIFY2(!settings.save(values).isEmpty(), invalid);
+    }
+    QCOMPARE(settings.values().recording.key, QKeySequence("Ctrl+Shift+R"));
+    QVERIFY(!QSettings().contains("screenRecord/key"));
+    values.recording.key = QKeySequence("F8");
+    values.closeToTray = true;
+    QCOMPARE(settings.save(values), QString());
+    QWidget second;
+    AppSettings restored(&second);
+    QCOMPARE(restored.values().recording.key, values.recording.key);
+    QVERIFY(restored.values().closeToTray);
+    QSignalSpy recording(&restored, &AppSettings::recordingRequested);
+    for (auto* shortcut : second.findChildren<QShortcut*>()) {
+      if (shortcut->key() == values.recording.key && shortcut->isEnabled()) emit shortcut->activated();
+    }
+    QCOMPARE(recording.count(), 1);
+
+    // Upgrade from a profile that uses the new recording default for screenshots.
+    QSettings().setValue("screenshot/key", "Ctrl+Shift+R");
+    QSettings().remove("screenRecord/key");
+    QWidget third;
+    AppSettings upgraded(&third);
+    QCOMPARE(upgraded.values().screenshot.key, QKeySequence("Ctrl+Shift+R"));
+    QVERIFY(upgraded.values().screenshot.key != upgraded.values().recording.key);
+  }
+
+#ifdef Q_OS_WIN
+  void globalShortcutTransaction() {
+    const QKeySequence a("Ctrl+Alt+Shift+F5"), b("Ctrl+Alt+Shift+F6");
+    const QKeySequence c("Ctrl+Alt+Shift+F7"), d("Ctrl+Alt+Shift+F9");
+    GlobalShortcut occupied;
+    QVERIFY(occupied.setSequence(d));
+    {
+      QWidget window;
+      AppSettings settings(&window);
+      AppSettings::Preferences original{{a, true}, {b, true}, false};
+      QCOMPARE(settings.save(original), QString());
+      AppSettings::Preferences candidate{{c, true}, {d, true}, true};
+      QVERIFY(settings.check(candidate).contains(d.toString(QKeySequence::NativeText)));
+      QVERIFY(settings.save(candidate).contains(d.toString(QKeySequence::NativeText)));
+      QVERIFY(settings.registered(a) && settings.registered(b));
+      QVERIFY(!settings.registered(c) && !settings.registered(d));
+      QVERIFY(!QSettings().value("application/closeToTray").toBool());
+      QCOMPARE(QSettings().value("screenshot/key").toString(), a.toString());
+      GlobalShortcut probe;
+      QVERIFY(!probe.setSequence(a));
+      QVERIFY(!probe.setSequence(b));
+      QVERIFY(probe.setSequence(c));
+      std::swap(original.screenshot, original.recording);
+      QCOMPARE(settings.save(original), QString());
+      QCOMPARE(settings.values().screenshot.key, b);
+      QCOMPARE(settings.values().recording.key, a);
+      QVERIFY(settings.registered(a) && settings.registered(b));
+      original.recording.global = false;
+      QCOMPARE(settings.save(original), QString());
+      QVERIFY(probe.setSequence(a));
+      QVERIFY(!probe.setSequence(b));
+    }
+    // A different application acquired b while the player was closed.
+    QVERIFY(occupied.setSequence(b));
+    QWidget window;
+    AppSettings settings(&window);
+    QVERIFY(settings.startupWarning().contains(b.toString(QKeySequence::NativeText)));
+    QVERIFY(settings.values().screenshot.global);
+    QVERIFY(!settings.registered(b));
+    for (const auto* local : window.findChildren<QShortcut*>()) QVERIFY(local->isEnabled());
+    QVERIFY(occupied.setSequence({}));
+    QCOMPARE(settings.save(settings.values()), QString());
+    QVERIFY(settings.registered(b));
+    QVERIFY(settings.startupWarning().isEmpty());
+    QVERIFY(!occupied.setSequence(b));
+    QCOMPARE(settings.save({}), QString());
+    QVERIFY(occupied.setSequence(b));
+  }
+#endif
 
   void audioClockAndMix() {
     RecordingAudio mixer(true);

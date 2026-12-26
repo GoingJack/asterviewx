@@ -14,8 +14,9 @@
 
 class VideoStill;
 class AppMenu;
-class GlobalShortcut;
-class QShortcut;
+class AppSettings;
+class QAction;
+class QSystemTrayIcon;
 class QCheckBox;
 class QCloseEvent;
 class QComboBox;
@@ -52,6 +53,10 @@ class MainWindow final : public CommonWindow {
  public:
   explicit MainWindow(QWidget* parent = nullptr);
   void openMediaFiles(const QStringList& files);
+  void enableSystemTray();
+
+ signals:
+  void exitRequested();
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -90,11 +95,15 @@ class MainWindow final : public CommonWindow {
   void stopScreenRecording();
   void restoreRecordingControls();
   void takeScreenShot();
-  void configureScreenshotShortcut();
+  void openAppSettings();
 
  private:
   void buildUi();
   void connectSignals();
+  void showPlayer();
+  void updateTray();
+  bool trayAvailable() const;
+  QString recordingActionText() const;
   void addToPlaylist(const QStringList& files, bool playFirstAdded);
   void addToImageList(const QStringList& files, bool showFirstAdded);
   void scanFolder(const QString& directory, bool images, bool showFirstAdded);
@@ -165,8 +174,14 @@ class MainWindow final : public CommonWindow {
   bool restoreWindowAfterScreenshot_ = false;
   Qt::WindowStates screenshotWindowState_;
   bool screenshotStarting_ = false;
-  QShortcut* screenshotShortcut_ = nullptr;
-  GlobalShortcut* globalScreenshot_ = nullptr;
+  AppSettings* settings_ = nullptr;
+  QSystemTrayIcon* tray_ = nullptr;
+  QAction* trayScreenshot_ = nullptr;
+  QAction* trayRecording_ = nullptr;
+  QAction* trayPause_ = nullptr;
+  QAction* traySettings_ = nullptr;
+  QAction* trayQuit_ = nullptr;
+  bool quitting_ = false;
   YuvOpenGLWidget* yuvWidget_ = nullptr;
   VideoStill* videoPreviewWidget_ = nullptr;
   QWidget* nativeWidget_ = nullptr;

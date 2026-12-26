@@ -3,6 +3,9 @@
 // separate opt-in. The Windows probe counts frames entirely in memory.
 #include "AppMenu.h"
 #include "AppStartup.h"
+#include "AppSettingsDialog.h"
+#include "TestCapture.h"
+#include <QSystemTrayIcon>
 #include "MediaFiles.h"
 #include "RecordingWriter.h"
 #include <QRandomGenerator>
@@ -266,6 +269,219 @@ class DesktopTests final : public QObject {
     QTest::keyClick(mp4, Qt::Key_Space);
     QTRY_VERIFY(!dialog.options().gif());
     QTRY_COMPARE(dialog.size(), initial);
+  }
+
+  void settingsLayout() {
+    const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+#ifndef Q_OS_MACOS
+    auto* gear = window.findChild<QPushButton*>("appSettingsButton");
+    QVERIFY(gear && gear->isVisible());
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+      auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      opened = qobject_cast<AppSettingsDialog*>(modal) != nullptr;
+      if (modal) modal->reject();
+    });
+    gear->click();
+    QVERIFY(opened);
+#endif
+    AppSettingsDialog dialog(window.settings_, true, &window);
+    dialog.setModal(true);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    auto* shot = dialog.findChild<QLineEdit*>("screenshotKey");
+    auto* record = dialog.findChild<QLineEdit*>("recordingKey");
+    auto* global = dialog.findChild<QCheckBox*>("recordingGlobal");
+    auto* close = dialog.findChild<QCheckBox*>("closeToTray");
+    auto* message = dialog.findChild<QLabel*>("settingsWarning");
+    auto* save = dialog.findChild<QPushButton*>("confirm");
+    auto* reset = dialog.findChild<QPushButton*>("resetSettings");
+    QVERIFY(shot && record && global && close && message && save && reset);
+    QVERIFY(!message->isVisible());
+    QVERIFY(dialog.width() <= 600 && dialog.height() <= 500);
+    QCOMPARE(shot->width(), record->width());
+    QVERIFY(!shot->geometry().intersects(global->geometry()));
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
+      QVERIFY(dialog.grab().save(images.filePath("settings.png")));
+    QTest::keyClick(record, Qt::Key_A, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(message->isVisible());
+    save->click();
+    QVERIFY(dialog.isVisible());
+    QVERIFY(!QSettings().contains("screenRecord/key"));
+    QTest::keyClick(record, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(message->isVisible());
+    QCOMPARE(window.settings_->values().recording.key, QKeySequence("Ctrl+Shift+R"));
+    reset->click();
+    QTRY_VERIFY(!message->isVisible());
+    auto* choose = record->findChild<QAction*>("chooseKeys");
+    QVERIFY(choose);
+    bool picked = false;
+    QTimer::singleShot(100, &dialog, [&] {
+      auto* popup = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      if (!popup || popup == &dialog) return;
+      if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
+        popup->grab().save(images.filePath("choose-keys.png"));
+      for (auto* button : popup->findChildren<QPushButton*>()) {
+        if (button->text() == "F7") {
+          picked = true;
+          button->click();
+          return;
+        }
+      }
+      popup->reject();
+    });
+    choose->trigger();
+    QVERIFY(picked);
+    QCOMPARE(record->text(), QKeySequence("Ctrl+Shift+F7").toString(QKeySequence::NativeText));
+    QVERIFY(!message->isVisible());
+#ifdef Q_OS_WIN
+    GlobalShortcut owner;
+    QVERIFY(owner.setSequence(QKeySequence("Ctrl+Shift+Alt+F3")));
+    QTest::keyClick(record, Qt::Key_F3, Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
+    global->click();
+    close->click();
+    QTRY_VERIFY(message->isVisible());
+    QVERIFY(message->text().contains("F3"));
+    save->click();
+    QVERIFY(dialog.isVisible());
+    QVERIFY(!QSettings().contains("screenRecord/key"));
+    QVERIFY(!window.screenRecorder_.isActive() && !window.screenshotStarting_);
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
+      QVERIFY(dialog.grab().save(images.filePath("settings-conflict.png")));
+    QVERIFY(owner.setSequence({}));
+    save->click();
+    QTRY_COMPARE(dialog.result(), int(QDialog::Accepted));
+    QVERIFY(window.settings_->registered(QKeySequence("Ctrl+Shift+Alt+F3")));
+    QVERIFY(QSettings().value("screenRecord/global").toBool());
+    QVERIFY(QSettings().value("application/closeToTray").toBool());
+#else
+    dialog.reject();
+#endif
+    AppSettingsDialog cancelled(window.settings_, false, &window);
+    QVERIFY(!cancelled.findChild<QCheckBox*>("closeToTray")->isEnabled());
+    const auto prior = window.settings_->values();
+    cancelled.findChild<QPushButton*>("resetSettings")->click();
+    cancelled.reject();
+    QCOMPARE(window.settings_->values().recording.key, prior.recording.key);
+    // No tray was enabled on this test window. A saved close-to-tray option
+    // must not make the player unreachable.
+    QSignalSpy exit(&window, &MainWindow::exitRequested);
+    QVERIFY(window.close());
+    QCOMPARE(exit.count(), 1);
+  }
+
+#ifdef Q_OS_WIN
+  // Optional interactive probe. Only the target window receives physical key
+  // presses. The hidden player must receive its own WM_HOTKEY notifications.
+  void globalShortcutDelivery() {
+    if (qEnvironmentVariable("ASTERVIEWX_TEST_HOTKEYS") != "1")
+      QSKIP("Requires three key presses in the test window");
+    QTemporaryDir folder;
+    MainWindow window;
+    window.enableSystemTray();
+    AppSettings::Preferences keys{{QKeySequence("Ctrl+Alt+Shift+F7"), true},
+                                  {QKeySequence("Ctrl+Alt+Shift+F8"), true}, true};
+    QCOMPARE(window.settings_->save(keys), QString());
+    // Count the screenshot request without reading the actual desktop.
+    disconnect(window.settings_, &AppSettings::screenshotRequested, &window,
+               &MainWindow::takeScreenShot);
+    QSignalSpy shots(window.settings_, &AppSettings::screenshotRequested);
+    QSignalSpy records(window.settings_, &AppSettings::recordingRequested);
+    QProcess target;
+    target.start(QCoreApplication::applicationFilePath(), QStringList{"--hotkey-target"});
+    const auto cleanup = qScopeGuard([&] {
+      target.terminate();
+      target.waitForFinished(2000);
+    });
+    QVERIFY(target.waitForStarted());
+    QTRY_COMPARE_WITH_TIMEOUT(shots.count(), 1, 45000);
+    bool configured = false;
+    QTimer dismiss;
+    connect(&dismiss, &QTimer::timeout, this, [&] {
+      auto* prompt = qobject_cast<ScreenRecordSetupDialog*>(QApplication::activeModalWidget());
+      if (!prompt) return;
+      configured = true;
+      prompt->reject();
+    });
+    dismiss.start(80);
+    QTRY_VERIFY_WITH_TIMEOUT(configured, 45000);
+    dismiss.stop();
+    QCOMPARE(records.count(), 1);
+    QVERIFY(!window.isVisible());
+
+    auto& recorder = window.screenRecorder_;
+    const auto path = folder.filePath("key-test.mp4");
+    QSignalSpy saved(&recorder, &ScreenRecorderService::recordingFinished);
+    QVERIFY(recorder.startSource(std::make_unique<TestCapture>(TestCapture::Motion), path, {}));
+    QTRY_VERIFY(recorder.isRecording());
+    QTRY_COMPARE_WITH_TIMEOUT(records.count(), 2, 45000);
+    QTRY_COMPARE_WITH_TIMEOUT(saved.count(), 1, 8000);
+    QVERIFY(!window.isVisible() && !window.engine_.isPlaying());
+    QVERIFY(VideoPreviewLoader::decode(path, 0, 0, {}, nullptr));
+  }
+#endif
+
+  void systemTray() {
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) QSKIP("System tray unavailable");
+    const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.enableSystemTray();
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.trayAvailable());
+    QVERIFY(!window.tray_->icon().isNull());
+    auto* menu = window.tray_->contextMenu();
+    QVERIFY(menu);
+    auto preferences = window.settings_->values();
+    preferences.closeToTray = true;
+    QVERIFY(window.settings_->save(preferences).isEmpty());
+    QSignalSpy exit(&window, &MainWindow::exitRequested);
+    QVERIFY(!window.close());
+    QVERIFY(!window.isVisible() && window.trayAvailable());
+    QCOMPARE(exit.count(), 0);
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+      auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      opened = qobject_cast<AppSettingsDialog*>(modal) != nullptr;
+      if (modal) modal->reject();
+    });
+    window.traySettings_->trigger();
+    QVERIFY(opened && !window.isVisible());
+    menu->actions().first()->trigger();
+    QTRY_VERIFY(window.isVisible());
+    window.updateTray();
+    QVERIFY(window.trayScreenshot_->isEnabled());
+    QVERIFY(!window.trayPause_->isVisible());
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI")) {
+      menu->adjustSize();
+      QVERIFY(menu->grab().save(images.filePath("tray.png")));
+    }
+
+    QTemporaryDir directory;
+    const auto output = directory.filePath("stop-and-exit.mp4");
+    auto& recorder = window.screenRecorder_;
+    QSignalSpy saved(&recorder, &ScreenRecorderService::recordingFinished);
+    QVERIFY(recorder.startSource(std::make_unique<TestCapture>(TestCapture::Motion), output, {}));
+    QTRY_VERIFY(window.trayPause_->isVisible());
+    QVERIFY(!window.trayScreenshot_->isEnabled());
+    window.trayPause_->trigger();
+    QCOMPARE(recorder.state(), ScreenRecorderService::State::Paused);
+    window.trayPause_->trigger();
+    QCOMPARE(recorder.state(), ScreenRecorderService::State::Recording);
+    QTest::qWait(320);
+    QVERIFY(!window.close());
+    QVERIFY(!window.isVisible() && recorder.isRecording());
+    window.trayQuit_->trigger();
+    QCOMPARE(exit.count(), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(saved.count(), 1, 8000);
+    QTRY_COMPARE(exit.count(), 1);
+    QVERIFY(!window.tray_->isVisible());
+    QVERIFY(VideoPreviewLoader::decode(output, 0, 0, {}, nullptr));
   }
 
   void menuAppearance() {
@@ -1378,7 +1594,7 @@ class DesktopTests final : public QObject {
     other.raise();
     other.activateWindow();
     QVERIFY(QTest::qWaitForWindowExposed(&other));
-    QVERIFY(!window.globalScreenshot_->sequence().isEmpty());
+    QVERIFY(window.settings_->registered(QKeySequence("Ctrl+Alt+Shift+J")));
     QVERIFY(!window.isActiveWindow());
     QCOMPARE(QProcess::execute("xdotool", {"key", "ctrl+alt+shift+j"}), 0);
     QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_ != nullptr, 3500);
@@ -1542,6 +1758,14 @@ int main(int argc, char** argv) {
   configureDesktop();
   QApplication app(argc, argv);
   configureInterface();
+  if (app.arguments().contains("--hotkey-target")) {
+    QLabel target("AsterViewX global shortcut test\n\nCtrl + Alt + Shift + F7   /   F8   /   F8");
+    target.setWindowTitle("AsterViewX shortcut target");
+    target.setMargin(28);
+    target.show();
+    QTimer::singleShot(140000, &app, &QCoreApplication::quit);
+    return app.exec();
+  }
   if (app.arguments().contains("--target-surface")) {
     auto* screen = QGuiApplication::primaryScreen();
     QWidget frame(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);

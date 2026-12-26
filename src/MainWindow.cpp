@@ -5,9 +5,9 @@
 #include "ImageViewerWindow.h"
 #include "MediaFiles.h"
 #include "PinnedScreenshot.h"
-#include "GlobalShortcut.h"
-#include <QKeySequenceEdit>
-#include <QDialogButtonBox>
+#include "AppSettings.h"
+#include "AppSettingsDialog.h"
+#include <QSystemTrayIcon>
 #include "VideoStill.h"
 #include "FolderScanner.h"
 #include "PlaylistModel.h"
@@ -504,23 +504,25 @@ void MainWindow::buildUi() {
         (offset < 0 ? Qt::Key_Left : Qt::Key_Right)), this);
     connect(shortcut, &QShortcut::activated, this, [this, offset] { seekBy(offset); });
   }
-  const QSettings settings;
-  QKeySequence shortcut(settings.value("screenshot/key", "Ctrl+Shift+A").toString(),
-                        QKeySequence::PortableText);
-  if (!GlobalShortcut::supported(shortcut) || shortcut == QKeySequence(QKeySequence::Open) ||
-      shortcut == QKeySequence(QKeySequence::Find)) shortcut = QKeySequence("Ctrl+Shift+A");
-  screenshotShortcut_ = new QShortcut(shortcut, this);
-  screenshotShortcut_->setContext(Qt::ApplicationShortcut);
-  screenshotShortcut_->setAutoRepeat(false);
-  connect(screenshotShortcut_, &QShortcut::activated, this, &MainWindow::takeScreenShot);
-  globalScreenshot_ = new GlobalShortcut(this);
-  connect(globalScreenshot_, &GlobalShortcut::triggered, this, &MainWindow::takeScreenShot);
-  if (settings.value("screenshot/global", false).toBool()) {
-    if (globalScreenshot_->setSequence(shortcut)) screenshotShortcut_->setEnabled(false);
-    else QTimer::singleShot(0, this, [this] {
-      showRecordNotice(tr("Screenshot shortcut in use. Available inside AsterViewX only."));
-    });
+  settings_ = new AppSettings(this);
+  connect(settings_, &AppSettings::screenshotRequested, this, &MainWindow::takeScreenShot);
+  connect(settings_, &AppSettings::recordingRequested, this, &MainWindow::recordScreenArea);
+  if (!settings_->startupWarning().isEmpty()) {
+    QTimer::singleShot(0, this, [this] { showRecordNotice(settings_->startupWarning()); });
   }
+  auto* preferences = new QShortcut(QKeySequence("Ctrl+,"), this);
+  connect(preferences, &QShortcut::activated, this, &MainWindow::openAppSettings);
+#ifndef Q_OS_MACOS
+  auto* gear = new QPushButton(titleBar());
+  gear->setObjectName("appSettingsButton");
+  gear->setIcon(QIcon(":/player-icons/record-settings.svg"));
+  gear->setIconSize(QSize(19, 19));
+  gear->setAccessibleName(tr("Application settings"));
+  gear->setToolTip(tr("Application settings") + " (" +
+                   preferences->key().toString(QKeySequence::NativeText) + ")");
+  connect(gear, &QPushButton::clicked, this, &MainWindow::openAppSettings);
+  addTitleBarButton(gear);
+#endif
   // The application event filter already covers child widgets, including
   // the sliders. Installing a second one would dispatch some events twice.
   layoutControls();
@@ -581,7 +583,7 @@ void MainWindow::connectSignals() {
               imageModel_->prependFiles({path}, false, true);
               showRecordNotice(tr("GIF saved: %1").arg(path));
             } else {
-              addToPlaylist({path}, !closeWhenSaved_);
+              addToPlaylist({path}, !closeWhenSaved_ && (!tray_ || (isVisible() && !isMinimized())));
               showRecordNotice(tr("Recording saved: %1").arg(path));
             }
           });
@@ -589,8 +591,10 @@ void MainWindow::connectSignals() {
           this, &MainWindow::restoreRecordingControls);
   connect(&screenRecorder_, &ScreenRecorderService::recordingFailed, this,
           [this](const QString& message) {
-            closeWhenSaved_ = false;
+            const bool wasClosing = closeWhenSaved_;
+            quitting_ = closeWhenSaved_ = false;
             restoreRecordingControls();
+            if (wasClosing) showPlayer();
             QMessageBox::warning(this, tr("Screen recording"), message);
           });
   connect(muteButton_, &QPushButton::clicked, this, [this] {
@@ -1710,72 +1714,35 @@ void MainWindow::addPlaybackMenus(AppMenu& menu) {
 }
 
 void MainWindow::recordScreenArea() {
+  if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_) return;
   if (screenRecorder_.isActive()) {
     stopScreenRecording();
     return;
   }
+  if (screenSelectionOverlay_ || screenshotStarting_) return;
   QString error;
   if (!screenRecorder_.requestScreenRecordingPermission(&error)) {
     QMessageBox::warning(this, tr("Screen recording"), error);
     return;
   }
-  if (screenSelectionOverlay_ || screenshotStarting_) return;
-  auto* dialog = new ScreenRecordSetupDialog(this);
-  connect(dialog, &ScreenRecordSetupDialog::recordingConfigured, this,
+  ScreenRecordSetupDialog dialog(isVisible() && !isMinimized() ? this : nullptr);
+  connect(&dialog, &ScreenRecordSetupDialog::recordingConfigured, this,
           [this](const ScreenRecordOptions& options) {
             createScreenSelectionOverlay();
             screenSelectionOverlay_->begin(options);
           });
-  dialog->exec();
-  dialog->deleteLater();
+  dialog.exec();
 }
 
-void MainWindow::configureScreenshotShortcut() {
-  QDialog popup(this);
-  popup.setObjectName("shortcutDialog");
-  popup.setWindowTitle(tr("截图快捷键"));
-  auto* layout = new QVBoxLayout(&popup);
-  layout->setContentsMargins(22, 20, 22, 20);
-  layout->setSpacing(14);
-  auto* hint = new QLabel(tr("使用 Ctrl、Alt 或系统键搭配字母、数字或 F1 至 F12"), &popup);
-  auto* editor = new QKeySequenceEdit(screenshotShortcut_->key(), &popup);
-  auto* global = new QCheckBox(tr("其他应用在前台时也可使用"), &popup);
-  global->setChecked(!globalScreenshot_->sequence().isEmpty());
-  auto* buttons = new QDialogButtonBox(&popup);
-  auto* confirm = new QPushButton(tr("确定"), &popup);
-  confirm->setObjectName("confirm");
-  confirm->setDefault(true);
-  buttons->addButton(confirm, QDialogButtonBox::AcceptRole);
-  buttons->addButton(tr("取消"), QDialogButtonBox::RejectRole);
-  layout->addWidget(hint);
-  layout->addWidget(editor);
-  layout->addWidget(global);
-  layout->addWidget(buttons);
-  connect(buttons, &QDialogButtonBox::rejected, &popup, &QDialog::reject);
-  connect(buttons, &QDialogButtonBox::accepted, &popup, [&] {
-    const QKeySequence sequence = editor->keySequence();
-    if (!GlobalShortcut::supported(sequence) || sequence == QKeySequence(QKeySequence::Find) ||
-        sequence == QKeySequence(QKeySequence::Open)) {
-      QMessageBox::information(&popup, tr("截图快捷键"), tr("此组合无效或已分配给应用内功能。"));
-      return;
-    }
-    if (!globalScreenshot_->setSequence(global->isChecked() ? sequence : QKeySequence())) {
-      QMessageBox::information(&popup, tr("截图快捷键"), tr("系统无法注册该快捷键。请更换组合或取消全局选项。"));
-      return;
-    }
-    screenshotShortcut_->setKey(sequence);
-    screenshotShortcut_->setEnabled(!global->isChecked());
-    QSettings settings;
-    settings.setValue("screenshot/key", sequence.toString(QKeySequence::PortableText));
-    settings.setValue("screenshot/global", global->isChecked());
-    popup.accept();
-  });
-  styleSettingsTitleBar(&popup);
-  popup.exec();
+void MainWindow::openAppSettings() {
+  if (QApplication::activeModalWidget() || screenshotStarting_ || screenSelectionOverlay_ ||
+      quitting_ || closeWhenSaved_) return;
+  AppSettingsDialog dialog(settings_, trayAvailable(), isVisible() && !isMinimized() ? this : nullptr);
+  if (dialog.exec() == QDialog::Accepted) updateTray();
 }
 
 void MainWindow::takeScreenShot() {
-  if (QApplication::activeModalWidget()) return;
+  if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_) return;
   if (screenSelectionOverlay_ || screenshotStarting_ || screenRecorder_.isActive()) return;
 #ifdef Q_OS_MACOS
   QString error;
@@ -1791,6 +1758,7 @@ void MainWindow::takeScreenShot() {
   screenshotStarting_ = true;
   if (restoreWindowAfterScreenshot_) hide();
   QTimer::singleShot(200, this, [this] {
+    if (!screenshotStarting_ || quitting_) return;
     screenshotStarting_ = false;
     QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen) screen = QGuiApplication::primaryScreen();
@@ -1849,6 +1817,7 @@ void MainWindow::stopScreenRecording() {
   homeRecordButton_->setEnabled(false);
   recordButton_->setEnabled(false);
   screenRecorder_.stop();
+  updateTray();
 }
 
 void MainWindow::restoreRecordingControls() {
@@ -1858,7 +1827,7 @@ void MainWindow::restoreRecordingControls() {
   recordButton_->setEnabled(true);
   recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
   setControlHint(recordButton_, tr("Record screen"));
-  if (restoreWindowAfterRecording_) {
+  if (restoreWindowAfterRecording_ && !closeWhenSaved_) {
     recordingWasFullScreen_ ? showFullScreen() : showNormal();
     raise();
     activateWindow();
@@ -1990,6 +1959,11 @@ void MainWindow::loadSavedRecordings() {
 }
 
 void MainWindow::showRecordNotice(const QString& text) {
+  if (quitting_ || closeWhenSaved_) return;
+  if ((!isVisible() || isMinimized()) && trayAvailable() && QSystemTrayIcon::supportsMessages()) {
+    tray_->showMessage("AsterViewX", text, QSystemTrayIcon::Information, 3500);
+    return;
+  }
   recordNotice_->setText(text);
   recordNotice_->adjustSize();
   recordNotice_->show();
@@ -2043,13 +2017,12 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
   }
 
   menu.addSeparator();
-  menu.addAction(recordButton_->icon(),
-                 screenRecorder_.isActive() ? tr("Stop screen recording") : tr("Record screen…"),
-                 this, &MainWindow::recordScreenArea);
-  const auto captureKey = screenshotShortcut_->key().toString(QKeySequence::NativeText);
+  menu.addAction(recordButton_->icon(), recordingActionText(), this, &MainWindow::recordScreenArea);
+  const auto captureKey = settings_->values().screenshot.key.toString(QKeySequence::NativeText);
   menu.addAction(QIcon(":/player-icons/capture.svg"), tr("Take screenshot\t%1").arg(captureKey),
-                 this, &MainWindow::takeScreenShot);
-  menu.addAction(tr("Screenshot shortcut…"), this, &MainWindow::configureScreenshotShortcut);
+                 this, &MainWindow::takeScreenShot)->setEnabled(!screenRecorder_.isActive());
+  menu.addAction(QIcon(":/player-icons/record-settings.svg"), tr("Application settings…"),
+                 this, &MainWindow::openAppSettings)->setEnabled(!screenSelectionOverlay_);
 
   menu.addSeparator();
   QAction* autoPlayAction = menu.addAction(tr("Auto play"));
@@ -2444,12 +2417,25 @@ QString MainWindow::formattedTime(qint64 milliseconds) const {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+#ifndef QT_NO_SESSIONMANAGER
+  if (qApp->isSavingSession()) quitting_ = true;
+#endif
+  if (!quitting_ && !closeWhenSaved_ && settings_->values().closeToTray && trayAvailable()) {
+    restoreWindowAfterScreenshot_ = false;
+    restoreWindowAfterRecording_ = false;
+    hide();
+    event->ignore();
+    return;
+  }
   if (screenRecorder_.isActive()) {
     closeWhenSaved_ = true;
     stopScreenRecording();
     event->ignore();
     return;
   }
+  quitting_ = true;
+  screenshotStarting_ = false;
+  if (tray_) tray_->hide();
   destroyScreenSelectionOverlay();
   for (FolderScanner* scanner : folderScanners_) scanner->requestInterruption();
   for (FolderScanner* scanner : folderScanners_) scanner->wait();
@@ -2457,6 +2443,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   saveSettings();
   engine_.close();
   CommonWindow::closeEvent(event);
+  if (event->isAccepted()) emit exitRequested();
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {

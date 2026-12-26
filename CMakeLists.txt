@@ -27,6 +27,10 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindFFmpeg.cmake")
 
 add_library(asterviewx_core STATIC
   src/AppMenu.h
+  src/AppSettings.cpp
+  src/AppSettings.h
+  src/AppSettingsDialog.cpp
+  src/AppSettingsDialog.h
   src/AppStartup.cpp
   src/AppStartup.h
   src/MediaFiles.cpp
@@ -38,6 +42,7 @@ add_library(asterviewx_core STATIC
   src/CommonWindow.cpp
   src/CommonWindow.h
   src/MainWindow.cpp
+  src/MainWindowTray.cpp
   src/MainWindow.h
   src/ImageViewerWindow.cpp
   src/ImageViewerWindow.h

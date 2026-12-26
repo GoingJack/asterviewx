@@ -93,6 +93,16 @@
 </context>
 <context>
   <name>MainWindow</name>
+  <message><source>Application settings</source><translation>应用设置</translation></message>
+  <message><source>Application settings…</source><translation>应用设置…</translation></message>
+  <message><source>Show player</source><translation>显示主窗口</translation></message>
+  <message><source>Pause recording</source><translation>暂停录屏</translation></message>
+  <message><source>Resume recording</source><translation>继续录屏</translation></message>
+  <message><source>Quit AsterViewX</source><translation>退出 AsterViewX</translation></message>
+  <message><source>AsterViewX · Recording paused</source><translation>AsterViewX · 录屏已暂停</translation></message>
+  <message><source>AsterViewX · Recording</source><translation>AsterViewX · 正在录屏</translation></message>
+  <message><source>Saving recording…</source><translation>正在保存录屏…</translation></message>
+  <message><source>Save recording and quit</source><translation>保存录屏并退出</translation></message>
   <message><source>Color copied: %1</source><translation>已复制色值 %1</translation></message>
   <message><source>Screenshot saved</source><translation>截图已保存</translation></message>
   <message><source>Media files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;Video files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;Image files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>媒体文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;视频文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;图片文件 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
@@ -148,7 +158,6 @@
   <message><source>Save snapshot…</source><translation>保存当前画面…</translation></message>
   <message><source>Record screen…</source><translation>录屏…</translation></message>
   <message><source>Take screenshot&#9;%1</source><translation>截图&#9;%1</translation></message>
-  <message><source>Screenshot shortcut…</source><translation>截图快捷键…</translation></message>
   <message><source>Copy video file</source><translation>复制视频文件</translation></message>
   <message><source>Save video as…</source><translation>视频另存为…</translation></message>
   <message><source>Open with system player</source><translation>使用系统播放器打开</translation></message>
@@ -171,7 +180,6 @@
   <message><source>Duration: %1</source><translation>时长　%1</translation></message>
   <message><source>Load failed</source><translation>加载失败</translation></message>
   <message><source>Playback error</source><translation>播放失败</translation></message>
-  <message><source>Screenshot shortcut in use. Available inside AsterViewX only.</source><translation>截图快捷键已被占用，仅在 AsterViewX 内可用。</translation></message>
   <message><source>OpenGL unavailable. Using VLC native video.</source><translation>OpenGL 不可用，已切换到 VLC 原生渲染。</translation></message>
   <message><source>Unable to load preview: %1 (%2)</source><translation>无法预览 %1（%2）</translation></message>
   <message><source>Removed missing image: %1</source><translation>已从列表移除找不到的图片 %1</translation></message>
@@ -235,5 +243,42 @@
   <message><source>Choose a PNG, JPEG, BMP or WebP filename.</source><translation>请使用 PNG、JPEG、BMP 或 WebP 文件扩展名。</translation></message>
   <message><source>PNG (*.png);;JPEG (*.jpg *.jpeg);;Bitmap (*.bmp)</source><translation>PNG 图片 (*.png);;JPEG 图片 (*.jpg *.jpeg);;位图 (*.bmp)</translation></message>
   <message><source>;;WebP (*.webp)</source><translation>;;WebP 图片 (*.webp)</translation></message>
+</context>
+<context>
+  <name>AppSettings</name>
+  <message><source>Screenshot shortcut reset to %1.</source><translation>截图快捷键已恢复为 %1。</translation></message>
+  <message><source>Recording shortcut set to %1.</source><translation>录屏快捷键已调整为 %1。</translation></message>
+  <message><source>%1 shortcut %2 is already in use.</source><translation>%1快捷键 %2 已被占用。</translation></message>
+  <message><source>The system cannot register %1 shortcut %2.</source><translation>系统无法注册%1快捷键 %2。</translation></message>
+  <message><source>Change the shortcut or turn off Global.</source><translation>请换一个组合，或取消勾选「全局」。</translation></message>
+  <message><source>It works in AsterViewX only.</source><translation>暂时仅在 AsterViewX 内生效。</translation></message>
+  <message><source>Choose different shortcuts for screenshots and recording.</source><translation>截图和录屏不能使用同一个快捷键。</translation></message>
+  <message><source>Screenshot</source><translation>截图</translation></message>
+  <message><source>Recording</source><translation>录屏</translation></message>
+  <message><source>%1 needs a function key or a modifier with a letter or number.</source><translation>%1请使用 F1 至 F12，或用 Ctrl、Alt、系统键搭配字母或数字。</translation></message>
+  <message><source>%1 is reserved for another command. Choose a different shortcut.</source><translation>%1 已分配给其他功能，请换一个快捷键。</translation></message>
+  <message><source>Could not save settings. Check your profile permissions.</source><translation>无法保存设置，请检查当前用户的写入权限。</translation></message>
+</context>
+<context>
+  <name>AppSettingsDialog</name>
+  <message><source>Choose keys with the mouse</source><translation>用鼠标选择快捷键</translation></message>
+  <message><source>Choose shortcut</source><translation>选择快捷键</translation></message>
+  <message><source>Select modifiers, then click a key.</source><translation>先选择修饰键，再点击下方按键。</translation></message>
+  <message><source>Press a shortcut</source><translation>按下快捷键</translation></message>
+  <message><source>Application settings</source><translation>应用设置</translation></message>
+  <message><source>Keyboard shortcuts</source><translation>快捷键</translation></message>
+  <message><source>Click a field and press a shortcut. Global shortcuts also work in other apps.</source><translation>点击输入框后按下快捷键。勾选「全局」后，在其他应用中也能使用。</translation></message>
+  <message><source>Global</source><translation>全局</translation></message>
+  <message><source>Global shortcut for %1</source><translation>%1全局快捷键</translation></message>
+  <message><source>Screenshot</source><translation>截图</translation></message>
+  <message><source>Record screen</source><translation>录屏</translation></message>
+  <message><source>The recording shortcut opens setup. Press it again while recording to stop and save.</source><translation>按录屏快捷键打开录制设置，录制中再按一次即可停止并保存。</translation></message>
+  <message><source>Menu bar</source><translation>菜单栏</translation></message>
+  <message><source>System tray</source><translation>系统托盘</translation></message>
+  <message><source>Keep running when the main window closes</source><translation>关闭主窗口后继续在后台运行</translation></message>
+  <message><source>The system tray is unavailable on this desktop.</source><translation>当前桌面环境不支持系统托盘。</translation></message>
+  <message><source>Restore defaults</source><translation>恢复默认</translation></message>
+  <message><source>Cancel</source><translation>取消</translation></message>
+  <message><source>Save</source><translation>保存</translation></message>
 </context>
 </TS>

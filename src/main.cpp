@@ -14,6 +14,12 @@ int main(int argc, char* argv[]) {
   QCoreApplication::setOrganizationName("AsterViewX");
 
   MainWindow window;
+  // Closing an independent screenshot, pin or dialog must not terminate a
+  // player that is intentionally hidden in the tray.
+  app.setQuitOnLastWindowClosed(false);
+  QObject::connect(&window, &MainWindow::exitRequested, &app, &QCoreApplication::quit,
+                   Qt::QueuedConnection);
+  window.enableSystemTray();
   window.show();
   QStringList mediaFiles;
   const auto arguments = QCoreApplication::arguments();

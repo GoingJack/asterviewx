@@ -1,0 +1,123 @@
+#include "MainWindow.h"
+
+#include "AppMenu.h"
+#include "AppSettings.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QPainter>
+#include <QSystemTrayIcon>
+
+namespace {
+using State = ScreenRecorderService::State;
+
+QIcon trayIcon(State state) {
+#ifdef Q_OS_MACOS
+  QIcon icon(":/player-icons/tray-template.png");
+  icon.setIsMask(true);
+  return icon;
+#else
+  QPixmap tile(":/player-icons/app-mark.png");
+  if (state != State::Stopped) {
+    QPainter painter(&tile);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor("#ffffff"), 12));
+    painter.setBrush(state == State::Paused ? QColor("#ffb236") : QColor("#ef3946"));
+    painter.drawEllipse(QPoint(197, 197), 50, 50);
+  }
+  return QIcon(tile);
+#endif
+}
+}  // namespace
+
+bool MainWindow::trayAvailable() const {
+  return tray_ && tray_->isVisible() && QSystemTrayIcon::isSystemTrayAvailable();
+}
+
+QString MainWindow::recordingActionText() const {
+  const QString title = screenRecorder_.isActive() ? tr("Stop screen recording") : tr("Record screen…");
+  return title + '\t' + settings_->values().recording.key.toString(QKeySequence::NativeText);
+}
+
+void MainWindow::enableSystemTray() {
+  if (tray_) return;
+  tray_ = new QSystemTrayIcon(this);
+  auto* menu = new AppMenu(this);
+  menu->setObjectName("trayMenu");
+  menu->addAction(QIcon(":/player-icons/app-mark.png"), tr("Show player"), this,
+                  &MainWindow::showPlayer);
+  menu->addSeparator();
+  trayScreenshot_ = menu->addAction(QIcon(":/player-icons/capture.svg"), tr("Screenshot"),
+                                    this, &MainWindow::takeScreenShot);
+  trayRecording_ = menu->addAction(tr("Record screen…"), this, &MainWindow::recordScreenArea);
+  trayPause_ = menu->addAction(tr("Pause recording"), this, [this] {
+    screenRecorder_.setPaused(screenRecorder_.state() == State::Recording);
+  });
+  menu->addSeparator();
+  traySettings_ = menu->addAction(QIcon(":/player-icons/record-settings.svg"),
+                                  tr("Application settings…"), this, &MainWindow::openAppSettings);
+  trayQuit_ = menu->addAction(QIcon(":/player-icons/close.svg"), tr("Quit AsterViewX"), this,
+                              [this] {
+                                quitting_ = true;
+                                close();
+                              });
+  for (auto* action : menu->actions()) action->setMenuRole(QAction::NoRole);
+  connect(menu, &QMenu::aboutToShow, this, &MainWindow::updateTray);
+  tray_->setContextMenu(menu);
+  connect(tray_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+#ifdef Q_OS_MACOS
+    // Clicking the status item opens its menu.
+    if (reason == QSystemTrayIcon::DoubleClick) showPlayer();
+#else
+    if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) showPlayer();
+#endif
+  });
+  connect(tray_, &QSystemTrayIcon::messageClicked, this, &MainWindow::showPlayer);
+  connect(&screenRecorder_, &ScreenRecorderService::recordingStarted, this, &MainWindow::updateTray);
+  connect(&screenRecorder_, &ScreenRecorderService::recordingPaused, this, &MainWindow::updateTray);
+  connect(&screenRecorder_, &ScreenRecorderService::recordingFinished, this, &MainWindow::updateTray);
+  connect(&screenRecorder_, &ScreenRecorderService::recordingCancelled, this, &MainWindow::updateTray);
+  connect(&screenRecorder_, &ScreenRecorderService::recordingFailed, this, &MainWindow::updateTray);
+  updateTray();
+  tray_->show();
+}
+
+void MainWindow::updateTray() {
+  if (!tray_) return;
+  const State state = screenRecorder_.state();
+  const bool paused = state == State::Paused;
+  const bool active = state != State::Stopped;
+  const bool dialog = QApplication::activeModalWidget() != nullptr;
+  const bool ready = !dialog && !quitting_ && !closeWhenSaved_;
+  const bool idle = ready && !screenshotStarting_ && !screenSelectionOverlay_ && !active;
+  tray_->setIcon(trayIcon(state));
+  tray_->setToolTip(paused ? tr("AsterViewX · Recording paused")
+                           : active ? tr("AsterViewX · Recording") : QStringLiteral("AsterViewX"));
+  trayScreenshot_->setText(tr("Take screenshot\t%1").arg(
+      settings_->values().screenshot.key.toString(QKeySequence::NativeText)));
+  trayScreenshot_->setEnabled(idle);
+  trayRecording_->setText(state == State::Stopping ? tr("Saving recording…") : recordingActionText());
+  trayRecording_->setIcon(QIcon(active ? ":/player-icons/stop.svg" : ":/player-icons/record.svg"));
+  trayRecording_->setEnabled(idle || (ready && active && state != State::Stopping));
+  trayPause_->setVisible(paused || state == State::Recording);
+  trayPause_->setEnabled(ready);
+  trayPause_->setIcon(QIcon(paused ? ":/player-icons/play.svg" : ":/player-icons/pause.svg"));
+  trayPause_->setText(paused ? tr("Resume recording") : tr("Pause recording"));
+  traySettings_->setEnabled(idle);
+  trayQuit_->setEnabled(ready);
+  trayQuit_->setText(active ? tr("Save recording and quit") : tr("Quit AsterViewX"));
+}
+
+void MainWindow::showPlayer() {
+  if (auto* dialog = QApplication::activeModalWidget()) {
+    dialog->raise();
+    dialog->activateWindow();
+    return;
+  }
+  if (quitting_ || screenshotStarting_ || (screenSelectionOverlay_ && !screenRecorder_.isActive()))
+    return;
+  setWindowState(windowState() & ~Qt::WindowMinimized);
+  show();
+  raise();
+  activateWindow();
+}

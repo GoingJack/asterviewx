@@ -38,7 +38,7 @@ int nextHotkeyId() {
 class GlobalShortcut::Registration final : public QAbstractNativeEventFilter {
  public:
   explicit Registration(GlobalShortcut* owner) : owner_(owner) {}
-  bool install(const QKeySequence& shortcut) {
+  bool install(const QKeySequence& shortcut, bool* occupied) {
     const int combo = combination(shortcut);
     const int key = combo & ~int(Qt::KeyboardModifierMask);
     const bool ctrl = combo & Qt::CTRL;
@@ -50,7 +50,10 @@ class GlobalShortcut::Registration final : public QAbstractNativeEventFilter {
                            (alt ? MOD_ALT : 0) | (meta ? MOD_WIN : 0);
     const UINT vk = key >= Qt::Key_F1 ? VK_F1 + key - Qt::Key_F1 : key;
     id_ = nextHotkeyId();
-    if (!RegisterHotKey(nullptr, id_, modifiers, vk)) return false;
+    if (!RegisterHotKey(nullptr, id_, modifiers, vk)) {
+      if (occupied) *occupied = GetLastError() == ERROR_HOTKEY_ALREADY_REGISTERED;
+      return false;
+    }
     QCoreApplication::instance()->installNativeEventFilter(this);
     installed_ = true;
     return true;
@@ -69,8 +72,10 @@ class GlobalShortcut::Registration final : public QAbstractNativeEventFilter {
     if (InstallApplicationEventHandler(&Registration::hotKey, 1, &spec, this, &handler_) != noErr)
       return false;
     id_ = static_cast<UInt32>(nextHotkeyId());
-    return RegisterEventHotKey(code, modifiers, {0x41565831, id_}, GetApplicationEventTarget(), 0,
-                               &hotkey_) == noErr;
+    const auto result = RegisterEventHotKey(code, modifiers, {0x41565831, id_},
+                                             GetApplicationEventTarget(), 0, &hotkey_);
+    if (occupied) *occupied = result == eventHotKeyExistsErr;
+    return result == noErr;
 #elif defined(ASTER_X11)
     if (QGuiApplication::platformName() != "xcb" ||
         qEnvironmentVariable("XDG_SESSION_TYPE") == "wayland")
@@ -101,6 +106,7 @@ class GlobalShortcut::Registration final : public QAbstractNativeEventFilter {
       auto cookie = xcb_grab_key_checked(display_, false, roots.data->root, modifiers | mask,
                                          keycode_, XCB_GRAB_MODE_ASYNC, XCB_GRAB_MODE_ASYNC);
       if (auto* error = xcb_request_check(display_, cookie)) {
+        if (occupied) *occupied = error->error_code == XCB_ACCESS;
         std::free(error);
         return false;
       }
@@ -189,18 +195,20 @@ bool GlobalShortcut::supported(const QKeySequence& shortcut) {
   if (shortcut.count() != 1) return false;
   const int combo = combination(shortcut);
   const int key = combo & ~int(Qt::KeyboardModifierMask);
+  if (combo & (Qt::KeypadModifier | Qt::GroupSwitchModifier)) return false;
+  if (key >= Qt::Key_F1 && key <= Qt::Key_F12) return true;
   return (combo & (Qt::CTRL | Qt::ALT | Qt::META)) &&
-         ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9) ||
-          (key >= Qt::Key_F1 && key <= Qt::Key_F12));
+         ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9));
 }
 
-bool GlobalShortcut::setSequence(const QKeySequence& sequence) {
+bool GlobalShortcut::setSequence(const QKeySequence& sequence, bool* occupied) {
+  if (occupied) *occupied = false;
   if (sequence == sequence_) return true;
   std::unique_ptr<Registration> next;
   if (!sequence.isEmpty()) {
     if (!supported(sequence)) return false;
     next = std::make_unique<Registration>(this);
-    if (!next->install(sequence)) return false;
+    if (!next->install(sequence, occupied)) return false;
   }
   registration_ = std::move(next);
   sequence_ = sequence;

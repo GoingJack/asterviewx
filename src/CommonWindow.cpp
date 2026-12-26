@@ -154,6 +154,12 @@ void CommonWindow::setWindowContent(QWidget* content) {
 
 QWidget* CommonWindow::titleBar() const { return titleBar_; }
 
+void CommonWindow::addTitleBarButton(QPushButton* button) {
+  auto* layout = static_cast<QHBoxLayout*>(titleBar_->layout());
+  button->setProperty("windowControl", true);
+  layout->insertWidget(layout->indexOf(minimizeButton_), button);
+}
+
 bool CommonWindow::event(QEvent* event) {
   if (event->type() == QEvent::WindowTitleChange && titleLabel_) {
     updateTitleText();
