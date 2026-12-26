@@ -4,6 +4,8 @@
 #include <QObject>
 #include <memory>
 
+class QKeyEvent;
+
 // One explicitly registered shortcut, released with its owner. Never listen
 // to arbitrary keystrokes. A local shortcut is used if registration fails.
 class GlobalShortcut final : public QObject {
@@ -13,6 +15,7 @@ class GlobalShortcut final : public QObject {
   ~GlobalShortcut() override;
   bool setSequence(const QKeySequence& shortcut, bool* occupied = nullptr);
   QKeySequence sequence() const { return sequence_; }
+  static int baseKey(const QKeyEvent& event);
   static bool supported(const QKeySequence& shortcut);
 
  signals:

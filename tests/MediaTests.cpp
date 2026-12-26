@@ -33,6 +33,7 @@ extern "C" {
 #include <QDir>
 #include <QDateTime>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QListView>
 #include <QPushButton>
@@ -47,6 +48,9 @@ extern "C" {
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace {
 class BrokenInput final : public QBuffer {
@@ -867,6 +871,28 @@ class MediaTests final : public QObject {
     QVERIFY(first.setSequence({}));
     QVERIFY(other.setSequence(testKey, &occupied));
     QVERIFY(!occupied);
+#endif
+  }
+
+  void shiftedDigitKeys() {
+    const auto modifiers = Qt::ControlModifier | Qt::ShiftModifier;
+    const QString symbols = ")!@#$%^&*(";
+    for (int i = 0; i < 10; ++i) {
+      const int digit = Qt::Key_0 + i;
+      QKeyEvent key(QEvent::KeyPress, symbols.at(i).unicode(), modifiers);
+      QCOMPARE(GlobalShortcut::baseKey(key), digit);
+      QVERIFY(GlobalShortcut::supported(QKeySequence(int(modifiers) | digit)));
+    }
+    QKeyEvent plain(QEvent::KeyPress, Qt::Key_Dollar, Qt::ControlModifier);
+    QCOMPARE(GlobalShortcut::baseKey(plain), int(Qt::Key_Dollar));
+    QKeyEvent pad(QEvent::KeyPress, Qt::Key_Asterisk, modifiers | Qt::KeypadModifier);
+    QCOMPARE(GlobalShortcut::baseKey(pad), int(Qt::Key_Asterisk));
+#ifdef Q_OS_WIN
+    // A non-US layout may put a different symbol on the same physical key.
+    QKeyEvent digit(QEvent::KeyPress, Qt::Key_QuoteDbl, modifiers, 3, '2', 0);
+    QCOMPARE(GlobalShortcut::baseKey(digit), int(Qt::Key_2));
+    QKeyEvent symbol(QEvent::KeyPress, Qt::Key_Dollar, modifiers, 27, VK_OEM_6, 0);
+    QCOMPARE(GlobalShortcut::baseKey(symbol), int(Qt::Key_Dollar));
 #endif
   }
 

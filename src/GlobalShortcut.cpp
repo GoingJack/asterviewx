@@ -3,6 +3,7 @@
 #include <QAbstractNativeEventFilter>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QSocketNotifier>
 #include <QTimer>
 
@@ -17,6 +18,10 @@
 #endif
 
 namespace {
+
+#ifdef Q_OS_MACOS
+constexpr UInt32 macDigits[] = {29, 18, 19, 20, 21, 23, 22, 26, 28, 25};
+#endif
 
 int combination(const QKeySequence& sequence) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -63,11 +68,10 @@ class GlobalShortcut::Registration final : public QAbstractNativeEventFilter {
     // Physical ANSI codes for the public set of supported key equivalents.
     static const UInt32 letters[] = {0,  11, 8,  2,  14, 3, 5,  4,  34, 38, 40, 37, 46,
                                      45, 31, 35, 12, 15, 1, 17, 32, 9,  13, 7,  16, 6};
-    static const UInt32 digits[] = {29, 18, 19, 20, 21, 23, 22, 26, 28, 25};
     static const UInt32 function[] = {122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111};
     const UInt32 code = key >= Qt::Key_F1  ? function[key - Qt::Key_F1]
                         : key >= Qt::Key_A ? letters[key - Qt::Key_A]
-                                           : digits[key - Qt::Key_0];
+                                           : macDigits[key - Qt::Key_0];
     EventTypeSpec spec{kEventClassKeyboard, kEventHotKeyPressed};
     if (InstallApplicationEventHandler(&Registration::hotKey, 1, &spec, this, &handler_) != noErr)
       return false;
@@ -190,6 +194,30 @@ xcb_keycode_t keycode_ = 0;
 GlobalShortcut::GlobalShortcut(QObject* parent) : QObject(parent) {
 }
 GlobalShortcut::~GlobalShortcut() = default;
+
+int GlobalShortcut::baseKey(const QKeyEvent& event) {
+  // Qt can deliver the typed symbol (e.g. '$' for Shift+4). Register the
+  // same number-row key the OS reports, irrespective of the keyboard layout.
+  const int key = event.key();
+  if (event.modifiers() & Qt::KeypadModifier) return key;
+#ifdef Q_OS_WIN
+  const auto vk = event.nativeVirtualKey();
+  if (vk >= '0' && vk <= '9') return int(vk);
+  if (vk) return key;
+#elif defined(Q_OS_MACOS)
+  const auto vk = event.nativeVirtualKey();
+  for (int i = 0; i < 10; ++i)
+    if (vk == macDigits[i]) return Qt::Key_0 + i;
+  if (vk) return key;
+#endif
+  // Events without a native key and X11 keysyms can contain only the symbol.
+  if (event.modifiers() & Qt::ShiftModifier) {
+    constexpr char shifted[] = ")!@#$%^&*(";
+    for (int i = 0; i < 10; ++i)
+      if (key == shifted[i]) return Qt::Key_0 + i;
+  }
+  return key;
+}
 
 bool GlobalShortcut::supported(const QKeySequence& shortcut) {
   if (shortcut.count() != 1) return false;

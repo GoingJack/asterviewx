@@ -31,6 +31,7 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QFileDialog>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QListView>
@@ -376,6 +377,76 @@ class DesktopTests final : public QObject {
     QTRY_COMPARE(dialog.size(), initial);
   }
 
+  void shortcutEntry() {
+    // The desktop player might already own the default shortcuts.
+    QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+F7");
+    QSettings().setValue("screenRecord/key", "Ctrl+Alt+Shift+F8");
+    QWidget owner;
+    AppSettings settings(&owner);
+    AppSettingsDialog dialog(&settings, true, nullptr);
+    dialog.setModal(true);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    auto* shot = dialog.findChild<QLineEdit*>("screenshotKey");
+    auto* record = dialog.findChild<QLineEdit*>("recordingKey");
+    auto* warning = dialog.findChild<QLabel*>("settingsWarning");
+    QVERIFY(shot && record && warning);
+    const auto original = shot->text();
+    const auto ctrl = Qt::ControlModifier;
+    const auto both = ctrl | Qt::ShiftModifier;
+    auto key = [&](QEvent::Type type, int code, Qt::KeyboardModifiers mods) {
+      QKeyEvent event(type, code, mods);
+      QApplication::sendEvent(shot, &event);
+    };
+    const auto native = QKeySequence("Ctrl+Shift+4").toString(QKeySequence::NativeText);
+    const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
+    shot->setFocus();
+    key(QEvent::KeyPress, Qt::Key_Control, Qt::NoModifier);
+    const auto first = shot->text();
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
+      QVERIFY(dialog.grab().save(images.filePath("input-ctrl.png")));
+    key(QEvent::KeyPress, Qt::Key_Shift, ctrl);
+    const auto second = shot->text();
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
+      QVERIFY(dialog.grab().save(images.filePath("input-shift.png")));
+    QVERIFY(!warning->isVisible());
+    key(QEvent::KeyPress, Qt::Key_Dollar, both);
+    key(QEvent::KeyRelease, Qt::Key_Dollar, both);
+    key(QEvent::KeyRelease, Qt::Key_Shift, both);
+    key(QEvent::KeyRelease, Qt::Key_Control, ctrl);
+    QCOMPARE(shot->text(), native);
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
+      QVERIFY(dialog.grab().save(images.filePath("input-4.png")));
+#ifndef Q_OS_MACOS
+    QCOMPARE(first, QStringLiteral("Ctrl"));
+    QCOMPARE(second, QStringLiteral("Ctrl+Shift"));
+#endif
+    QVERIFY(first != original && second != first && second != native);
+    key(QEvent::KeyPress, Qt::Key_Control, Qt::NoModifier);
+    key(QEvent::KeyPress, Qt::Key_Shift, ctrl);
+    key(QEvent::KeyRelease, Qt::Key_Shift, both);
+    QCOMPARE(shot->text(), first);
+    key(QEvent::KeyRelease, Qt::Key_Control, ctrl);
+    QCOMPARE(shot->text(), native);
+    key(QEvent::KeyPress, Qt::Key_Alt, Qt::NoModifier);
+    QVERIFY(shot->text() != native);
+    QFocusEvent leave(QEvent::FocusOut);
+    QApplication::sendEvent(shot, &leave);
+    QCOMPARE(shot->text(), native);
+    // The released modifier must not leak into the next key.
+    QTest::keyClick(shot, Qt::Key_F7);
+    QCOMPARE(shot->text(), QKeySequence("F7").toString(QKeySequence::NativeText));
+    QTest::keyClick(shot, Qt::Key_4, both);
+    QCOMPARE(shot->text(), native);
+    QCOMPARE(settings.values().screenshot, QKeySequence("Ctrl+Alt+Shift+F7"));
+    QTest::keyClick(record, Qt::Key_Dollar, both);
+    QCOMPARE(record->text(), native);
+    QVERIFY(warning->isVisible() && warning->text().contains(
+        AppSettings::tr("Choose different shortcuts for screenshots and recording.")));
+    dialog.reject();
+    QCOMPARE(QSettings().value("screenshot/key").toString(), QStringLiteral("Ctrl+Alt+Shift+F7"));
+  }
+
   void settingsLayout() {
     const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
     MainWindow window;
@@ -483,6 +554,52 @@ class DesktopTests final : public QObject {
   }
 
 #ifdef Q_OS_WIN
+  void digitShortcutDelivery() {
+    if (qEnvironmentVariable("ASTERVIEWX_TEST_HOTKEYS") != "1")
+      QSKIP("Requires Ctrl+Shift+4 twice, first in the editor and then in a separate process");
+    QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+F7");
+    QSettings().setValue("screenRecord/key", "Ctrl+Alt+Shift+F8");
+    const QKeySequence shortcut("Ctrl+Shift+4");
+    {
+      QWidget owner;
+      AppSettings settings(&owner);
+      AppSettingsDialog editor(&settings, true, nullptr);
+      editor.setWindowTitle("AsterViewX shortcut input test");
+      editor.setModal(true);
+      editor.show();
+      auto* shot = editor.findChild<QLineEdit*>("screenshotKey");
+      auto* save = editor.findChild<QPushButton*>("confirm");
+      QVERIFY(shot && save);
+      shot->setFocus();
+      QSignalSpy edits(shot, &QLineEdit::textChanged);
+      QTRY_COMPARE_WITH_TIMEOUT(shot->text(), shortcut.toString(QKeySequence::NativeText), 45000);
+      QVERIFY(edits.size() >= 3);
+      QCOMPARE(edits.at(0).first().toString(), QStringLiteral("Ctrl"));
+      QCOMPARE(edits.at(1).first().toString(), QStringLiteral("Ctrl+Shift"));
+      save->click();
+      QCOMPARE(editor.result(), int(QDialog::Accepted));
+      QVERIFY(settings.registered(shortcut));
+    }
+    MainWindow window;
+    QVERIFY(window.settings_->registered(shortcut));
+    QCOMPARE(window.settings_->values().screenshot, shortcut);
+    bool started = false;
+    connect(window.settings_, &AppSettings::screenshotRequested, &window, [&] {
+      started = window.screenshotStarting_;
+      window.finishScreenShot();  // Stop before the deferred desktop grab.
+    });
+    QSignalSpy shots(window.settings_, &AppSettings::screenshotRequested);
+    QProcess target;
+    target.start(QCoreApplication::applicationFilePath(), QStringList{"--hotkey-target", "Ctrl+Shift+4"});
+    const auto cleanup = qScopeGuard([&] {
+      target.terminate();
+      target.waitForFinished(2000);
+    });
+    QVERIFY(target.waitForStarted());
+    QTRY_COMPARE_WITH_TIMEOUT(shots.count(), 1, 45000);
+    QVERIFY(started && !window.screenshotStarting_);
+  }
+
   // Optional interactive probe. Only the target window receives physical key
   // presses. The hidden player must receive its own WM_HOTKEY notifications.
   void globalShortcutDelivery() {
@@ -1871,7 +1988,8 @@ int main(int argc, char** argv) {
   QApplication app(argc, argv);
   configureInterface();
   if (app.arguments().contains("--hotkey-target")) {
-    QLabel target("AsterViewX global shortcut test\n\nCtrl + Shift + A   /   R   /   R");
+    QLabel target("AsterViewX global shortcut test\n\n" +
+                  app.arguments().value(2, "Ctrl + Shift + A   /   R   /   R"));
     target.setWindowTitle("AsterViewX shortcut target");
     target.setMargin(28);
     target.show();

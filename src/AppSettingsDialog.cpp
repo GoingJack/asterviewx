@@ -1,18 +1,34 @@
 #include "AppSettingsDialog.h"
 
 #include "AppStartup.h"
+#include "GlobalShortcut.h"
 #include "ScreenRecordCheckBox.h"
 
 #include <QAction>
 #include <QButtonGroup>
 #include <QDialogButtonBox>
+#include <QFocusEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QStyleOptionFrame>
+#include <QStylePainter>
 #include <QVBoxLayout>
+
+namespace {
+Qt::KeyboardModifier modifierForKey(int key) {
+  switch (key) {
+    case Qt::Key_Control: return Qt::ControlModifier;
+    case Qt::Key_Shift: return Qt::ShiftModifier;
+    case Qt::Key_Alt: return Qt::AltModifier;
+    case Qt::Key_Meta: return Qt::MetaModifier;
+    default: return Qt::NoModifier;
+  }
+}
+}  // namespace
 
 // A shortcut is one chord. Capture it immediately without waiting for a
 // possible second chord or allowing the player's shortcuts to consume it.
@@ -32,7 +48,9 @@ class ShortcutEdit final : public QLineEdit {
   }
 
   QKeySequence sequence() const { return sequence_; }
+  bool previewing() const { return held_ != Qt::NoModifier; }
   void setSequence(const QKeySequence& sequence) {
+    held_ = Qt::NoModifier;
     sequence_ = sequence;
     setText(sequence.toString(QKeySequence::NativeText));
     setCursorPosition(0);
@@ -49,11 +67,15 @@ class ShortcutEdit final : public QLineEdit {
 
   void keyPressEvent(QKeyEvent* event) override {
     if (event->isAutoRepeat()) return;
+    const auto modifier = modifierForKey(event->key());
+    if (modifier != Qt::NoModifier) {
+      // Include modifiers that were already down when the field gained focus.
+      held_ |= modifier | (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier |
+                                                Qt::AltModifier | Qt::MetaModifier));
+      previewModifiers();
+      return;
+    }
     switch (event->key()) {
-      case Qt::Key_Control:
-      case Qt::Key_Shift:
-      case Qt::Key_Meta:
-      case Qt::Key_Alt:
       case Qt::Key_AltGr:
         return;
       case Qt::Key_Escape:
@@ -66,13 +88,86 @@ class ShortcutEdit final : public QLineEdit {
         setSequence({});
         return;
       default:
-        setSequence(QKeySequence(event->key() | int(event->modifiers())));
+        setSequence(QKeySequence(GlobalShortcut::baseKey(*event) | int(held_ | event->modifiers())));
+    }
+  }
+
+  void keyReleaseEvent(QKeyEvent* event) override {
+    if (event->isAutoRepeat()) return;
+    const auto modifier = modifierForKey(event->key());
+    if (modifier != Qt::NoModifier && held_.testFlag(modifier)) {
+      held_.setFlag(modifier, false);
+      previewModifiers();
+    }
+  }
+
+  void focusOutEvent(QFocusEvent* event) override {
+    if (previewing()) setSequence(sequence_);
+    QLineEdit::focusOutEvent(event);
+  }
+
+  void paintEvent(QPaintEvent* event) override {
+    // Keep native text for accessibility. Draw each key separately without
+    // disturbing the line edit's focus ring or its keyboard picker button.
+    const auto label = text();
+    if (label.isEmpty() || label.endsWith('+')) return QLineEdit::paintEvent(event);
+#ifdef Q_OS_MACOS
+    QStringList parts;
+    int pos = 0;
+    while (pos < label.size() && QStringLiteral("⌃⌥⇧⌘").contains(label.at(pos)))
+      parts << label.mid(pos++, 1);
+    if (pos < label.size()) parts << label.mid(pos);
+#else
+    const auto parts = label.split('+');
+#endif
+    const int gap = 19;
+    const auto metrics = fontMetrics();
+    const auto keyWidth = [&](const QString& part) {
+      return qMax(24, metrics.horizontalAdvance(part) + 14);
+    };
+    int total = (int(parts.size()) - 1) * gap;
+    for (const auto& part : parts) total += keyWidth(part);
+    if (total > width() - 72) return QLineEdit::paintEvent(event);
+
+    QStyleOptionFrame frame;
+    initStyleOption(&frame);
+    QStylePainter painter(this);
+    painter.drawPrimitive(QStyle::PE_PanelLineEdit, frame);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const int h = qMin(height() - 6, metrics.height() + 6);
+    int x = (width() - total) / 2;
+    for (const auto& part : parts) {
+      const QRect cap(x, (height() - h) / 2, keyWidth(part), h);
+      painter.setPen(previewing() ? QColor("#8299ff") : QColor("#45516c"));
+      painter.setBrush(previewing() ? QColor("#303f74") : QColor("#242c3e"));
+      painter.drawRoundedRect(QRectF(cap).adjusted(.5, .5, -.5, -.5), 4, 4);
+      painter.setPen(palette().color(QPalette::Text));
+      painter.drawText(cap, Qt::AlignCenter, part);
+      x += cap.width();
+      if (x < (width() + total) / 2) {
+        painter.setPen(QColor("#97a7c4"));
+        painter.drawText(QRect(x, cap.top(), gap, h), Qt::AlignCenter, "+");
+        x += gap;
+      }
     }
   }
 
  private:
+  // A modifier by itself is only a preview. Releasing it without a main
+  // key restores the last complete shortcut, even after focus changes.
+  void previewModifiers() {
+    if (!previewing()) {
+      setSequence(sequence_);
+      return;
+    }
+    QString label = QKeySequence(int(held_)).toString(QKeySequence::NativeText);
+    if (label.endsWith('+')) label.chop(1);
+    setText(label);
+  }
+
   void chooseKeys();
   QKeySequence sequence_;
+  Qt::KeyboardModifiers held_;
 };
 
 // A system-wide shortcut owned by another app may never reach a key event
@@ -274,6 +369,10 @@ void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
 }
 
 void AppSettingsDialog::check() {
+  if (screenshot_->previewing() || recording_->previewing()) {
+    warning_->hide();
+    return;
+  }
   const auto error = settings_->check(editedValues());
   warning_->setText(error);
   warning_->setVisible(!error.isEmpty());
