@@ -52,41 +52,18 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
 
   shell_ = new QWidget(this);
   shell_->setObjectName("commonWindowShell");
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
   shell_->setStyleSheet("#commonWindowShell { background: #000000; border: none; }");
-#elif defined(Q_OS_WIN)
-  shell_->setStyleSheet(
-      "#commonWindowShell { background: #000000; border: none; }"
-      "#commonTitleBar { background: #f6f6f7; border: none; }"
-      "#commonTitleLabel { color: #45464d; font-size: 13px; font-weight: 600;"
-      " background: transparent; }"
-      "QPushButton[windowControl=\"true\"] { border: none; background: transparent;"
-      " color: #55565d; min-width: 34px; max-width: 34px;"
-      " min-height: 30px; max-height: 30px; font-size: 15px; }"
-      "QPushButton[windowControl=\"true\"]:hover { background: rgba(0, 0, 0, 18); }"
-      "QPushButton#closeWindowButton:hover { background: #e95454; color: white; }");
 #else
   shell_->setStyleSheet(
-      "#commonWindowShell { background: #000000; border: 1px solid #24252a;"
+      "#commonWindowShell { background: #000000; border: 1px solid #303542;"
       " border-radius: 12px; }"
-      "#commonWindowShell[windowSquare=\"true\"] { border-radius: 0; }"
-      "#commonTitleBar { background: #f6f6f7; border: none; }"
-      "#commonTitleLabel { color: #45464d; font-size: 13px; font-weight: 600;"
-      " background: transparent; }"
-      "QPushButton[windowControl=\"true\"] { border: none; background: transparent;"
-      " color: #55565d; min-width: 34px; max-width: 34px;"
-      " min-height: 30px; max-height: 30px; font-size: 15px; }"
-      "QPushButton[windowControl=\"true\"]:hover { background: rgba(0, 0, 0, 18); }"
-      "QPushButton#closeWindowButton:hover { background: #e95454; color: white; }");
+      "#commonWindowShell[windowSquare=\"true\"] { border-radius: 0; }");
 #endif
   QMainWindow::setCentralWidget(shell_);
 
   shellLayout_ = new QVBoxLayout(shell_);
-#ifdef Q_OS_MACOS
   shellLayout_->setContentsMargins(0, 0, 0, 0);
-#else
-  shellLayout_->setContentsMargins(0, 0, 0, 0);
-#endif
   shellLayout_->setSpacing(0);
 
   titleBar_ = new QWidget(shell_);
@@ -97,12 +74,17 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   titleBar_->installEventFilter(this);
 #endif
   auto* titleLayout = new QHBoxLayout(titleBar_);
-  titleLayout->setContentsMargins(14, 3, 8, 3);
-  titleLayout->setSpacing(7);
+  titleLayout->setContentsMargins(14, 0, 0, 0);
+  titleLayout->setSpacing(0);
 
   titleLabel_ = new QLabel(windowTitle(), titleBar_);
   titleLabel_->setObjectName("commonTitleLabel");
+  titleLabel_->setTextFormat(Qt::PlainText);
+  titleLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   titleLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
+#ifdef Q_OS_WIN
+  titleLabel_->installEventFilter(this);
+#endif
 
 #ifdef Q_OS_MACOS
   // macOS owns the title bar, traffic lights, rounded corners and shadow.
@@ -118,10 +100,22 @@ CommonWindow::CommonWindow(QWidget* parent) : QMainWindow(parent) {
   minimizeButton_->setProperty("windowControl", true);
   maximizeButton_->setProperty("windowControl", true);
   closeButton_->setProperty("windowControl", true);
-  minimizeButton_->setText(QString::fromUtf8("−"));
-  maximizeButton_->setText(QString::fromUtf8("□"));
-  closeButton_->setText(QString::fromUtf8("×"));
+  minimizeButton_->setAccessibleName(tr("Minimize"));
+  maximizeButton_->setAccessibleName(tr("Maximize"));
+  closeButton_->setAccessibleName(tr("Close"));
+  minimizeButton_->setIcon(QIcon(":/player-icons/minimize.svg"));
+  maximizeButton_->setIcon(QIcon(":/player-icons/maximize.svg"));
+  closeButton_->setIcon(QIcon(":/player-icons/close.svg"));
+  minimizeButton_->setIconSize(QSize(16, 16));
+  maximizeButton_->setIconSize(QSize(16, 16));
+  closeButton_->setIconSize(QSize(22, 22));
+  auto* logo = new QLabel(titleBar_);
+  logo->setAttribute(Qt::WA_TransparentForMouseEvents);
+  logo->setPixmap(windowIcon().pixmap(22, 22));
+  titleLayout->addWidget(logo);
+  titleLayout->addSpacing(9);
   titleLayout->addWidget(titleLabel_, 1);
+  titleLayout->addSpacing(10);
   titleLayout->addWidget(minimizeButton_);
   titleLayout->addWidget(maximizeButton_);
   titleLayout->addWidget(closeButton_);
@@ -162,19 +156,30 @@ QWidget* CommonWindow::titleBar() const { return titleBar_; }
 
 bool CommonWindow::event(QEvent* event) {
   if (event->type() == QEvent::WindowTitleChange && titleLabel_) {
-    titleLabel_->setText(windowTitle());
+    updateTitleText();
   } else if (event->type() == QEvent::WindowStateChange) {
     if (titleBar_) updateTitleBarVisibility();
     QTimer::singleShot(0, this, &CommonWindow::updateWindowMask);
 #ifndef Q_OS_MACOS
-    maximizeButton_->setText(isMaximized() ? QString::fromUtf8("❐")
-                                            : QString::fromUtf8("□"));
+    maximizeButton_->setIcon(QIcon(isMaximized() ? ":/player-icons/restore.svg"
+                                                : ":/player-icons/maximize.svg"));
+    maximizeButton_->setAccessibleName(isMaximized() ? tr("Restore") : tr("Maximize"));
 #endif
   }
   return QMainWindow::event(event);
 }
 
+void CommonWindow::updateTitleText() {
+  const QString caption = titleLabel_->fontMetrics().elidedText(
+      windowTitle(), Qt::ElideMiddle, titleLabel_->width());
+  titleLabel_->setText(caption);
+  titleBar_->setToolTip(caption == windowTitle() ? QString() : windowTitle());
+}
+
 bool CommonWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == titleLabel_ && (event->type() == QEvent::Resize ||
+                                 event->type() == QEvent::FontChange))
+    updateTitleText();
 #ifdef Q_OS_MACOS
   return QMainWindow::eventFilter(watched, event);
 #elif defined(Q_OS_WIN)

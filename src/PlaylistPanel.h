@@ -64,6 +64,7 @@ class PlaylistPanel final : public QWidget {
   void bindModel();
   void bindSelection(QItemSelectionModel* selection);
   void updateBrowseView();
+  void updateEmptyState();
   QModelIndex visibleIndex(int sourceRow) const;
   int removableRow() const;
   void requestVisibleThumbnails();
@@ -81,6 +82,7 @@ class PlaylistPanel final : public QWidget {
   QComboBox* sort_ = nullptr;
   QStringList captureDirectories_;
   QStackedWidget* browserStack_ = nullptr;
+  QLabel* emptyLabel_ = nullptr;
   QTreeView* folderTree_ = nullptr;
   FolderTreeModel* folderModel_ = nullptr;
   QPushButton* modeButton_ = nullptr;

@@ -76,7 +76,8 @@ class MediaTests final : public QObject {
   QTemporaryDir profile_;
   QDir fixtures_{qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA")};
 
-  static QPushButton* button(QWidget* widget, const QString& caption) {
+  static QPushButton* button(QWidget* widget, const char* source) {
+    const auto caption = PlaylistPanel::tr(source);
     for (auto* button : widget->findChildren<QPushButton*>())
       if (button->text() == caption || button->toolTip() == caption) return button;
     return nullptr;

@@ -1,5 +1,14 @@
 <RCC>
   <qresource prefix="/player-icons">
+    <file>app-mark.png</file>
+    <file>interface.qss</file>
+    <file alias="minimize.svg">icons/minimize.svg</file>
+    <file alias="maximize.svg">icons/maximize.svg</file>
+    <file alias="restore.svg">icons/restore.svg</file>
+    <file alias="search.svg">icons/search.svg</file>
+    <file alias="check.svg">icons/check.svg</file>
+    <file alias="area.svg">icons/area.svg</file>
+    <file alias="exit-fullscreen.svg">icons/exit-fullscreen.svg</file>
     <file alias="play.svg">icons/play.svg</file>
     <file alias="pause.svg">icons/pause.svg</file>
     <file alias="volume.svg">icons/volume.svg</file>

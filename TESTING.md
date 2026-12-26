@@ -62,6 +62,20 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 
 ### 桌面集成
 
+可在下面的倍速测试命令中追加界面用例名。这些用例均使用临时配置。
+
+- `libraryLayout` 检查拖放提示、长文件名、搜索空状态和侧栏恢复。
+- `recordingLayout` 检查用键盘切换 MP4 / GIF 以及设置面板的大小。
+- `menuAppearance` 检查右键菜单和两级子菜单的透明圆角、勾号尺寸及 Esc 逐层关闭。设置 `ASTERVIEWX_TEST_UI` 时会将三个菜单按实际位置导出为 `menu.png`。
+
+底部倍速按钮可单独验证。设置好 `ASTERVIEWX_TEST_MEDIA` 后，运行以下命令。测试使用合成视频，检查最小窗口布局、7 档菜单、右键同步、取消选择、暂停状态和设置恢复。播放中还会比较 `2×` 和 `0.5×` 的媒体进度与实际耗时。这项测试不采集桌面或音频设备。
+
+```powershell
+$env:ASTERVIEWX_TEST_DESKTOP = '1'
+.\build-vs\Release\asterviewx_desktop_tests.exe playbackRateControl
+Remove-Item Env:\ASTERVIEWX_TEST_DESKTOP
+```
+
 Windows 选择解锁且无人操作的测试桌面，测试中会出现播放器、色卡、遮挡窗口和模拟截图选区。请勿在录制色卡时移动或遮挡测试窗口。
 
 ```powershell

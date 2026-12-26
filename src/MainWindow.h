@@ -13,7 +13,7 @@
 #include <QStringList>
 
 class VideoStill;
-class QMenu;
+class AppMenu;
 class GlobalShortcut;
 class QShortcut;
 class QCheckBox;
@@ -58,6 +58,7 @@ class MainWindow final : public CommonWindow {
   void resizeEvent(QResizeEvent* event) override;
   void showEvent(QShowEvent* event) override;
   void dragEnterEvent(QDragEnterEvent* event) override;
+  void dragLeaveEvent(QDragLeaveEvent* event) override;
   void dropEvent(QDropEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -103,7 +104,9 @@ class MainWindow final : public CommonWindow {
   void showPausedVideoFrameAt(qint64 timeMs);
   void stepVideoFrame(bool backward);
   void seekBy(qint64 milliseconds);
-  void addPlaybackMenus(QMenu& menu);
+  void updatePlaybackRateControls();
+  void populateVideoMenu(AppMenu& menu);
+  void addPlaybackMenus(AppMenu& menu);
   void loadSubtitle(const QString& path);
   QString selectedVideoFile() const;
   bool canCaptureVideoFrame() const;
@@ -119,6 +122,7 @@ class MainWindow final : public CommonWindow {
   void activateList(bool images);
   void setListMode(bool images);
   void showEmptyMediaState();
+  void setDropHighlight(bool active);
   void removePlaylistItems(const QModelIndexList& indexes);
   void clearPlaylist();
   void loadCurrent(qint64 restoreTime = -1, bool forcePlay = false,
@@ -180,10 +184,13 @@ class MainWindow final : public CommonWindow {
   QPushButton* previousMediaButton_ = nullptr;
   QPushButton* playButton_ = nullptr;
   QPushButton* nextMediaButton_ = nullptr;
+  QPushButton* playbackRateButton_ = nullptr;
+  AppMenu* playbackRateMenu_ = nullptr;
   QPushButton* muteButton_ = nullptr;
   QPushButton* homeRecordButton_ = nullptr;
   QPushButton* recordButton_ = nullptr;
   QPushButton* playlistButton_ = nullptr;
+  QPushButton* fullscreenButton_ = nullptr;
   QSlider* positionSlider_ = nullptr;
   QSlider* volumeSlider_ = nullptr;
   QLabel* timeLabel_ = nullptr;

@@ -7,7 +7,8 @@
 #include <QMutexLocker>
 
 namespace {
-constexpr QSize kThumbnailSize(48, 48);
+// Keep thumbnails sharp even when a 46 px library tile is drawn at 200%.
+constexpr QSize kThumbnailSize(96, 96);
 }
 
 ThumbnailLoader::ThumbnailLoader(QObject* parent) : QThread(parent) {
@@ -49,7 +50,7 @@ void ThumbnailLoader::run() {
     QImage image;
     if (PlaylistModel::isSupportedVideo(path)) {
       QString error;
-      const auto frame = VideoPreviewLoader::decode(path, 0, 0, QSize(128, 84), &error);
+      const auto frame = VideoPreviewLoader::decode(path, 0, 0, QSize(144, 84), &error);
       if (frame) image = frame->toImage();
     } else {
       QImageReader reader(path);

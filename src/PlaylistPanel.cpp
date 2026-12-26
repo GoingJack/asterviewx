@@ -1,5 +1,6 @@
 #include "PlaylistPanel.h"
 
+#include "AppMenu.h"
 #include "PlaylistModel.h"
 #include "ThumbnailLoader.h"
 
@@ -24,8 +25,8 @@
 #include <QLabel>
 #include <QListView>
 #include <QMap>
-#include <QMenu>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QSortFilterProxyModel>
 #include <QStackedWidget>
@@ -257,116 +258,92 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
                                 QObject* parent = nullptr)
       : QStyledItemDelegate(parent), thumbnail_(std::move(thumbnail)) {}
 
-  QSize sizeHint(const QStyleOptionViewItem& option,
-                 const QModelIndex& index) const override {
-    QSize size = QStyledItemDelegate::sizeHint(option, index);
-    size.setHeight(option.widget && option.widget->property("imageList").toBool() ? 60 : 54);
-    if (option.widget) size.setWidth(option.widget->width());
-    return size;
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override {
+    // A non-wrapping list expands each row to fill its viewport.
+    return QSize(180, std::max(64, option.fontMetrics.height() * 2 + 16));
   }
 
-  void paint(QPainter* painter, const QStyleOptionViewItem& sourceOption,
+  void paint(QPainter* painter, const QStyleOptionViewItem& option,
              const QModelIndex& index) const override {
-    QStyleOptionViewItem option(sourceOption);
-    initStyleOption(&option, index);
-    const QWidget* widget = option.widget;
-
+    const bool current = index.data(PlaylistModel::CurrentRole).toBool();
     const bool selected = option.state.testFlag(QStyle::State_Selected);
     const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
-    const bool missing = index.data(PlaylistModel::MissingRole).toBool();
-    const bool current = index.data(PlaylistModel::CurrentRole).toBool();
     const bool favorite = index.data(PlaylistModel::FavoriteRole).toBool();
-    const bool imageList = widget && widget->property("imageList").toBool();
+    const bool imageList = option.widget && option.widget->property("imageList").toBool();
+    const bool missing = index.data(PlaylistModel::MissingRole).toBool();
+    const auto path = index.data(PlaylistModel::FilePathRole).toString();
+    const QFileInfo file(path);
+    const QRect row = option.rect.adjusted(0, 2, 0, -2);
 
-    // Avoid QStyle::CE_ItemViewItem here.  On macOS it composites the native
-    // selection surface across the transparent styled QListView, which makes
-    // the complete viewport flash whenever the current row changes.  The
-    // playlist has its own visual treatment, so draw the two states directly.
+    // Paint the states directly to avoid native selection flashes on macOS.
     painter->save();
-    if (current || selected) {
-      painter->setPen(Qt::NoPen);
-      painter->setBrush(QColor(107, 125, 255, 58));
-      painter->drawRoundedRect(sourceOption.rect.adjusted(4, 1, -4, -1), 7, 7);
-    } else if (hovered) {
-      painter->setPen(Qt::NoPen);
-      painter->setBrush(QColor(255, 255, 255, 18));
-      painter->drawRoundedRect(sourceOption.rect.adjusted(4, 1, -4, -1), 7, 7);
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(Qt::NoPen);
+    if (current || selected || hovered) {
+      painter->setBrush(current || selected ? QColor("#2a3459") : QColor("#242a38"));
+      painter->drawRoundedRect(row, 9, 9);
+    }
+    if (current) {
+      painter->setBrush(QColor("#91a4ff"));
+      painter->drawRoundedRect(QRect(row.left(), row.center().y() - 12, 3, 25), 1.5, 1.5);
+    }
+
+    const QSize thumbSize = imageList ? QSize(46, 46) : QSize(72, 41);
+    QRect thumb(QPoint(), thumbSize);
+    thumb.moveTopLeft(QPoint(row.left() + 10, row.top() + (row.height() - thumb.height()) / 2));
+    QPainterPath clip;
+    clip.addRoundedRect(thumb, 5, 5);
+    painter->save();
+    painter->setClipPath(clip, Qt::IntersectClip);
+    painter->fillRect(thumb, QColor("#10131c"));
+    const QPixmap thumbnail = thumbnail_(path);
+    if (!thumbnail.isNull()) {
+      painter->setRenderHint(QPainter::SmoothPixmapTransform);
+      QRect target(QPoint(), thumbnail.size().scaled(thumbSize, Qt::KeepAspectRatio));
+      target.moveCenter(thumb.center());
+      painter->drawPixmap(target, thumbnail);
+    } else {
+      painter->setPen(QColor("#a1aac0"));
+      painter->drawText(thumb, Qt::AlignCenter, file.suffix().toUpper());
     }
     painter->restore();
 
-    QRect content = sourceOption.rect.adjusted(10, 5, -8, -5);
-    if (widget) content.setRight(std::min(content.right(), widget->width() - 12));
+    const QRect textArea = row.adjusted(thumbSize.width() + 20, 0, favorite ? -34 : -10, 0);
+    QFont detailFont = option.font;
+    detailFont.setPixelSize(13);
+    const int titleHeight = option.fontMetrics.height();
+    const int detailHeight = QFontMetrics(detailFont).height();
+    const int top = row.top() + (row.height() - titleHeight - detailHeight - 2) / 2;
+    const QRect title(textArea.left(), top, textArea.width(), titleHeight);
+    painter->setFont(option.font);
+    painter->setPen(current || selected ? QColor("#ffffff") : QColor("#e1e6f4"));
+    painter->drawText(title, Qt::AlignLeft | Qt::AlignVCenter,
+                      option.fontMetrics.elidedText(file.fileName(), Qt::ElideMiddle, title.width()));
     if (favorite) {
-      const QRect favoriteRect(content.right() - 20, content.top(), 20, 22);
-      painter->save();
-      painter->setPen(QColor(255, 200, 76));
-      QFont favoriteFont = painter->font();
-      favoriteFont.setPixelSize(15);
-      painter->setFont(favoriteFont);
-      painter->drawText(favoriteRect, Qt::AlignCenter, QStringLiteral("★"));
-      painter->restore();
-      content.setRight(favoriteRect.left() - 5);
+      painter->setPen(QColor("#ffd178"));
+      painter->drawText(QRect(row.right() - 28, top, 20, titleHeight),
+                        Qt::AlignCenter, QStringLiteral("★"));
     }
-    const QString fileName = QFileInfo(
-        index.data(PlaylistModel::FilePathRole).toString()).fileName();
-    const QString title = (current ? QStringLiteral("▶  ") : QString()) + fileName;
 
-    {
-      const QRect thumbRect(content.left(), content.top(), imageList ? 48 : 64,
-                            imageList ? 48 : 40);
-      const QPixmap thumbnail = thumbnail_(index.data(PlaylistModel::FilePathRole).toString());
-      painter->save();
-      painter->setRenderHint(QPainter::SmoothPixmapTransform);
-      painter->setBrush(QColor(43, 45, 52));
-      painter->setPen(Qt::NoPen);
-      painter->drawRoundedRect(thumbRect, 4, 4);
-      if (!thumbnail.isNull()) {
-        const QSize scaled = thumbnail.size().scaled(thumbRect.size(), Qt::KeepAspectRatio);
-        const QRect target(QPoint(thumbRect.center().x() - scaled.width() / 2,
-                                  thumbRect.center().y() - scaled.height() / 2), scaled);
-        painter->drawPixmap(target, thumbnail);
-      } else {
-        painter->setPen(QColor(151, 155, 168));
-        painter->drawText(thumbRect, Qt::AlignCenter, imageList ? QStringLiteral("▧") : QStringLiteral("▶"));
-      }
-      painter->restore();
-      content.setLeft(thumbRect.right() + 9);
+    const QRect detail(textArea.left(), top + titleHeight + 2, textArea.width(), detailHeight);
+    painter->setFont(detailFont);
+    painter->setPen(missing ? QColor("#ff9a9e") : QColor(current ? "#c0cdff" : "#a6afc3"));
+    QString metadata = file.suffix().toUpper();
+    if (missing) {
+      metadata = PlaylistPanel::tr("File missing");
+    } else if (!imageList) {
+      metadata += QStringLiteral("  ·  ") + durationText(index.data(PlaylistModel::DurationRole).toLongLong());
     }
-    const QRect titleRect(content.left(), content.top(), content.width(), 24);
-    const QRect detailRect(content.left(), content.top() + 25, content.width(), 18);
-
-    painter->save();
-    painter->setPen((current || selected) ? option.palette.highlightedText().color()
-                                           : option.palette.text().color());
-    painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
-                      option.fontMetrics.elidedText(title, Qt::ElideRight,
-                                                    titleRect.width()));
-    painter->setPen(missing ? QColor(255, 112, 112)
-                            : ((current || selected) ? option.palette.highlightedText().color()
-                                                     : QColor(170, 172, 180)));
-    painter->drawText(detailRect, Qt::AlignLeft | Qt::AlignVCenter,
-                      missing ? QObject::tr("File missing")
-                              : (imageList ? QObject::tr("Image")
-                                           : durationText(index.data(PlaylistModel::DurationRole).toLongLong())));
+    painter->drawText(detail, Qt::AlignLeft | Qt::AlignVCenter, metadata);
     painter->restore();
   }
 
   bool helpEvent(QHelpEvent* event, QAbstractItemView* view,
-                 const QStyleOptionViewItem& option,
-                 const QModelIndex& index) override {
-    if (!event || !view || !index.isValid() || event->type() != QEvent::ToolTip) {
+                 const QStyleOptionViewItem& option, const QModelIndex& index) override {
+    if (!event || !view || !index.isValid() || event->type() != QEvent::ToolTip)
       return QStyledItemDelegate::helpEvent(event, view, option, index);
-    }
-    const QString fileName = QFileInfo(
-        index.data(PlaylistModel::FilePathRole).toString()).fileName();
-    const bool current = index.data(PlaylistModel::CurrentRole).toBool();
-    const QString title = (current ? QStringLiteral("▶  ") : QString()) + fileName;
-    const int availableWidth = std::max(0, view->viewport()->width() - 106);
-    if (option.fontMetrics.horizontalAdvance(title) <= availableWidth) {
-      QToolTip::hideText();
-      return true;
-    }
-    QToolTip::showText(event->globalPos(), fileName, view, option.rect);
+    const QString path = index.data(PlaylistModel::FilePathRole).toString();
+    QToolTip::showText(event->globalPos(), QDir::toNativeSeparators(path), view->viewport(), option.rect);
     return true;
   }
 
@@ -381,74 +358,24 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   setObjectName("playlistPanel");
   setMinimumWidth(300);
   setMaximumWidth(360);
-  setStyleSheet(
-      "#playlistPanel { background: #17181c; border: none; }"
-      "QListView { background: transparent; border: none; color: #d7d8dc;"
-      " outline: none; padding: 4px; }"
-      "QListView::item { min-height: 48px; border-radius: 7px; padding: 5px 8px; }"
-      "QListView::item:hover { background: rgba(255,255,255,18); }"
-      "QListView::item:selected { background: rgba(107,125,255,58); color: white; }"
-      "QScrollBar:vertical { border: none; background: transparent; width: 6px;"
-      " margin: 0; }"
-      "QScrollBar::handle:vertical { background: rgba(245,245,245,28); border: none;"
-      " border-radius: 2px; min-height: 40px; width: 4px; }"
-      "QScrollBar::handle:vertical:hover { background: rgba(245,245,245,56); }"
-      "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
-      " background: transparent; height: 0; }"
-      "QScrollBar::up-arrow:vertical, QScrollBar::down-arrow:vertical {"
-      " background: transparent; width: 0; height: 0; }"
-      "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {"
-      " background: transparent; }"
-      "QScrollBar:horizontal { border: none; background: transparent; height: 6px;"
-      " margin: 0; }"
-      "QScrollBar::handle:horizontal { background: rgba(245,245,245,28); border: none;"
-      " border-radius: 3px; min-width: 40px; height: 6px; }"
-      "QScrollBar::handle:horizontal:hover { background: rgba(245,245,245,56); }"
-      "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {"
-      " background: transparent; width: 0; }"
-      "QScrollBar::left-arrow:horizontal, QScrollBar::right-arrow:horizontal,"
-      " QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {"
-      " background: transparent; width: 0; height: 0; }"
-      "QPushButton { color: #e7e7e9; background: #282a30; border: none;"
-      " border-radius: 6px; min-height: 28px; padding: 0 9px; }"
-      "QPushButton:hover { background: #353840; }"
-      "QPushButton#mediaTab, QPushButton#browseTab { background: transparent;"
-      " color: #9699a4; border-radius: 5px; font-weight: 500; }"
-      "QPushButton#mediaTab:checked { background: #30333b; color: white;"
-      " font-weight: 600; }"
-      "#browseSection { background: rgba(255,255,255,8);"
-      " border-top: 1px solid #343740; border-bottom: none; }"
-      "#mediaTabDivider { background: #3b3e47; border: none; }"
-      "QPushButton#browseTab { padding: 0 4px; }"
-      "QLineEdit, QComboBox { background: #24262e; color: #f1f2f6; border: 1px solid #373a45;"
-      " border-radius: 5px; padding: 4px 6px; min-height: 20px; }"
-      "QLineEdit:focus { border-color: #7887ff; }"
-      "QComboBox QAbstractItemView { background: #24262e; color: white; selection-background-color: #424866; }"
-      "QPushButton#browseTab:checked { color: #aeb8ff;"
-      " border-bottom: 2px solid #7887ff; border-radius: 0; }"
-      "QTreeView { background: transparent; border: none; color: #d7d8dc;"
-      " outline: none; }"
-      "QTreeView::item { min-height: 26px; padding: 2px; }"
-      "QTreeView::item:selected { background: rgba(107,125,255,58); }"
-      "QTreeView::branch:closed:has-children {"
-      " image: url(:/player-icons/tree-collapsed.svg); }"
-      "QTreeView::branch:open:has-children {"
-      " image: url(:/player-icons/tree-expanded.svg); }"
-      "QPushButton#playlistIconButton { border-radius: 16px; min-width: 32px; max-width: 32px;"
-      " min-height: 32px; max-height: 32px; padding: 0; }"
-      "QPushButton#playlistCloseButton { background: transparent; padding: 0; }"
-      "QPushButton#playlistCloseButton:hover { background: rgba(255,255,255,28); }");
-
+  setAttribute(Qt::WA_StyledBackground);
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(12, 12, 12, 12);
-  layout->setSpacing(8);
+  layout->setSpacing(10);
   auto* close = new QPushButton(this);
   close->setObjectName("playlistCloseButton");
   close->setIcon(QIcon(":/player-icons/close.svg"));
   close->setIconSize(QSize(18, 18));
   close->setToolTip(tr("Close playlist"));
-  close->setFixedSize(28, 28);
-  auto* tabs = new QHBoxLayout;
+  close->setAccessibleName(close->toolTip());
+  close->setFixedSize(32, 32);
+  close->setCursor(Qt::PointingHandCursor);
+  auto* header = new QHBoxLayout;
+  auto* mediaSelector = new QFrame(this);
+  mediaSelector->setObjectName("mediaSelector");
+  auto* tabs = new QHBoxLayout(mediaSelector);
+  tabs->setContentsMargins(3, 3, 3, 3);
+  tabs->setSpacing(2);
   videoListButton_ = new QPushButton(tr("Videos"), this);
   imageListButton_ = new QPushButton(tr("Images"), this);
   videoListButton_->setObjectName("mediaTab");
@@ -459,24 +386,16 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   mediaTabs->setExclusive(true);
   mediaTabs->addButton(videoListButton_);
   mediaTabs->addButton(imageListButton_);
-  tabs->addWidget(videoListButton_);
-  auto* mediaTabDivider = new QFrame(this);
-  mediaTabDivider->setObjectName("mediaTabDivider");
-  mediaTabDivider->setFixedSize(1, 20);
-  tabs->addWidget(mediaTabDivider, 0, Qt::AlignVCenter);
-  tabs->addWidget(imageListButton_);
-  tabs->addStretch();
-  tabs->addWidget(close);
-  layout->addLayout(tabs);
+  for (auto* button : {videoListButton_, imageListButton_}) {
+    button->setCursor(Qt::PointingHandCursor);
+    tabs->addWidget(button, 1);
+  }
+  header->addWidget(mediaSelector, 1);
+  header->addWidget(close);
+  layout->addLayout(header);
 
-  auto* browseSection = new QWidget(this);
-  browseSection->setObjectName("browseSection");
-  auto* browseSectionLayout = new QVBoxLayout(browseSection);
-  browseSectionLayout->setContentsMargins(8, 3, 8, 3);
-  browseSectionLayout->setSpacing(0);
   auto* browseTabs = new QHBoxLayout;
-  browseTabs->setContentsMargins(0, 0, 0, 0);
-  browseTabs->setSpacing(5);
+  browseTabs->setSpacing(2);
   allButton_ = new QPushButton(tr("All"), this);
   favoritesButton_ = new QPushButton(tr("Favorites"), this);
   foldersButton_ = new QPushButton(tr("Folders"), this);
@@ -488,29 +407,35 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
     button->setObjectName("browseTab");
     button->setCheckable(true);
     browseTabGroup->addButton(button);
-    browseTabs->addWidget(button);
+    button->setCursor(Qt::PointingHandCursor);
+    browseTabs->addWidget(button, 1);
   }
   allButton_->setChecked(true);
-  browseTabs->addStretch();
-  browseSectionLayout->addLayout(browseTabs);
-  layout->addWidget(browseSection);
+  layout->addLayout(browseTabs);
 
   auto* tools = new QHBoxLayout;
   search_ = new QLineEdit(this);
   search_->setObjectName("mediaSearch");
   search_->setPlaceholderText(tr("Search files"));
   search_->setClearButtonEnabled(true);
+  search_->addAction(QIcon(":/player-icons/search.svg"), QLineEdit::LeadingPosition);
+  search_->setAccessibleName(tr("Search files"));
   search_->setMinimumWidth(80);
   search_->installEventFilter(this);
   sort_ = new QComboBox(this);
   sort_->setObjectName("mediaSort");
+  // The native combo delegate ignores the popup row spacing on Windows.
+  sort_->setItemDelegate(new QStyledItemDelegate(sort_));
   sort_->addItems({tr("Default"), tr("Name A–Z"), tr("Name Z–A"),
                    tr("Newest"), tr("Oldest")});
   sort_->setToolTip(tr("Sort the current view"));
+  sort_->setCursor(Qt::PointingHandCursor);
+  sort_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   tools->addWidget(search_, 1);
   tools->addWidget(sort_);
   layout->addLayout(tools);
   view_ = new MediaList(this);
+  view_->setObjectName("mediaItems");
   filter_ = new MediaFilter(this);
   filter_->setSourceModel(model_);
   filter_->setDynamicSortFilter(true);
@@ -523,7 +448,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setDefaultDropAction(Qt::MoveAction);
   view_->setDropIndicatorShown(true);
   view_->setContextMenuPolicy(Qt::CustomContextMenu);
-  view_->setTextElideMode(Qt::ElideRight);
+  view_->setMouseTracking(true);
   view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   view_->setWrapping(false);
   view_->setUniformItemSizes(true);
@@ -536,6 +461,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   folderModel_ = new FolderTreeModel(this);
   folderTree_->setModel(folderModel_);
   folderTree_->setHeaderHidden(true);
+  folderTree_->setTextElideMode(Qt::ElideMiddle);
   folderTree_->setUniformRowHeights(true);
   folderTree_->setAnimated(false);
   folderTree_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -543,6 +469,11 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   browserStack_ = new QStackedWidget(this);
   browserStack_->addWidget(view_);
   browserStack_->addWidget(folderTree_);
+  emptyLabel_ = new QLabel(browserStack_);
+  emptyLabel_->setObjectName("emptyLibrary");
+  emptyLabel_->setAlignment(Qt::AlignCenter);
+  emptyLabel_->setWordWrap(true);
+  browserStack_->addWidget(emptyLabel_);
   layout->addWidget(browserStack_, 1);
   thumbnailLoader_ = new ThumbnailLoader(this);
   connect(thumbnailLoader_, &ThumbnailLoader::thumbnailReady, this,
@@ -565,13 +496,15 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
     auto* button = new QPushButton(this);
     button->setObjectName("playlistIconButton");
     button->setIcon(QIcon(icon));
-    button->setIconSize(QSize(18, 18));
+    button->setFixedSize(34, 34);
+    button->setIconSize(QSize(20, 20));
     button->setToolTip(tooltip);
+    button->setAccessibleName(tooltip);
     button->setCursor(Qt::PointingHandCursor);
     return button;
   };
   auto* actionsRow = new QHBoxLayout;
-  actionsRow->setContentsMargins(0, 0, 0, 0);
+  actionsRow->setContentsMargins(0, 10, 0, 0);
   actionsRow->setSpacing(8);
   addFilesButton_ = makeIconButton(":/player-icons/add.svg", tr("Add files"));
   addFolderButton_ = makeIconButton(":/player-icons/folder.svg", tr("Add folder"));
@@ -580,10 +513,9 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   bindSelection(folderTree_->selectionModel());
   syncCurrentRow();
   playbackFooter_ = new QWidget(this);
-  auto* footer = actionsRow;
+  playbackFooter_->setObjectName("libraryFooter");
   modeButton_ = makeIconButton(":/player-icons/repeat.svg", tr("Playback order"));
-  modeButton_->setToolTip(tr("Playback order"));
-  auto* modeMenu = new QMenu(modeButton_);
+  auto* modeMenu = new AppMenu(modeButton_);
   const QStringList modeNames = {
       tr("Play in order"), tr("Repeat one"), tr("Repeat all"), tr("Shuffle")};
   for (int mode = 0; mode < modeNames.size(); ++mode) {
@@ -599,13 +531,16 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
     modeMenu->exec(modeButton_->mapToGlobal(QPoint(0, modeButton_->height())));
   });
   clearButton_ = makeIconButton(":/player-icons/clear.svg", tr("Clear list"));
-  footer->addWidget(modeButton_);
-  footer->addWidget(addFilesButton_);
-  footer->addWidget(addFolderButton_);
-  footer->addWidget(removeButton_);
-  footer->addWidget(clearButton_);
+  actionsRow->addWidget(modeButton_);
+  actionsRow->addWidget(addFilesButton_);
+  actionsRow->addWidget(addFolderButton_);
+  actionsRow->addStretch();
+  actionsRow->addWidget(removeButton_);
+  actionsRow->addWidget(clearButton_);
   playbackFooter_->setLayout(actionsRow);
   layout->addWidget(playbackFooter_);
+  connect(this, &PlaylistPanel::browseChanged, this, &PlaylistPanel::updateEmptyState);
+  updateEmptyState();
 
   connect(close, &QPushButton::clicked, this, &PlaylistPanel::closeRequested);
   connect(videoListButton_, &QPushButton::clicked, this, [this] { emit listModeRequested(false); });
@@ -652,7 +587,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
             const int row = folderModel_ ? folderModel_->sourceRow(index) : -1;
             if (row < 0) return;
             const QString path = model_->fileAt(row);
-            QMenu menu(this);
+            AppMenu menu(this);
             menu.addAction(imageListActive_ ? tr("Open") : tr("Play"), this,
                            [this, row] { emit playRequested(row); });
             const bool favorite = model_->isFavorite(row);
@@ -716,6 +651,7 @@ void PlaylistPanel::setImageListActive(bool active) {
   playbackFooter_->show();
   modeButton_->setEnabled(!active);
   modeButton_->setVisible(!active);
+  updateEmptyState();
   if (active) refreshThumbnails();
 }
 
@@ -835,11 +771,9 @@ void PlaylistPanel::updateBrowseView() {
                      captureDirectories_);
   const bool unfiltered = browseMode_ == 0 && search_->text().trimmed().isEmpty();
   const bool manual = unfiltered && sort_->currentIndex() == 0;
-  clearButton_->setEnabled(unfiltered);
   clearButton_->setToolTip(unfiltered ? tr("Clear list") : tr("Only available in the full list"));
   if (browseMode_ == 2) {
     rebuildFolderTree();
-    browserStack_->setCurrentWidget(folderTree_);
   } else {
     auto* display = manual ? static_cast<QAbstractItemModel*>(model_) : filter_;
     if (view_->model() != display) {
@@ -851,12 +785,30 @@ void PlaylistPanel::updateBrowseView() {
       bindSelection(view_->selectionModel());
     }
     view_->setDragDropMode(manual ? QAbstractItemView::InternalMove : QAbstractItemView::NoDragDrop);
-    browserStack_->setCurrentWidget(view_);
     folderModel_->rebuild(nullptr);
     refreshThumbnails();
   }
   syncCurrentRow();
   emit browseChanged();
+}
+
+void PlaylistPanel::updateEmptyState() {
+  const bool searching = !search_->text().trimmed().isEmpty();
+  clearButton_->setEnabled(model_->rowCount() > 0 && browseMode_ == 0 && !searching);
+  const bool folders = browseMode_ == 2;
+  const bool empty = folders ? folderModel_->rowCount() == 0 : view_->model()->rowCount() == 0;
+  if (!empty) {
+    browserStack_->setCurrentWidget(folders ? static_cast<QWidget*>(folderTree_) : view_);
+    return;
+  }
+  QString message;
+  if (searching) message = tr("No matching files");
+  else if (browseMode_ == 1) message = tr("No favorites yet");
+  else if (browseMode_ == 3) message = tr("No screenshots yet");
+  else if (browseMode_ == 4) message = tr("No recordings yet");
+  else message = imageListActive_ ? tr("No images yet") : tr("No videos yet");
+  emptyLabel_->setText(message);
+  browserStack_->setCurrentWidget(emptyLabel_);
 }
 
 void PlaylistPanel::setScreenshotDirectory(const QString& directory) {
@@ -997,7 +949,7 @@ void PlaylistPanel::scrollToCurrent() {
 void PlaylistPanel::showContextMenu(const QPoint& position) {
   const QPersistentModelIndex index = sourceIndex(view_->indexAt(position));
   if (!index.isValid()) return;
-  QMenu menu(this);
+  AppMenu menu(this);
   menu.addAction(imageListActive_ ? tr("Open") : tr("Play"), this, [this, index] { emit playRequested(index.row()); });
   const bool favorite = model_->isFavorite(index.row());
   menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),

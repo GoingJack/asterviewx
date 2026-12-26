@@ -1,24 +1,32 @@
 // Explicit desktop integration tests. Only run in an unlocked test session.
 // Every saved region is inside the test card. Audio endpoint tests require
 // separate opt-in. The Windows probe counts frames entirely in memory.
+#include "AppMenu.h"
 #include "AppStartup.h"
 #include "MediaFiles.h"
 #include "RecordingWriter.h"
 #include <QRandomGenerator>
 #include "GlobalShortcut.h"
 #include "MainWindow.h"
+#include "ImageViewerWindow.h"
 #include "VideoStill.h"
 #include "PlaylistPanel.h"
 #include "PlaylistModel.h"
 #include "YuvOpenGLWidget.h"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QSlider>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
 #include <QFileDialog>
 #include <QLineEdit>
+#include <QListView>
+#include <QRadioButton>
 #include <QLabel>
 #include <QProcess>
 #include <QStandardPaths>
@@ -138,6 +146,371 @@ class DesktopTests final : public QObject {
     settings.setValue("paths/movies", media);
     settings.setValue("player/autoPlay", false);
     settings.setValue("player/volume", 0);
+  }
+
+  void libraryLayout() {
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    const QString name = QStringLiteral(
+        "AsterViewX - 桌面应用图标设计稿（深色背景）- 高清预览与多平台图标资源 - "
+        "Windows、macOS 与 Linux 桌面环境 - 设计评审归档-01.png");
+    const auto path = profile_.filePath(name);
+    QVERIFY(QFile::copy(":/player-icons/app-mark.png", path));
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QMimeData data;
+    data.setUrls({QUrl::fromLocalFile(path)});
+    QDragEnterEvent enter({40, 60}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    window.dragEnterEvent(&enter);
+    QVERIFY(enter.isAccepted());
+    QVERIFY(window.emptyMediaWidget_->property("dragActive").toBool());
+    if (!screenshots.isEmpty())
+      QVERIFY(window.grab().save(QDir(screenshots).filePath("drag.png")));
+    QDragLeaveEvent leave;
+    window.dragLeaveEvent(&leave);
+    QVERIFY(!window.emptyMediaWidget_->property("dragActive").toBool());
+    window.togglePlaylistPanel();
+    window.resize(window.minimumSize());
+    auto* panel = window.playlistPanel_;
+    auto* empty = panel->findChild<QLabel*>("emptyLibrary");
+    auto* search = panel->findChild<QLineEdit*>("mediaSearch");
+    QVERIFY(empty && search);
+    QTRY_VERIFY(empty->isVisible());
+    window.dragEnterEvent(&enter);
+    QDropEvent drop({40, 60}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    window.dropEvent(&drop);
+    QVERIFY(drop.isAccepted());
+    QVERIFY(!window.emptyMediaWidget_->property("dragActive").toBool());
+    window.imageModel_->setFavorite(0, true);
+    QTRY_VERIFY(panel->view()->isVisible());
+    QVERIFY(!empty->isVisible());
+    auto* title = window.findChild<QLabel*>("commonTitleLabel");
+    auto* nameLabel = window.imageViewer_->findChild<QLabel*>("imageName");
+    auto* details = window.imageViewer_->findChild<QLabel*>("imageDetails");
+    QVERIFY(title && nameLabel && details);
+#ifndef Q_OS_MACOS
+    QTRY_COMPARE(title->text(), title->fontMetrics().elidedText(
+                                   window.windowTitle(), Qt::ElideMiddle, title->width()));
+#endif
+    QTRY_VERIFY(nameLabel->text().contains(QChar(0x2026)));
+    QVERIFY(nameLabel->text().endsWith("-01.png"));
+    QCOMPARE(nameLabel->toolTip(), name);
+    const auto pixels = window.imageViewer_->renderedImage().size();
+    QVERIFY(details->text().contains(QString("%1 × %2").arg(pixels.width()).arg(pixels.height())));
+    QVERIFY(details->width() >= details->fontMetrics().horizontalAdvance(details->text()));
+    QVERIFY(nameLabel->geometry().right() < details->geometry().left());
+    if (!screenshots.isEmpty()) {
+      QTest::qWait(150);
+      QVERIFY(window.grab().save(QDir(screenshots).filePath("image.png")));
+    }
+    search->setText("未匹配");
+    QTRY_VERIFY(empty->isVisible());
+    QCOMPARE(empty->text(), PlaylistPanel::tr("No matching files"));
+    if (!screenshots.isEmpty()) {
+      QTest::qWait(220);
+      QVERIFY(panel->grab().save(QDir(screenshots).filePath("search.png")));
+    }
+    search->clear();
+    QTRY_VERIFY(panel->view()->isVisible());
+    window.close();
+
+    MainWindow restored;
+    restored.resize(restored.minimumSize());
+    restored.setAttribute(Qt::WA_ShowWithoutActivating);
+    restored.show();
+    QTRY_VERIFY(restored.playlistPanel_->isVisible());
+    QVERIFY(restored.videoStack_->width() >= restored.collapsedMinimumWidth_);
+  }
+
+  void recordingLayout() {
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    ScreenRecordSetupDialog dialog;
+    dialog.setAttribute(Qt::WA_ShowWithoutActivating);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    auto* gear = dialog.findChild<QPushButton*>("gear");
+    auto* popup = dialog.findChild<QWidget*>("settingsPopup");
+    auto* rates = dialog.findChild<QWidget*>("frameRates");
+    auto* gif = dialog.findChild<QRadioButton*>("gifFormat");
+    auto* mp4 = dialog.findChild<QRadioButton*>("mp4Format");
+    QVERIFY(gear && popup && rates && gif && mp4);
+    const auto initial = dialog.size();
+    gear->click();
+    QTRY_VERIFY(popup->isVisible() && rates->isVisible());
+    const int mp4Height = popup->height();
+    if (!screenshots.isEmpty()) {
+      QVERIFY(dialog.grab().save(QDir(screenshots).filePath("record.png")));
+      QVERIFY(popup->grab().save(QDir(screenshots).filePath("options.png")));
+    }
+    popup->hide();
+    QTest::keyClick(gif, Qt::Key_Space);
+    QTRY_VERIFY(dialog.options().gif());
+    QTRY_VERIFY(dialog.height() < initial.height());
+    QCOMPARE(dialog.width(), initial.width());
+    gear->click();
+    QTRY_VERIFY(popup->isVisible() && !rates->isVisible());
+    QTRY_VERIFY(popup->height() < mp4Height);
+    if (!screenshots.isEmpty())
+      QVERIFY(popup->grab().save(QDir(screenshots).filePath("gif-options.png")));
+    popup->hide();
+    QTest::keyClick(mp4, Qt::Key_Space);
+    QTRY_VERIFY(!dialog.options().gif());
+    QTRY_COMPARE(dialog.size(), initial);
+  }
+
+  void menuAppearance() {
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const auto media = qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA");
+    if (!media.isEmpty()) {
+      window.openMediaFiles({QDir(media).filePath("红色.mp4")});
+      QTRY_VERIFY(window.canCaptureVideoFrame());
+    }
+    window.autoPlayCheck_->setChecked(true);
+    AppMenu context(&window);
+    window.populateVideoMenu(context);
+    const auto submenu = [](AppMenu* parent, const QString& title) -> AppMenu* {
+      for (auto* child : parent->findChildren<AppMenu*>(QString(), Qt::FindDirectChildrenOnly))
+        if (child->title() == title) return child;
+      return nullptr;
+    };
+    auto* display = submenu(&context, MainWindow::tr("Display"));
+    QVERIFY(display);
+    auto* renderer = submenu(display, MainWindow::tr("Video renderer"));
+    QVERIFY(renderer);
+    context.popup(window.mapToGlobal(QPoint(40, 60)));
+    QVERIFY(QTest::qWaitForWindowExposed(&context));
+    context.setActiveAction(display->menuAction());
+    QTest::keyClick(&context, Qt::Key_Right);
+    QVERIFY(QTest::qWaitForWindowExposed(display));
+    display->setActiveAction(renderer->menuAction());
+    QTest::keyClick(display, Qt::Key_Right);
+    QVERIFY(QTest::qWaitForWindowExposed(renderer));
+
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    const QRect bounds = context.geometry() | display->geometry() | renderer->geometry();
+    QPixmap preview;
+    if (!screenshots.isEmpty()) {
+      preview = QPixmap(bounds.size() * context.devicePixelRatioF());
+      preview.setDevicePixelRatio(context.devicePixelRatioF());
+      preview.fill(Qt::transparent);
+    }
+    for (auto* menu : {&context, display, renderer}) {
+      const auto image = menu->grab().toImage();
+      if (!preview.isNull()) {
+        QPainter painter(&preview);
+        painter.drawImage(menu->geometry().topLeft() - bounds.topLeft(), image);
+      }
+      QVERIFY(menu->testAttribute(Qt::WA_TranslucentBackground));
+      QVERIFY(image.pixelColor(0, 0).alpha() < 10);
+      QVERIFY(image.pixelColor(image.rect().bottomRight()).alpha() < 10);
+      QVERIFY(image.pixelColor(image.rect().center()).alpha() > 245);
+
+      // Inspect only the icon column, excluding labels and the rounded border.
+      // A native low-resolution tick can be present but too small at high DPI.
+      const qreal scale = image.devicePixelRatio();
+      for (auto* action : menu->actions()) {
+        if (!action->isCheckable()) continue;
+        const QRect row = menu->actionGeometry(action);
+        const QRect indicator(row.topLeft() * scale, QSize(20, row.height()) * scale);
+        int brightColumns = 0;
+        for (int x = indicator.left(); x <= indicator.right(); ++x) {
+          for (int y = indicator.top(); y <= indicator.bottom(); ++y) {
+            if (image.pixelColor(x, y).lightness() < 180) continue;
+            ++brightColumns;
+            break;
+          }
+        }
+        if (action->isChecked()) QVERIFY(brightColumns >= qRound(9 * scale));
+        else QCOMPARE(brightColumns, 0);
+      }
+    }
+    if (!screenshots.isEmpty())
+      QVERIFY(preview.save(QDir(screenshots).filePath("menu.png")));
+    QTest::keyClick(renderer, Qt::Key_Escape);
+    QTRY_VERIFY(!renderer->isVisible() && display->isVisible());
+    QTest::keyClick(display, Qt::Key_Escape);
+    QTRY_VERIFY(!display->isVisible() && context.isVisible());
+    QTest::keyClick(&context, Qt::Key_Escape);
+    QTRY_VERIFY(!context.isVisible());
+  }
+
+  void playbackRateControl() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const QDir fixtures(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.resize(window.minimumSize());
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* button = window.playbackRateButton_;
+    auto* menu = window.playbackRateMenu_;
+    QVERIFY(!button->isVisible());
+    window.openMediaFiles({fixtures.absoluteFilePath("红色.mp4")});
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    window.showControlsTemporarily();
+    QTRY_VERIFY(button->isVisible() && button->isEnabled());
+    QCOMPARE(button->text(), QString("1×"));
+    const QString screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    window.togglePlaylistPanel();
+    window.resize(window.minimumSize());
+    window.setVideoTimeline(7200000, 7325000);
+    QTest::qWait(350);
+    if (!screenshots.isEmpty())
+      QVERIFY(window.grab().save(QDir(screenshots).filePath("speed-narrow.png")));
+    QVERIFY(window.controls_->rect().contains(window.playlistButton_->geometry()));
+    QVERIFY(window.controls_->rect().contains(window.fullscreenButton_->geometry()));
+    QVERIFY(window.playlistButton_->isChecked());
+    QVERIFY(window.timeLabel_->width() >=
+            window.timeLabel_->fontMetrics().horizontalAdvance(window.timeLabel_->text()));
+    QVERIFY(window.timeLabel_->geometry().right() < window.positionSlider_->geometry().left());
+    QVERIFY(window.positionSlider_->geometry().right() < button->geometry().left());
+    QVERIFY(button->geometry().right() < window.muteButton_->geometry().left());
+    window.updateTimelinePreview(window.positionSlider_->width());
+    QTRY_VERIFY(window.timelinePreview_->isVisible());
+    QVERIFY(window.timelinePreviewTime_->text().contains("02:02:05"));
+    QVERIFY(window.timelinePreviewTime_->contentsRect().width() >=
+            window.timelinePreviewTime_->fontMetrics().horizontalAdvance(window.timelinePreviewTime_->text()));
+    window.hideTimelinePreview();
+    window.fullscreenButton_->click();
+    QTRY_VERIFY(window.isFullScreen());
+    QCOMPARE(window.fullscreenButton_->toolTip(), MainWindow::tr("Exit full screen"));
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTRY_VERIFY(!window.isFullScreen());
+    QCOMPARE(window.fullscreenButton_->toolTip(), MainWindow::tr("Full screen"));
+    window.togglePlaylistPanel();
+    QVERIFY(!window.playlistButton_->isChecked());
+    window.resize(window.minimumSize());
+    window.setVideoTimeline(0, 20000);
+    QCoreApplication::processEvents();
+
+    const auto actions = menu->actions();
+    const QList<float> rates{0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
+    QCOMPARE(actions.size(), rates.size());
+    // Send both clicks through the window system so Qt tracks the movement
+    // from the button to the menu item without moving the user's cursor.
+    const auto openMenu = [&window, button] {
+      const auto center = button->mapTo(&window, button->rect().center());
+      QTest::mouseMove(window.windowHandle(), center);
+      QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, center);
+    };
+    const auto choose = [menu](QAction* action) {
+      if (!QTest::qWaitForWindowExposed(menu, 2000)) return false;
+      const auto center = menu->actionGeometry(action).center();
+      QTest::mouseMove(menu->windowHandle(), center);
+      QTest::mouseClick(menu->windowHandle(), Qt::LeftButton, {}, center);
+      return !menu->isVisible() && action->isChecked();
+    };
+    // Sample the empty edge of the button and the adjacent gap in the bar.
+    const auto background = [&window, button](int x = 4) {
+      const auto barImage = window.controls_->grab().toImage();
+      const auto point = QPoint(button->x() + x, button->geometry().center().y());
+      return barImage.pixelColor(point * barImage.devicePixelRatio());
+    };
+    const auto outside = window.timeLabel_->mapTo(&window, window.timeLabel_->rect().center());
+    QTest::mouseMove(window.windowHandle(), outside);
+    const QColor bar = background(-2);
+    QCOMPARE(background(), bar);
+    QTest::mouseMove(window.windowHandle(), button->mapTo(&window, button->rect().center()));
+    QVERIFY(background().lightness() > bar.lightness());
+    QTest::mouseMove(window.windowHandle(), outside);
+    QCOMPARE(background(), bar);
+    openMenu();
+    QVERIFY(QTest::qWaitForWindowExposed(menu));
+    QTest::mouseMove(menu->windowHandle(), menu->rect().center());
+    QVERIFY(button->isDown());
+    QVERIFY(background().lightness() > bar.lightness());
+    QTest::mouseMove(window.windowHandle(), outside);
+    QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, outside);
+    QTRY_VERIFY(!menu->isVisible());
+    QVERIFY(!button->isDown());
+    QTest::mouseMove(window.windowHandle(), outside + QPoint(2, 0));
+    QTRY_COMPARE_WITH_TIMEOUT(background(), bar, 500);
+    QCOMPARE(window.engine_.playbackRate(), 1.0f);
+    for (int i = 0; i < rates.size(); ++i) {
+      openMenu();
+      QTRY_VERIFY(menu->isVisible());
+      QVERIFY(menu->geometry().bottom() < button->mapToGlobal(QPoint()).y());
+      auto* action = actions.at(i);
+      QCOMPARE(action->text(), QString("%1×").arg(rates.at(i)));
+      QVERIFY(choose(action));
+      QVERIFY(!button->isDown());
+      QTest::mouseMove(window.windowHandle(), outside);
+      QTRY_COMPARE_WITH_TIMEOUT(background(), bar, 500);
+      QCOMPARE(window.engine_.playbackRate(), rates.at(i));
+      QCOMPARE(button->text(), action->text());
+      for (auto* option : actions) QCOMPARE(option->isChecked(), option == action);
+      QVERIFY(!window.engine_.isPlaying());
+    }
+
+    openMenu();
+    QVERIFY(choose(actions.at(2)));
+    window.playCurrent();
+    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_ && window.engine_.isPlaying(), 8000);
+    openMenu();
+    QVERIFY(choose(actions.last()));
+    QVERIFY(window.engine_.isPlaying());
+    openMenu();
+    QTRY_VERIFY(menu->isVisible());
+    window.controlsIdleTimeMs_ = 3000;
+    window.updateControlsVisibility();
+    QCOMPARE(window.controlsIdleTimeMs_, 0);
+    // The real pointer may be outside the test window. Keep the bar visible
+    // while comparing its colors after Esc, independently of the idle fade.
+    window.controlsHideTimer_->stop();
+    if (!screenshots.isEmpty()) {
+      QVERIFY(window.grab().save(QDir(screenshots).filePath("speed-player.png")));
+      QVERIFY(menu->grab().save(QDir(screenshots).filePath("speed-menu.png")));
+    }
+    QTest::keyClick(menu, Qt::Key_Escape);
+    QTRY_VERIFY(!menu->isVisible());
+    QVERIFY(!button->isDown());
+    QTest::mouseMove(window.windowHandle(), outside);
+    QTRY_COMPARE_WITH_TIMEOUT(background(), bar, 500);
+    window.controlsHideTimer_->start();
+    QCOMPARE(window.engine_.playbackRate(), 2.0f);
+
+    // Compare the VLC media clock against wall time on both sides of a live change.
+    for (float rate : {2.0f, 0.5f}) {
+      if (rate == 0.5f) {
+        AppMenu context;
+        window.addPlaybackMenus(context);
+        QVERIFY(context.actions().contains(menu->menuAction()));
+        context.popup(window.mapToGlobal(QPoint(24, 80)));
+        context.setActiveAction(menu->menuAction());
+        QTest::keyClick(&context, Qt::Key_Right);
+        QTRY_VERIFY(menu->isVisible());
+        QVERIFY(choose(actions.first()));
+        QCOMPARE(button->text(), QString("0.5×"));
+      }
+      QVERIFY(window.engine_.isPlaying());
+      const qint64 settling = window.engine_.time();
+      QTRY_VERIFY_WITH_TIMEOUT(window.engine_.time() > settling + 200, 3000);
+      const qint64 start = window.engine_.time();
+      QElapsedTimer clock;
+      clock.start();
+      QTRY_VERIFY_WITH_TIMEOUT(window.engine_.time() >= start + 1500 * rate, 3500);
+      const double actual = double(window.engine_.time() - start) / clock.elapsed();
+      qInfo() << "Playback rate requested" << rate << "measured" << actual;
+      QVERIFY(qAbs(actual - rate) < rate * 0.20);
+    }
+    window.engine_.pause();
+    QTRY_VERIFY(!window.engine_.isPlaying());
+    window.showControlsTemporarily();
+    openMenu();
+    QTRY_VERIFY(menu->isVisible());
+    QVERIFY(choose(actions.at(3)));
+    QCOMPARE(button->text(), QString("1.25×"));
+    QVERIFY(!window.engine_.isPlaying());
+    QTRY_COMPARE(QSettings().value("player/rate").toFloat(), 1.25f);
+    window.close();
+    MainWindow restored;
+    QCOMPARE(restored.playbackRateButton_->text(), QString("1.25×"));
+    QVERIFY(restored.playbackRateMenu_->actions().at(3)->isChecked());
   }
 
   void rendererTransitions() {
@@ -334,6 +707,9 @@ class DesktopTests final : public QObject {
     }
     QVERIFY(arrow && undo);
     arrow->click();
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty())
+      QVERIFY(window->grab().save(QDir(screenshots).filePath("screenshot-tools.png")));
     drag(&overlay, {170, 180}, {300, 220});
     QVERIFY(undo->isEnabled());
     QTest::keyClick(&overlay, Qt::Key_Return);

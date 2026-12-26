@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "AppMenu.h"
+#include "AppStartup.h"
 #include "ImageViewerWindow.h"
 #include "MediaFiles.h"
 #include "GlobalShortcut.h"
@@ -15,6 +17,7 @@
 #include "VideoMetadataLoader.h"
 #include "YuvOpenGLWidget.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -23,6 +26,7 @@
 #include <QCursor>
 #include <QDesktopServices>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QDir>
 #include <QDateTime>
@@ -36,7 +40,6 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QMenu>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMimeData>
@@ -109,6 +112,11 @@ int sliderValueAt(const QSlider* slider, int x) {
                                          position, span, option.upsideDown);
 }
 
+void setControlHint(QPushButton* button, const QString& text) {
+  button->setToolTip(text);
+  button->setAccessibleName(text);
+}
+
 QString screenshotDirectory() {
   const QString pictures = QSettings().value("paths/pictures", QStandardPaths::writableLocation(
       QStandardPaths::PicturesLocation)).toString();
@@ -142,7 +150,13 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
   buildUi();
   connectSignals();
   setAcceptDrops(true);
-  resize(1100, 700);
+  QSize initialSize(1100, 700);
+  if (auto* screen = QGuiApplication::primaryScreen()) {
+    // Leave space for the native frame and taskbar on scaled laptop displays.
+    initialSize = initialSize.boundedTo(screen->availableGeometry().size() - QSize(32, 40));
+    setMinimumHeight(std::clamp(initialSize.height(), 440, minimumHeight()));
+  }
+  resize(initialSize);
   setWindowTitle(tr("AsterViewX"));
   qApp->installEventFilter(this);
   restoreSettings();
@@ -202,7 +216,8 @@ void MainWindow::buildUi() {
   rootLayout->setSpacing(0);
 
   videoStack_ = new QStackedWidget(root);
-  videoStack_->setStyleSheet("background: black;");
+  videoStack_->setObjectName("videoStack");
+  videoStack_->setStyleSheet("#videoStack { background: black; }");
   videoStack_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoStack_->setMouseTracking(true);
 
@@ -220,41 +235,44 @@ void MainWindow::buildUi() {
   // frame when a list is selected but has no current item.
   emptyMediaWidget_ = new QWidget(videoStack_);
   emptyMediaWidget_->setObjectName("welcome");
-  emptyMediaWidget_->setStyleSheet(
-      "QWidget#welcome { background: #14151a; }"
-      "QWidget#welcome QLabel { background: transparent; color: #a6abb9; font-size: 14px; }"
-      "QWidget#welcome QLabel#brand { color: #f1f3ff; font-size: 28px; font-weight: 600; }"
-      "QWidget#welcome QPushButton { color: #f1f3ff; background: #292c35; border: 1px solid #383b45;"
-      " border-radius: 7px; padding: 8px 14px; font-size: 14px; }"
-      "QWidget#welcome QPushButton:hover { background: #3a3e4c; }"
-      "QWidget#welcome QPushButton#openMedia { background: #536bf3; border-color: #536bf3; }"
-      "QWidget#welcome QPushButton#openMedia:hover { background: #657cfb; }");
+  emptyMediaWidget_->setAttribute(Qt::WA_StyledBackground);
   auto* welcome = new QVBoxLayout(emptyMediaWidget_);
-  welcome->setSpacing(12);
+  welcome->setSpacing(0);
   welcome->addStretch();
+  auto* mark = new QLabel(emptyMediaWidget_);
+  mark->setPixmap(windowIcon().pixmap(84, 84));
+  welcome->addWidget(mark, 0, Qt::AlignHCenter);
+  welcome->addSpacing(16);
   auto* brand = new QLabel(tr("AsterViewX"), emptyMediaWidget_);
   brand->setObjectName("brand");
   welcome->addWidget(brand, 0, Qt::AlignHCenter);
-  welcome->addWidget(new QLabel(tr("拖入视频、图片或文件夹即可打开"), emptyMediaWidget_), 0, Qt::AlignHCenter);
-  welcome->addSpacing(10);
+  welcome->addSpacing(6);
+  welcome->addWidget(new QLabel(tr("将视频、图片或文件夹拖到这里"), emptyMediaWidget_),
+                     0, Qt::AlignHCenter);
+  welcome->addSpacing(30);
   auto* actions = new QHBoxLayout;
-  actions->setSpacing(10);
+  actions->setSpacing(12);
   actions->addStretch();
   const auto addActionButton = [&](const QString& text, const QString& icon,
                                    void (MainWindow::*handler)()) {
     auto* button = new QPushButton(QIcon(":/player-icons/" + icon + ".svg"), text, emptyMediaWidget_);
     button->setCursor(Qt::PointingHandCursor);
-    button->setIconSize(QSize(20, 20));
+    button->setIconSize(QSize(22, 22));
     connect(button, &QPushButton::clicked, this, handler);
     actions->addWidget(button);
     return button;
   };
-  addActionButton(tr("打开文件"), "folder", &MainWindow::openFiles)->setObjectName("openMedia");
+  auto* open = addActionButton(tr("打开文件"), "folder", &MainWindow::openFiles);
+  open->setObjectName("openMedia");
+  open->setToolTip(QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText));
   homeRecordButton_ = addActionButton(tr("录屏"), "record", &MainWindow::recordScreenArea);
   addActionButton(tr("截图"), "capture", &MainWindow::takeScreenShot);
-  addActionButton(tr("媒体库"), "playlist", &MainWindow::togglePlaylistPanel);
+  auto* library = addActionButton(tr("媒体库"), "playlist", &MainWindow::togglePlaylistPanel);
+  library->setToolTip(tr("搜索媒体库 (%1)").arg(
+      QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText)));
   actions->addStretch();
   welcome->addLayout(actions);
+  welcome->addSpacing(24);
   welcome->addStretch();
   emptyMediaWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(emptyMediaWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
@@ -269,43 +287,14 @@ void MainWindow::buildUi() {
   videoStack_->addWidget(emptyMediaWidget_);
   videoStack_->addWidget(imageViewer_);
 
-  // Overlay controls keep the video unobstructed while playing, like the
-  // player controller.
+  // The controls float above the video, so fading them never resizes the frame.
   controls_ = new QWidget(videoStack_);
   controls_->setObjectName("controls");
   controls_->setAttribute(Qt::WA_StyledBackground);
   controls_->setContextMenuPolicy(Qt::CustomContextMenu);
-  controls_->setStyleSheet(
-      "#controls { background-color: #2b2d33; border: 1px solid #3b3e46;"
-      " border-radius: 10px; color: white; }"
-      "QPushButton#videoControlButton { border: none; border-radius: 16px;"
-      " background: transparent; min-width: 32px; max-width: 32px;"
-      " min-height: 32px; max-height: 32px; }"
-      "QPushButton#videoControlButton:hover { background: rgba(255, 255, 255, 32); }"
-      "QPushButton#videoControlButton:pressed { background: rgba(255, 255, 255, 54); }"
-      "QSlider { padding-left: 10px; padding-right: 10px; background: transparent; }"
-      "QSlider::groove:horizontal { height: 4px; border: none; border-radius: 2px;"
-      " background: transparent; }"
-      "QSlider::sub-page:horizontal { border-radius: 2px;"
-      " background: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0,"
-      " stop:0 #8793ff, stop:1 #4ec8fc); }"
-      "QSlider::add-page:horizontal { border: none; border-radius: 2px;"
-      " background: rgba(255, 255, 255, 62); }"
-      "QSlider::handle:horizontal { width: 12px; height: 12px; margin: -4px 0;"
-      " border-radius: 6px; background: #ffffff; }"
-      "QSlider::groove:horizontal:disabled { height: 4px; border-radius: 2px;"
-      " background: transparent; }"
-      "QSlider::sub-page:horizontal:disabled { border-radius: 2px;"
-      " background: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:0,"
-      " stop:0 #8793ff, stop:1 #4ec8fc); }"
-      "QSlider::add-page:horizontal:disabled { border-radius: 2px;"
-      " background: rgba(255, 255, 255, 62); }"
-      "QSlider::handle:horizontal:disabled { width: 12px; height: 12px;"
-      " margin: -4px 0; border-radius: 6px; background: #ffffff; }"
-      "QLabel { background: transparent; color: rgba(255, 255, 255, 230); font-size: 12px; }");
   auto* controlsLayout = new QHBoxLayout(controls_);
   controlsLayout->setContentsMargins(10, 8, 10, 8);
-  controlsLayout->setSpacing(4);
+  controlsLayout->setSpacing(3);
 
   previousMediaButton_ = new QPushButton(controls_);
   playButton_ = new QPushButton(controls_);
@@ -313,34 +302,63 @@ void MainWindow::buildUi() {
   muteButton_ = new QPushButton(controls_);
   recordButton_ = new QPushButton(controls_);
   playlistButton_ = new QPushButton(controls_);
+  fullscreenButton_ = new QPushButton(controls_);
 
   const auto setControlIcon = [](QPushButton* button, const QString& icon,
                                  const QString& tooltip) {
     button->setObjectName("videoControlButton");
     button->setIcon(QIcon(icon));
-    button->setIconSize(QSize(18, 18));
-    button->setToolTip(tooltip);
+    button->setFixedSize(32, 32);
+    button->setIconSize(QSize(20, 20));
+    setControlHint(button, tooltip);
+    button->setFocusPolicy(Qt::TabFocus);
     button->setCursor(Qt::PointingHandCursor);
   };
   setControlIcon(previousMediaButton_, ":/player-icons/previous.svg", tr("Previous video"));
   setControlIcon(playButton_, ":/player-icons/play.svg", tr("Play"));
+  playButton_->setObjectName("playToggle");
+  playButton_->setFixedSize(38, 38);
+  playButton_->setIconSize(QSize(22, 22));
   setControlIcon(nextMediaButton_, ":/player-icons/next.svg", tr("Next video"));
   setControlIcon(muteButton_, ":/player-icons/volume.svg", tr("Mute"));
   setControlIcon(recordButton_, ":/player-icons/record.svg", tr("Record screen"));
-  recordButton_->setAccessibleName(tr("Record screen"));
   setControlIcon(playlistButton_, ":/player-icons/playlist.svg", tr("Media list"));
+  playlistButton_->setCheckable(true);
+  setControlIcon(fullscreenButton_, ":/player-icons/fullscreen.svg", tr("Full screen"));
+  connect(fullscreenButton_, &QPushButton::clicked, this, &MainWindow::toggleFullScreen);
+
+  playbackRateButton_ = new QPushButton(controls_);
+  playbackRateButton_->setObjectName("playbackRateButton");
+  playbackRateButton_->setFixedSize(54, 32);
+  playbackRateButton_->setFocusPolicy(Qt::TabFocus);
+  playbackRateButton_->setCursor(Qt::PointingHandCursor);
+  playbackRateButton_->setToolTip(tr("播放速度"));
+  playbackRateMenu_ = new AppMenu(this);
+  playbackRateMenu_->setObjectName("rateMenu");
+  auto* rates = new QActionGroup(playbackRateMenu_);
+  for (float rate : {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f}) {
+    auto* action = playbackRateMenu_->addAction(tr("%1×").arg(rate));
+    action->setData(rate);
+    action->setCheckable(true);
+    rates->addAction(action);
+  }
 
   positionSlider_ = new QSlider(Qt::Horizontal, controls_);
   positionSlider_->setRange(0, 1000);
-  positionSlider_->setMinimumWidth(90);
+  positionSlider_->setMinimumWidth(76);
+  positionSlider_->setAccessibleName(tr("Playback position"));
   positionSlider_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   positionSlider_->setMouseTracking(true);
   volumeSlider_ = new QSlider(Qt::Horizontal, controls_);
   volumeSlider_->setRange(0, 100);
   volumeSlider_->setValue(90);
-  volumeSlider_->setFixedWidth(82);
+  volumeSlider_->setAccessibleName(tr("Volume"));
+  volumeSlider_->setMinimumWidth(56);
+  volumeSlider_->setMaximumWidth(90);
+  volumeSlider_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
   timeLabel_ = new QLabel("00:00 / 00:00", controls_);
-  timeLabel_->setMinimumWidth(94);
+  timeLabel_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+  timeLabel_->setContentsMargins(4, 0, 2, 0);
   rendererCombo_ = new QComboBox(controls_);
   rendererCombo_->addItem(tr("OpenGL YUV"));
   rendererCombo_->addItem(tr("VLC native"));
@@ -354,10 +372,12 @@ void MainWindow::buildUi() {
   controlsLayout->addWidget(nextMediaButton_);
   controlsLayout->addWidget(timeLabel_);
   controlsLayout->addWidget(positionSlider_, 1);
+  controlsLayout->addWidget(playbackRateButton_);
   controlsLayout->addWidget(muteButton_);
   controlsLayout->addWidget(volumeSlider_);
   controlsLayout->addWidget(recordButton_);
   controlsLayout->addWidget(playlistButton_);
+  controlsLayout->addWidget(fullscreenButton_);
 
   rootLayout->addWidget(videoStack_, 1);
   playlistModel_ = new PlaylistModel(this);
@@ -365,8 +385,6 @@ void MainWindow::buildUi() {
   playlistSeparator_ = new QFrame(root);
   playlistSeparator_->setObjectName(QStringLiteral("playlistSeparator"));
   playlistSeparator_->setFixedWidth(1);
-  playlistSeparator_->setStyleSheet(
-      QStringLiteral("#playlistSeparator { background: #343740; border: none; }"));
   playlistSeparator_->hide();
   rootLayout->addWidget(playlistSeparator_);
   playlistPanel_ = new PlaylistPanel(playlistModel_, root);
@@ -380,20 +398,18 @@ void MainWindow::buildUi() {
   setWindowContent(root);
 
   recordNotice_ = new QLabel(videoStack_);
-  recordNotice_->setStyleSheet("background: rgba(28, 31, 38, 224); color: white; border-radius: 6px; padding: 8px 12px; font-size: 12px;");
+  recordNotice_->setTextFormat(Qt::PlainText);
+  recordNotice_->setMaximumWidth(560);
+  recordNotice_->setWordWrap(true);
+  recordNotice_->setObjectName("playerNotice");
   recordNotice_->hide();
   volumeNotice_ = new QLabel(videoStack_);
   volumeNotice_->setAttribute(Qt::WA_TransparentForMouseEvents);
-  volumeNotice_->setStyleSheet(
-      "background: rgba(28, 31, 38, 224); color: white; border-radius: 6px;"
-      " padding: 8px 12px; font-size: 13px; font-weight: 600;");
+  volumeNotice_->setObjectName("playerNotice");
   volumeNotice_->hide();
   fpsLabel_ = new QLabel(QStringLiteral("FPS --"), videoStack_);
   fpsLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
-  fpsLabel_->setStyleSheet(
-      "background: rgba(0, 0, 0, 150); color: #7dff9b;"
-      " border-radius: 4px; padding: 4px 8px;"
-      " font-family: Consolas; font-size: 12px; font-weight: 600;");
+  fpsLabel_->setObjectName("fpsCounter");
   fpsLabel_->adjustSize();
   fpsLabel_->move(16, 16);
   fpsLabel_->hide();
@@ -401,11 +417,9 @@ void MainWindow::buildUi() {
   videoInfoLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
   videoInfoLabel_->setTextInteractionFlags(Qt::NoTextInteraction);
   videoInfoLabel_->setWordWrap(true);
+  videoInfoLabel_->setTextFormat(Qt::PlainText);
   videoInfoLabel_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-  videoInfoLabel_->setStyleSheet(
-      "background: rgba(20, 22, 27, 210); color: rgba(255, 255, 255, 225);"
-      " border: 1px solid rgba(255, 255, 255, 35); border-radius: 6px;"
-      " padding: 8px 10px; font-size: 12px;");
+  videoInfoLabel_->setObjectName("videoInfo");
   videoInfoLabel_->hide();
   recordNoticeTimer_ = new QTimer(this);
   recordNoticeTimer_->setSingleShot(true);
@@ -423,20 +437,14 @@ void MainWindow::buildUi() {
   });
   timelinePreview_ = new QWidget(videoStack_);
   timelinePreview_->setAttribute(Qt::WA_TransparentForMouseEvents);
-  timelinePreview_->setFixedSize(200, 114);
-  timelinePreview_->setStyleSheet(
-      "background: #17191e; border: 1px solid rgba(255, 255, 255, 55);");
+  timelinePreview_->setObjectName("timelinePreview");
+  timelinePreview_->setAttribute(Qt::WA_StyledBackground);
   timelinePreviewImage_ = new QLabel(timelinePreview_);
   timelinePreviewImage_->setAlignment(Qt::AlignCenter);
-  timelinePreviewImage_->setGeometry(1, 1, 198, 112);
-  timelinePreviewImage_->setStyleSheet("border: none; background: black;");
+  timelinePreviewImage_->resize(198, 112);
   timelinePreviewTime_ = new QLabel(QStringLiteral("00:00"), timelinePreview_);
+  timelinePreviewTime_->setObjectName("previewTime");
   timelinePreviewTime_->setAlignment(Qt::AlignCenter);
-  timelinePreviewTime_->setGeometry(68, 88, 64, 20);
-  timelinePreviewTime_->setStyleSheet(
-      "border: none; border-radius: 4px; background: rgba(0, 0, 0, 150);"
-      " color: white; font-size: 11px; padding: 1px 5px;");
-  timelinePreviewTime_->raise();
   timelinePreview_->hide();
   timelinePreviewTimer_ = new QTimer(this);
   timelinePreviewTimer_->setSingleShot(true);
@@ -450,6 +458,9 @@ void MainWindow::buildUi() {
         file, pendingTimelinePreviewTimeMs_, ++timelinePreviewRequestId_, QSize(198, 112));
   });
   collapsedMinimumWidth_ = minimumWidth();
+  // A wide sidebar size hint (e.g. translated tabs) must not shrink the
+  // video below the space reserved for the transport controls.
+  videoStack_->setMinimumWidth(collapsedMinimumWidth_);
 
   controlsHideTimer_ = new QTimer(this);
   controlsHideTimer_->setInterval(100);
@@ -457,7 +468,7 @@ void MainWindow::buildUi() {
   controlsOpacity_->setOpacity(1.0);
   controls_->setGraphicsEffect(controlsOpacity_);
   controlsAnimation_ = new QPropertyAnimation(controlsOpacity_, "opacity", this);
-  controlsAnimation_->setDuration(300);
+  controlsAnimation_->setDuration(180);
   controlsAnimation_->setEasingCurve(QEasingCurve::InOutQuad);
   connect(controlsAnimation_, &QPropertyAnimation::finished, this, [this] {
     if (controlsOpacity_->opacity() <= 0.01) controls_->hide();
@@ -519,13 +530,35 @@ void MainWindow::connectSignals() {
   connect(previousMediaButton_, &QPushButton::clicked, this, &MainWindow::previousMedia);
   connect(nextMediaButton_, &QPushButton::clicked, this, &MainWindow::nextMedia);
   connect(playButton_, &QPushButton::clicked, this, &MainWindow::togglePlayback);
+  connect(playbackRateButton_, &QPushButton::clicked, this, [this] {
+    hideTimelinePreview();
+    const QSize size = playbackRateMenu_->sizeHint();
+    const QPoint above((playbackRateButton_->width() - size.width()) / 2, -size.height() - 8);
+    playbackRateMenu_->popup(playbackRateButton_->mapToGlobal(above));
+  });
+  connect(playbackRateMenu_, &QMenu::aboutToShow, this,
+          [this] { playbackRateButton_->setDown(true); });
+  connect(playbackRateMenu_, &QMenu::aboutToHide, this, [this] {
+    // The popup grabs the mouse, so the button can miss its leave event.
+    auto* button = playbackRateButton_;
+    const bool hovered = button->rect().contains(button->mapFromGlobal(QCursor::pos()));
+    button->setAttribute(Qt::WA_UnderMouse, hovered);
+    button->setDown(false);
+  });
+  connect(playbackRateMenu_, &QMenu::triggered, this, [this](QAction* action) {
+    const bool applied = engine_.setPlaybackRate(action->data().toFloat());
+    updatePlaybackRateControls();
+    if (!applied) return showRecordNotice(tr("Speed unavailable"));
+    showRecordNotice(playbackRateMenu_->title());
+    scheduleSaveSettings();
+  });
   connect(playlistButton_, &QPushButton::clicked, this, &MainWindow::togglePlaylistPanel);
   connect(recordButton_, &QPushButton::clicked, this, &MainWindow::recordScreenArea);
   connect(&screenRecorder_, &ScreenRecorderService::recordingStarted, this, [this] {
     if (screenSelectionOverlay_) screenSelectionOverlay_->setRecording(true);
     homeRecordButton_->setText(tr("停止录屏"));
     recordButton_->setIcon(QIcon(":/player-icons/stop.svg"));
-    recordButton_->setToolTip(tr("Stop screen recording"));
+    setControlHint(recordButton_, tr("Stop screen recording"));
   });
   connect(&screenRecorder_, &ScreenRecorderService::recordingPaused, this, [this](bool paused) {
     if (screenSelectionOverlay_) screenSelectionOverlay_->setPaused(paused);
@@ -650,16 +683,8 @@ void MainWindow::connectSignals() {
               // The decoder already constrains the frame to the preview's
               // maximum bounds. Size the popup to that exact aspect ratio
               // instead of cropping portrait video into a landscape box.
-              const QSize frameSize = image.size();
-              timelinePreview_->setFixedSize(frameSize.width() + 2,
-                                              frameSize.height() + 2);
-              timelinePreviewImage_->setGeometry(QRect(QPoint(1, 1), frameSize));
-              const int timeWidth = std::min(64, std::max(48, frameSize.width() - 8));
-              timelinePreviewTime_->setGeometry(
-                  (timelinePreview_->width() - timeWidth) / 2,
-                  std::max(4, timelinePreview_->height() - 26), timeWidth, 20);
               timelinePreviewImage_->setPixmap(QPixmap::fromImage(image));
-              timelinePreviewTime_->raise();
+              timelinePreviewImage_->resize(image.size());
               positionTimelinePreview();
             }
           }, Qt::QueuedConnection);
@@ -1160,6 +1185,15 @@ void MainWindow::updateTimelinePreview(int sliderX) {
 }
 
 void MainWindow::positionTimelinePreview() {
+  // A portrait frame may be narrower than the hours, minutes and seconds.
+  // Keep its aspect ratio and give the time badge the space it needs.
+  timelinePreviewTime_->adjustSize();
+  const int width = std::max(timelinePreviewImage_->width() + 2, timelinePreviewTime_->width() + 12);
+  const int height = std::max(timelinePreviewImage_->height() + 2, timelinePreviewTime_->height() + 12);
+  timelinePreview_->setFixedSize(width, height);
+  timelinePreviewImage_->move((width - timelinePreviewImage_->width()) / 2, 1);
+  timelinePreviewTime_->move((width - timelinePreviewTime_->width()) / 2,
+                             height - timelinePreviewTime_->height() - 6);
   const QPoint sliderPosition = positionSlider_->mapTo(
       videoStack_, QPoint(pendingTimelinePreviewSliderX_, 0));
   const int maximumLeft = std::max(8, videoStack_->width() - timelinePreview_->width() - 8);
@@ -1176,10 +1210,8 @@ void MainWindow::positionTimelinePreview() {
 void MainWindow::hideTimelinePreview() {
   if (!timelinePreview_) return;
   timelinePreview_->hide();
-  if (timelinePreviewImage_) timelinePreviewImage_->clear();
-  timelinePreview_->setFixedSize(200, 114);
-  timelinePreviewImage_->setGeometry(1, 1, 198, 112);
-  timelinePreviewTime_->setGeometry(68, 88, 64, 20);
+  timelinePreviewImage_->clear();
+  timelinePreviewImage_->resize(198, 112);
   timelinePreviewPath_.clear();
   if (timelinePreviewTimer_) timelinePreviewTimer_->stop();
   ++timelinePreviewRequestId_;
@@ -1334,10 +1366,9 @@ void MainWindow::togglePlaylistPanel() {
 }
 
 void MainWindow::updatePlaylistPanelMinimumWidth() {
-  const int panelWidth = playlistPanel_ && playlistPanel_->isVisible()
-                             ? playlistPanel_->minimumWidth() +
-                                   (playlistSeparator_ ? playlistSeparator_->width() : 0)
-                             : 0;
+  const bool open = !playlistPanel_->isHidden();
+  playlistButton_->setChecked(open);
+  const int panelWidth = open ? playlistPanel_->minimumWidth() + playlistSeparator_->width() : 0;
   setMinimumWidth(collapsedMinimumWidth_ + panelWidth);
 }
 
@@ -1352,7 +1383,7 @@ void MainWindow::togglePlayback() {
     playButton_->setIcon(QIcon(pauseWhenPlaybackStarts_
                                    ? ":/player-icons/play.svg"
                                    : ":/player-icons/pause.svg"));
-    playButton_->setToolTip(pauseWhenPlaybackStarts_ ? tr("Play") : tr("Pause"));
+    setControlHint(playButton_, pauseWhenPlaybackStarts_ ? tr("Play") : tr("Pause"));
     showControlsTemporarily();
     return;
   }
@@ -1375,7 +1406,7 @@ void MainWindow::stopPlayback() {
   vlcPlaybackStarted_ = false;
   if (!selectedVideoFile().isEmpty()) showPausedVideoFrameAt(0);
   playButton_->setIcon(QIcon(":/player-icons/play.svg"));
-  playButton_->setToolTip(tr("Play"));
+  setControlHint(playButton_, tr("Play"));
   positionSlider_->setValue(0);
   yuvWidget_->clearFrame();
   showControlsTemporarily();
@@ -1498,15 +1529,15 @@ void MainWindow::updateState(int state) {
     const bool pendingPause = playbackStarting_ && pauseWhenPlaybackStarts_;
     playButton_->setIcon(QIcon(pendingPause ? ":/player-icons/play.svg"
                                            : ":/player-icons/pause.svg"));
-    playButton_->setToolTip(pendingPause ? tr("Play") : tr("Pause"));
+    setControlHint(playButton_, pendingPause ? tr("Play") : tr("Pause"));
     showControlsTemporarily();
   } else if (state == libvlc_Paused || state == libvlc_Stopped || state == libvlc_Ended) {
     playButton_->setIcon(QIcon(":/player-icons/play.svg"));
-    playButton_->setToolTip(tr("Play"));
+    setControlHint(playButton_, tr("Play"));
     showControlsTemporarily();
   } else if (state == libvlc_Error) {
     playButton_->setIcon(QIcon(":/player-icons/play.svg"));
-    playButton_->setToolTip(tr("Play"));
+    setControlHint(playButton_, tr("Play"));
   }
 }
 
@@ -1543,7 +1574,7 @@ void MainWindow::updateVolume(int value) {
   engine_.setVolume(value);
   muteButton_->setIcon(QIcon(value == 0 ? ":/player-icons/volume-off.svg"
                                         : ":/player-icons/volume.svg"));
-  muteButton_->setToolTip(value == 0 ? tr("Unmute") : tr("Mute"));
+  setControlHint(muteButton_, value == 0 ? tr("Unmute") : tr("Mute"));
   if (!restoringSettings_ && isVisible()) showVolumeNotice(value);
 }
 
@@ -1628,27 +1659,29 @@ void MainWindow::loadSubtitle(const QString& file) {
   showRecordNotice(tr("Subtitle: %1").arg(QFileInfo(file).fileName()));
 }
 
-void MainWindow::addPlaybackMenus(QMenu& menu) {
-  auto* speed = menu.addMenu(tr("Playback speed · %1×").arg(engine_.playbackRate()));
-  for (float rate : {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f}) {
-    auto* action = speed->addAction(tr("%1×").arg(rate));
-    action->setCheckable(true);
-    action->setChecked(qFuzzyCompare(rate, engine_.playbackRate()));
-    connect(action, &QAction::triggered, this, [this, rate] {
-      if (!engine_.setPlaybackRate(rate)) return showRecordNotice(tr("Speed unavailable"));
-      showRecordNotice(tr("Playback speed · %1×").arg(rate));
-      scheduleSaveSettings();
-    });
-  }
+void MainWindow::updatePlaybackRateControls() {
+  const float rate = engine_.playbackRate();
+  playbackRateButton_->setText(tr("%1×").arg(rate));
+  playbackRateButton_->setAccessibleName(tr("播放速度 %1×").arg(rate));
+  playbackRateMenu_->setTitle(tr("Playback speed · %1×").arg(rate));
+  for (auto* action : playbackRateMenu_->actions())
+    action->setChecked(qFuzzyCompare(action->data().toFloat(), rate));
+}
+
+void MainWindow::addPlaybackMenus(AppMenu& menu) {
+  menu.addMenu(playbackRateMenu_);
   const QString media = selectedVideoFile();
-  auto* seek = menu.addMenu(tr("Jump"));
+  auto* seek = menu.addSubmenu(tr("Jump"));
   seek->setEnabled(!media.isEmpty());
+  seek->addAction(tr("Previous frame\tD"), this, [this] { stepVideoFrame(true); });
+  seek->addAction(tr("Next frame\tF"), this, [this] { stepVideoFrame(false); });
+  seek->addSeparator();
   seek->addAction(tr("Back 10 seconds\tShift+←"), this, [this] { seekBy(-10000); });
   seek->addAction(tr("Forward 10 seconds\tShift+→"), this, [this] { seekBy(10000); });
   using TrackType = VideoEngine::TrackType;
   for (const auto type : {TrackType::Audio, TrackType::Subtitle}) {
     const bool subtitles = type == TrackType::Subtitle;
-    QMenu* tracks = menu.addMenu(subtitles ? tr("Subtitles") : tr("Audio track"));
+    auto* tracks = menu.addSubmenu(subtitles ? tr("Subtitles") : tr("Audio track"));
     tracks->setEnabled(!media.isEmpty());
     if (!media.isEmpty() && media == engine_.currentFile()) {
       const int selected = engine_.selectedTrack(type);
@@ -1698,13 +1731,21 @@ void MainWindow::recordScreenArea() {
 
 void MainWindow::configureScreenshotShortcut() {
   QDialog popup(this);
+  popup.setObjectName("shortcutDialog");
   popup.setWindowTitle(tr("截图快捷键"));
   auto* layout = new QVBoxLayout(&popup);
+  layout->setContentsMargins(22, 20, 22, 20);
+  layout->setSpacing(14);
   auto* hint = new QLabel(tr("使用 Ctrl、Alt 或系统键搭配字母、数字或 F1 至 F12"), &popup);
   auto* editor = new QKeySequenceEdit(screenshotShortcut_->key(), &popup);
   auto* global = new QCheckBox(tr("其他应用在前台时也可使用"), &popup);
   global->setChecked(!globalScreenshot_->sequence().isEmpty());
-  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &popup);
+  auto* buttons = new QDialogButtonBox(&popup);
+  auto* confirm = new QPushButton(tr("确定"), &popup);
+  confirm->setObjectName("confirm");
+  confirm->setDefault(true);
+  buttons->addButton(confirm, QDialogButtonBox::AcceptRole);
+  buttons->addButton(tr("取消"), QDialogButtonBox::RejectRole);
   layout->addWidget(hint);
   layout->addWidget(editor);
   layout->addWidget(global);
@@ -1728,6 +1769,7 @@ void MainWindow::configureScreenshotShortcut() {
     settings.setValue("screenshot/global", global->isChecked());
     popup.accept();
   });
+  styleSettingsTitleBar(&popup);
   popup.exec();
 }
 
@@ -1819,7 +1861,7 @@ void MainWindow::restoreRecordingControls() {
   homeRecordButton_->setText(tr("录屏"));
   recordButton_->setEnabled(true);
   recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
-  recordButton_->setToolTip(tr("Record screen"));
+  setControlHint(recordButton_, tr("Record screen"));
   if (restoreWindowAfterRecording_) {
     recordingWasFullScreen_ ? showFullScreen() : showNormal();
     raise();
@@ -1947,35 +1989,53 @@ void MainWindow::showVideoMenu(const QPoint& position) {
 }
 
 void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
-  QMenu menu(this);
+  AppMenu menu(this);
+  populateVideoMenu(menu);
+  menu.exec(globalPosition);
+}
+
+void MainWindow::populateVideoMenu(AppMenu& menu) {
   const bool hasVideo = !selectedVideoFile().isEmpty();
   if (hasVideo) {
-    menu.addAction(tr("Play / Pause\tSpace"), this, &MainWindow::togglePlayback);
-    menu.addAction(tr("Previous frame\tD"), this, [this] { stepVideoFrame(true); });
-    menu.addAction(tr("Next frame\tF"), this, [this] { stepVideoFrame(false); });
-    menu.addAction(tr("Stop"), this, &MainWindow::stopPlayback);
+    menu.addAction(playButton_->icon(), tr("Play / Pause\tSpace"), this, &MainWindow::togglePlayback);
+    menu.addAction(QIcon(":/player-icons/stop.svg"), tr("Stop"), this, &MainWindow::stopPlayback);
     addPlaybackMenus(menu);
+    menu.addSeparator();
   }
-  const bool hasFrame = canCaptureVideoFrame();
+
+  const auto openKey = QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText);
+  menu.addAction(QIcon(":/player-icons/add.svg"), tr("Open media…\t%1").arg(openKey),
+                 this, &MainWindow::openFiles);
+  menu.addAction(QIcon(":/player-icons/folder.svg"), tr("Open folder…"), this, &MainWindow::addFolder);
+  menu.addAction(playlistButton_->icon(), tr("Media list"), this, &MainWindow::togglePlaylistPanel);
+  if (hasVideo) {
+    auto* video = menu.addSubmenu(tr("Current video"));
+    const bool hasFrame = canCaptureVideoFrame();
+    video->addAction(tr("Capture to clipboard"), this, &MainWindow::takeSnapshotToClipboard)
+        ->setEnabled(hasFrame);
+    video->addAction(tr("Save snapshot…"), this, &MainWindow::saveSnapshot)->setEnabled(hasFrame);
+    video->addSeparator();
+    video->addAction(tr("Copy video file"), this, &MainWindow::copyCurrentFile);
+    video->addAction(tr("Save video as…"), this, &MainWindow::saveCurrentFileAs);
+    video->addAction(tr("Open with system player"), this, &MainWindow::openWithSystemPlayer);
+  }
+
   menu.addSeparator();
-  menu.addAction(tr("Open media…\t%1").arg(QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText)), this, &MainWindow::openFiles);
-  menu.addAction(tr("Open folder…"), this, &MainWindow::addFolder);
-  menu.addAction(tr("Media list"), this, &MainWindow::togglePlaylistPanel);
-  menu.addAction(tr("Capture to clipboard"), this, &MainWindow::takeSnapshotToClipboard)->setEnabled(hasFrame);
-  menu.addAction(tr("Save snapshot…"), this, &MainWindow::saveSnapshot)->setEnabled(hasFrame);
-  menu.addSeparator();
-  QAction* recordAction = menu.addAction(screenRecorder_.isActive()
-                                             ? tr("Stop screen recording")
-                                             : tr("Record screen area…"));
-  connect(recordAction, &QAction::triggered, this, &MainWindow::recordScreenArea);
-  menu.addAction(tr("Take screenshot\t%1").arg(screenshotShortcut_->key().toString(QKeySequence::NativeText)),
+  menu.addAction(recordButton_->icon(),
+                 screenRecorder_.isActive() ? tr("Stop screen recording") : tr("Record screen…"),
+                 this, &MainWindow::recordScreenArea);
+  const auto captureKey = screenshotShortcut_->key().toString(QKeySequence::NativeText);
+  menu.addAction(QIcon(":/player-icons/capture.svg"), tr("Take screenshot\t%1").arg(captureKey),
                  this, &MainWindow::takeScreenShot);
   menu.addAction(tr("Screenshot shortcut…"), this, &MainWindow::configureScreenshotShortcut);
-  menu.addAction(tr("Copy video file"), this, &MainWindow::copyCurrentFile)->setEnabled(hasVideo);
-  menu.addAction(tr("Save video as…"), this, &MainWindow::saveCurrentFileAs)->setEnabled(hasVideo);
-  menu.addAction(tr("Open with system player"), this, &MainWindow::openWithSystemPlayer)->setEnabled(hasVideo);
+
   menu.addSeparator();
-  QMenu* rendererMenu = menu.addMenu(tr("Video renderer"));
+  QAction* autoPlayAction = menu.addAction(tr("Auto play"));
+  autoPlayAction->setCheckable(true);
+  autoPlayAction->setChecked(autoPlayCheck_->isChecked());
+  connect(autoPlayAction, &QAction::toggled, autoPlayCheck_, &QCheckBox::setChecked);
+  auto* display = menu.addSubmenu(tr("Display"));
+  auto* rendererMenu = display->addSubmenu(tr("Video renderer"));
   QAction* openGlAction = rendererMenu->addAction(tr("OpenGL YUV"));
   QAction* nativeAction = rendererMenu->addAction(tr("VLC native"));
   openGlAction->setCheckable(true);
@@ -1987,11 +2047,7 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
           [this] { rendererCombo_->setCurrentIndex(0); });
   connect(nativeAction, &QAction::triggered, this,
           [this] { rendererCombo_->setCurrentIndex(1); });
-  QAction* autoPlayAction = menu.addAction(tr("Auto play"));
-  autoPlayAction->setCheckable(true);
-  autoPlayAction->setChecked(autoPlayCheck_->isChecked());
-  connect(autoPlayAction, &QAction::toggled, autoPlayCheck_, &QCheckBox::setChecked);
-  QAction* fpsAction = menu.addAction(tr("Show FPS"));
+  QAction* fpsAction = display->addAction(tr("Show FPS"));
   fpsAction->setCheckable(true);
   fpsAction->setChecked(showFps_);
   connect(fpsAction, &QAction::toggled, this, [this](bool visible) {
@@ -1999,7 +2055,7 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
     updateFpsVisibility();
     scheduleSaveSettings();
   });
-  QAction* videoInfoAction = menu.addAction(tr("Show video information"));
+  QAction* videoInfoAction = display->addAction(tr("Show video information"));
   videoInfoAction->setCheckable(true);
   videoInfoAction->setChecked(showVideoInfo_);
   connect(videoInfoAction, &QAction::toggled, this, [this](bool visible) {
@@ -2007,9 +2063,8 @@ void MainWindow::showVideoMenuAtGlobal(const QPoint& globalPosition) {
     updateVideoInfoVisibility();
     scheduleSaveSettings();
   });
-  menu.addAction(isFullScreen() ? tr("Exit full screen") : tr("Full screen"),
+  menu.addAction(fullscreenButton_->icon(), fullscreenButton_->toolTip(),
                  this, &MainWindow::toggleFullScreen);
-  menu.exec(globalPosition);
 }
 
 void MainWindow::toggleFullScreen() {
@@ -2052,8 +2107,8 @@ void MainWindow::updateControlsVisibility() {
   const QRect windowRect(mapToGlobal(QPoint(0, 0)), size());
   const QRect controlsRect(controls_->mapToGlobal(QPoint(0, 0)), controls_->size());
 
-  if (positionSlider_->isSliderDown() || volumeSlider_->isSliderDown() ||
-      controlsRect.contains(cursor)) {
+  if (playbackRateMenu_->isVisible() || positionSlider_->isSliderDown() ||
+      volumeSlider_->isSliderDown() || controlsRect.contains(cursor)) {
     controlsIdleTimeMs_ = 0;
   } else if (videoRect.contains(cursor) && videoStack_->underMouse()) {
     if (cursor == lastControlsCursorPosition_) {
@@ -2109,9 +2164,9 @@ void MainWindow::layoutControls() {
                             ? videoStack_->parentWidget()->layout() : nullptr) {
     layout->activate();
   }
-  constexpr int kSideMargin = 24;
+  const int sideMargin = std::clamp((videoStack_->width() - 620) / 2, 10, 24);
   constexpr int kBottomMargin = 18;
-  const int controlsWidth = std::max(320, videoStack_->width() - 2 * kSideMargin);
+  const int controlsWidth = std::max(320, videoStack_->width() - 2 * sideMargin);
   controls_->setGeometry((videoStack_->width() - controlsWidth) / 2,
                          std::max(0, videoStack_->height() - 58 - kBottomMargin),
                          controlsWidth, 58);
@@ -2208,6 +2263,7 @@ void MainWindow::syncControlAvailability() {
   previousMediaButton_->setEnabled(hasMultipleMedia);
   playButton_->setEnabled(hasMedia || hasPlaylistItem);
   nextMediaButton_->setEnabled(hasMultipleMedia);
+  playbackRateButton_->setEnabled(hasSelectedVideo);
   muteButton_->setEnabled(hasSelectedVideo || hasMedia);
   positionSlider_->setEnabled(hasSelectedVideo || hasMedia);
   volumeSlider_->setEnabled(hasSelectedVideo || hasMedia);
@@ -2264,6 +2320,7 @@ void MainWindow::restoreSettings() {
       settings.value(QStringLiteral("player/volume"), 90).toInt(), 0, 100));
   autoPlayCheck_->setChecked(settings.value(QStringLiteral("player/autoPlay"), true).toBool());
   engine_.setPlaybackRate(settings.value("player/rate", 1.0).toFloat());
+  updatePlaybackRateControls();
   rendererCombo_->setCurrentIndex(settings.value("player/nativeRenderer", false).toBool() ? 1 : 0);
   showFps_ = settings.value(QStringLiteral("player/showFps"), true).toBool();
   showVideoInfo_ =
@@ -2381,10 +2438,26 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
-  if (event->mimeData()->hasUrls()) event->acceptProposedAction();
+  if (!event->mimeData()->hasUrls()) return;
+  event->acceptProposedAction();
+  if (emptyMediaWidget_->isVisible()) setDropHighlight(true);
+}
+
+void MainWindow::setDropHighlight(bool active) {
+  if (emptyMediaWidget_->property("dragActive").toBool() == active) return;
+  emptyMediaWidget_->setProperty("dragActive", active);
+  emptyMediaWidget_->style()->unpolish(emptyMediaWidget_);
+  emptyMediaWidget_->style()->polish(emptyMediaWidget_);
+  emptyMediaWidget_->update();
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent* event) {
+  setDropHighlight(false);
+  CommonWindow::dragLeaveEvent(event);
 }
 
 void MainWindow::dropEvent(QDropEvent* event) {
+  setDropHighlight(false);
   QStringList files;
   for (const QUrl& url : event->mimeData()->urls()) {
     if (!url.isLocalFile()) continue;
@@ -2417,6 +2490,11 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == this && event->type() == QEvent::WindowStateChange && fullscreenButton_) {
+    fullscreenButton_->setIcon(QIcon(isFullScreen() ? ":/player-icons/exit-fullscreen.svg"
+                                                    : ":/player-icons/fullscreen.svg"));
+    setControlHint(fullscreenButton_, isFullScreen() ? tr("Exit full screen") : tr("Full screen"));
+  }
   auto* eventWidget = qobject_cast<QWidget*>(watched);
   const bool eventInsideWindow = eventWidget && eventWidget->window() == this;
   if (eventInsideWindow && event->type() == QEvent::ShortcutOverride &&

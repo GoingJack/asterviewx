@@ -42,6 +42,7 @@ class CommonWindow : public QMainWindow {
   int edgesAt(const QPoint& localPosition) const;
   void updateResizeCursor(int edges);
   void toggleMaximized();
+  void updateTitleText();
   void updateTitleBarVisibility();
   void updateWindowMask();
 #ifdef Q_OS_WIN

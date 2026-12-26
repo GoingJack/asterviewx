@@ -26,13 +26,6 @@
 #include <cmath>
 
 ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
-  // Tooltips are top-level widgets, so styling them on the toolbar does not
-  // reliably reach the native tooltip window on every Qt platform.
-  qApp->setStyleSheet(qApp->styleSheet() +
-      QStringLiteral("QToolTip { color: #FCFCFC; background-color: #2B2D33; "
-                     "border: 1px solid #535762; border-radius: 4px; "
-                     "padding: 5px 8px; font-size: 12px; }"));
-
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(0);
@@ -40,9 +33,7 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   toolbar->setMovable(false);
   toolbar->setIconSize(QSize(20, 20));
   toolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-  toolbar->setStyleSheet("QToolBar { background: #202124; color: white; border: 0; spacing: 4px; padding: 5px; }"
-                         "QToolButton { color: white; border: 0; border-radius: 16px; padding: 0; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; }"
-                         "QToolButton:hover { background: rgba(255,255,255,30); }");
+  toolbar->setObjectName("imageBar");
   const auto addIconAction = [toolbar, this](const QString& icon, const QString& text,
                                              auto slot) {
     QAction* action = toolbar->addAction(QIcon(icon), text);
@@ -57,7 +48,7 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   zoomLabel_ = new QLabel(toolbar);
   zoomLabel_->setAlignment(Qt::AlignCenter);
   zoomLabel_->setMinimumWidth(52);
-  zoomLabel_->setStyleSheet("color: #FCFCFC; font-size: 13px; padding: 0 3px;");
+  zoomLabel_->setObjectName("zoomLevel");
   toolbar->addWidget(zoomLabel_);
   addIconAction(":/player-icons/fit.svg", tr("Fit to window"), &ImageViewerWindow::fitImage);
   addIconAction(":/player-icons/actual-size.svg", tr("Actual size"), &ImageViewerWindow::actualSize);
@@ -69,7 +60,9 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save a copy of the original"), &ImageViewerWindow::saveImageAs);
   exportAction_ = addIconAction(":/player-icons/capture.svg", tr("Export rotated image or current GIF frame…"), &ImageViewerWindow::exportImage);
   addIconAction(":/player-icons/folder.svg", tr("Open images"), &ImageViewerWindow::openImages);
-  toolbar->addSeparator();
+  auto* spacer = new QWidget(toolbar);
+  spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+  toolbar->addWidget(spacer);
   QAction* mediaListAction = toolbar->addAction(
       QIcon(":/player-icons/playlist.svg"), tr("Media list"));
   connect(mediaListAction, &QAction::triggered,
@@ -82,7 +75,7 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   // the view and item both use high quality interpolation while scaling.
   pixmapItem_->setTransformationMode(Qt::SmoothTransformation);
   view_ = new QGraphicsView(scene_, this);
-  view_->setBackgroundBrush(QColor(18, 18, 20));
+  view_->setBackgroundBrush(QColor("#10131b"));
   view_->setFrameShape(QFrame::NoFrame);
   // The image is panned with the hand cursor; native scrollbars are visual
   // noise while zooming, especially with a trackpad.
@@ -95,10 +88,21 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   view_->viewport()->installEventFilter(this);
   layout->addWidget(view_, 1);
 
-  infoLabel_ = new QLabel(this);
-  infoLabel_->setAlignment(Qt::AlignCenter);
-  infoLabel_->setStyleSheet("background: #202124; color: rgba(255,255,255,210); padding: 6px;");
-  layout->addWidget(infoLabel_);
+  auto* footer = new QFrame(this);
+  footer->setObjectName("imageFooter");
+  auto* info = new QHBoxLayout(footer);
+  info->setContentsMargins(16, 8, 16, 8);
+  info->setSpacing(16);
+  fileLabel_ = new QLabel(footer);
+  fileLabel_->setObjectName("imageName");
+  fileLabel_->setTextFormat(Qt::PlainText);
+  fileLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  fileLabel_->installEventFilter(this);
+  infoLabel_ = new QLabel(footer);
+  infoLabel_->setObjectName("imageDetails");
+  info->addWidget(fileLabel_, 1);
+  info->addWidget(infoLabel_);
+  layout->addWidget(footer);
   updateActions();
 }
 
@@ -108,6 +112,7 @@ void ImageViewerWindow::clearImage() {
   currentIndex_ = -1;
   count_ = 0;
   pixmapItem_->setPixmap({});
+  updateFileLabel();
   infoLabel_->clear();
   updateActions();
 }
@@ -160,6 +165,8 @@ void ImageViewerWindow::fitImage() {
 }
 
 bool ImageViewerWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == fileLabel_ && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange))
+    updateFileLabel();
   if (watched == view_->viewport() && event->type() == QEvent::Wheel) {
     auto* wheel = static_cast<QWheelEvent*>(event);
     // On macOS, two-finger scrolling pans the image;
@@ -240,6 +247,7 @@ void ImageViewerWindow::exportImage() {
 void ImageViewerWindow::loadCurrentImage() {
   stopMovie();
   const QString path = currentFile_;
+  updateFileLabel();
   infoLabel_->clear();
   // File extensions are not reliable: some download services name JPEG
   // thumbnails with a .gif suffix. Inspect the bytes through QImageReader and
@@ -316,13 +324,19 @@ void ImageViewerWindow::updateActions() {
   exportAction_->setEnabled(hasImage);
 }
 
+void ImageViewerWindow::updateFileLabel() {
+  const QString name = QFileInfo(currentFile_).fileName();
+  const auto caption = fileLabel_->fontMetrics().elidedText(name, Qt::ElideMiddle, fileLabel_->width());
+  fileLabel_->setText(caption);
+  fileLabel_->setToolTip(caption == name ? QString() : name);
+}
+
 void ImageViewerWindow::updateTitle() {
   const QPixmap pixmap = pixmapItem_->pixmap();
   const auto size = rotation_ % 180 ? pixmap.size().transposed() : pixmap.size();
   const QString counter = currentIndex_ < 0 ? tr("Outside current filter")
                                            : tr("%1 / %2").arg(currentIndex_ + 1).arg(count_);
-  infoLabel_->setText(tr("%1  •  %2 × %3  •  %4").arg(QFileInfo(currentFile_).fileName())
-                          .arg(size.width()).arg(size.height()).arg(counter));
+  infoLabel_->setText(tr("%1 × %2  ·  %3").arg(size.width()).arg(size.height()).arg(counter));
 }
 
 void ImageViewerWindow::applyTransform() {

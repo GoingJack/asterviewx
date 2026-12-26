@@ -20,6 +20,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScreen>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -52,11 +53,7 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
 
   sizeLabel_ = new QLabel(this);
   sizeLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
-  // Use a compact dimension badge rather than treating it
-  // as a primary control.
-  sizeLabel_->setStyleSheet(
-      "background: white; color: #303643; border-radius: 7px; padding: 3px 7px; font-size: 12px; "
-      "font-weight: 600;");
+  sizeLabel_->setObjectName("selectionSize");
   sizeLabel_->hide();
   // Keep the toolbar in an independent auxiliary window.
   // This lets the full-screen mask be click-through while the toolbar stays
@@ -66,44 +63,23 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   toolbarWindow_->setAttribute(Qt::WA_TranslucentBackground);
   toolbarWindow_->setAttribute(Qt::WA_ShowWithoutActivating);
   toolbar_ = new QWidget(toolbarWindow_);
-  // The toolbar is 40px high: 24px controls plus 8px vertical
-  // padding. Keep that baseline so it remains visually secondary to the
-  // selection frame.
-  toolbar_->setStyleSheet("background: white; border-radius: 9px; color: #5f6676;");
+  toolbar_->setObjectName("captureToolbar");
+  toolbar_->setAttribute(Qt::WA_StyledBackground);
   auto* layout = new QHBoxLayout(toolbar_);
-  layout->setContentsMargins(12, 8, 12, 8);
+  layout->setContentsMargins(8, 6, 8, 6);
   layout->setSpacing(8);
   cancelButton_ = new QPushButton(toolbar_);
-  // Use an icon rather than a font glyph: the latter follows font baseline
-  // metrics and made the × appear low/off-center inside its hover background.
-  // Keep its stroke and color aligned with the screenshot copy action.
   cancelButton_->setIcon(QIcon(":/player-icons/screenshot-close.svg"));
   cancelButton_->setIconSize(QSize(18, 18));
-  cancelButton_->setStyleSheet(
-      "QPushButton { border: none; border-radius: 6px; } QPushButton:hover { background: #eef1f7; } "
-      "QPushButton:pressed { background: #e0e5ee; }");
-  cancelButton_->setFixedSize(24, 24);
-  cancelButton_->setCursor(Qt::PointingHandCursor);
+  cancelButton_->setToolTip(tr("取消 (Esc)"));
+  cancelButton_->setFixedSize(30, 30);
   durationLabel_ = new QLabel("00:00 / 30:00", toolbar_);
-  durationLabel_->setStyleSheet("font-size: 12px; color: #6a7081;");
   actionButton_ = new QPushButton(toolbar_);
-  actionButton_->setFixedHeight(24);
-  actionButton_->setCursor(Qt::PointingHandCursor);
-  actionButton_->setStyleSheet(
-      "QPushButton { background: #5b73ff; color: white; border: none; border-radius: 6px; padding: "
-      "0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { background: #4862f4; } "
-      "QPushButton:pressed { background: #3f56da; } QPushButton:disabled { background: #b8c1f5; }");
+  actionButton_->setObjectName("captureAction");
   pauseButton_ = new QPushButton(tr("暂停"), toolbar_);
   pauseButton_->setObjectName("pauseRecording");
-  pauseButton_->setCursor(Qt::PointingHandCursor);
-  pauseButton_->setStyleSheet(
-      "QPushButton { border: none; padding: 4px; } QPushButton:hover { color: #455bee; }");
   connect(pauseButton_, &QPushButton::clicked, this, [this] { emit pauseRequested(!paused_); });
   tools_ = new QWidget(toolbar_);
-  tools_->setStyleSheet(
-      "QPushButton { border: none; color: #303643; padding: 4px 7px; border-radius: 4px; }"
-      "QPushButton:checked { color: #425ccc; background: #e7ebff; }"
-      "QPushButton:hover { background: #f0f2fb; } QPushButton:disabled { color: #bbc0cc; }");
   auto* toolsLayout = new QHBoxLayout(tools_);
   toolsLayout->setContentsMargins(0, 0, 0, 0);
   toolsLayout->setSpacing(2);
@@ -136,7 +112,8 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   layout->addWidget(pauseButton_);
   layout->addWidget(tools_);
   layout->addWidget(actionButton_);
-  actionButton_->setObjectName("captureAction");
+  for (auto* button : toolbar_->findChildren<QPushButton*>())
+    button->setCursor(Qt::PointingHandCursor);
   toolbarWindow_->hide();
   connect(cancelButton_, &QPushButton::clicked, this, &ScreenSelectionOverlay::cancel);
   connect(actionButton_, &QPushButton::clicked, this, [this] {
@@ -360,10 +337,19 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
       p.drawEllipse(pt, 5, 5);
   } else {
     p.fillRect(rect(), QColor(0, 0, 0, 105));
+    QFont hintFont = font();
+    hintFont.setPixelSize(15);
+    p.setFont(hintFont);
+    const QString hint = mode_ == Mode::Screenshot
+                             ? tr("Drag to select a screenshot area · Esc to cancel")
+                             : tr("Drag to select a recording area · Esc to cancel");
+    const QSize hintSize(p.fontMetrics().horizontalAdvance(hint) + 32, p.fontMetrics().height() + 16);
+    const QRect badge(QPoint((width() - hintSize.width()) / 2, 20), hintSize);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(24, 28, 40, 240));
+    p.drawRoundedRect(badge, 10, 10);
     p.setPen(Qt::white);
-    p.drawText(QPoint(22, 35), mode_ == Mode::Screenshot
-                                   ? tr("Drag to select a screenshot area · Esc to cancel")
-                                   : tr("Drag to select a recording area · Esc to cancel"));
+    p.drawText(badge, Qt::AlignCenter, hint);
   }
   if (countdownValue_ > 0) {
     const QPoint center = selection_.isNull() ? rect().center() : selection_.center();
@@ -556,34 +542,26 @@ void ScreenSelectionOverlay::updateToolbar() {
   cancelButton_->setVisible(!recording_);
   actionButton_->setEnabled(!starting_);
   durationLabel_->setVisible(mode_ == Mode::Recording);
-  if (mode_ == Mode::Screenshot) {
-    actionButton_->setText(QString());
-    actionButton_->setToolTip(tr("保存并复制 (Enter)"));
-    actionButton_->setIcon(QIcon(":/player-icons/screenshot-copy.svg"));
+  const bool screenshot = mode_ == Mode::Screenshot;
+  const QString action = screenshot ? QStringLiteral("copy")
+                                   : (recording_ ? QStringLiteral("stop") : QStringLiteral("start"));
+  if (actionButton_->property("action").toString() != action) {
+    actionButton_->setProperty("action", action);
+    actionButton_->style()->unpolish(actionButton_);
+    actionButton_->style()->polish(actionButton_);
+    actionButton_->setToolTip(screenshot ? tr("保存并复制 (Enter)") : QString());
     actionButton_->setIconSize(QSize(18, 18));
-    actionButton_->setFixedSize(28, 24);
-    actionButton_->setStyleSheet(
-        "QPushButton { background: transparent; border: none; border-radius: 6px; } "
-        "QPushButton:hover { background: #eef1f7; } QPushButton:pressed { background: #e0e5ee; }");
+    actionButton_->setIcon(QIcon(screenshot ? ":/player-icons/screenshot-copy.svg"
+                                            : (recording_ ? ":/player-icons/stop.svg"
+                                                          : ":/player-icons/play.svg")));
+  }
+  if (screenshot) {
+    actionButton_->setText(QString());
+    actionButton_->setFixedSize(34, 30);
   } else {
-    actionButton_->setIcon(QIcon());
-    actionButton_->setText(starting_
-                               ? tr("Preparing…")
-                               : (recording_ ? tr("■  Stop recording") : tr("▶  Start recording")));
-    // Use an 86×24 minimum button for Chinese labels, but grow only when a
-    // translated label actually needs more room.
-    const int actionWidth =
-        qMax(86, actionButton_->fontMetrics().horizontalAdvance(actionButton_->text()) + 18);
-    actionButton_->setFixedSize(actionWidth, 24);
-    actionButton_->setStyleSheet(
-        recording_
-            ? "QPushButton { background: #ef5a5a; color: white; border: none; border-radius: 6px; "
-              "padding: 0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { "
-              "background: #dd4c4c; } QPushButton:pressed { background: #c63f3f; }"
-            : "QPushButton { background: #5b73ff; color: white; border: none; border-radius: 6px; "
-              "padding: 0 9px; font-size: 12px; font-weight: 600; } QPushButton:hover { "
-              "background: #4862f4; } QPushButton:pressed { background: #3f56da; } "
-              "QPushButton:disabled { background: #b8c1f5; }");
+    actionButton_->setText(starting_ ? tr("Preparing…")
+                                     : (recording_ ? tr("Stop recording") : tr("Start recording")));
+    actionButton_->setFixedSize(qMax(100, actionButton_->sizeHint().width()), 30);
   }
   toolbar_->adjustSize();
   toolbarWindow_->resize(toolbar_->size());

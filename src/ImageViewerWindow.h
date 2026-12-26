@@ -52,6 +52,7 @@ class ImageViewerWindow final : public QWidget {
   void stopMovie();
   void showMovieFrame();
   void updateActions();
+  void updateFileLabel();
   void updateTitle();
   void updateZoomLabel();
   void applyTransform();
@@ -65,6 +66,7 @@ class ImageViewerWindow final : public QWidget {
   QGraphicsView* view_ = nullptr;
   QGraphicsPixmapItem* pixmapItem_ = nullptr;
   QMovie* movie_ = nullptr;
+  QLabel* fileLabel_ = nullptr;
   QLabel* infoLabel_ = nullptr;
   QLabel* zoomLabel_ = nullptr;
   QAction* previousAction_ = nullptr;

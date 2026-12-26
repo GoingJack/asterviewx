@@ -26,6 +26,7 @@ find_package(LibVLC REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindFFmpeg.cmake")
 
 add_library(asterviewx_core STATIC
+  src/AppMenu.h
   src/AppStartup.cpp
   src/AppStartup.h
   src/MediaFiles.cpp
@@ -82,6 +83,21 @@ add_library(asterviewx_core STATIC
 add_executable(asterviewx src/main.cpp resources/player-icons.qrc)
 target_link_libraries(asterviewx PRIVATE asterviewx_core)
 target_include_directories(asterviewx_core PUBLIC src)
+
+# Keep source strings as a fallback on minimal Qt installations.
+find_package(${QT_PACKAGE}LinguistTools QUIET)
+if(TARGET ${QT_PACKAGE}::lrelease)
+  set(translation_source "${CMAKE_CURRENT_SOURCE_DIR}/resources/asterviewx_zh_CN.ts")
+  set(translation_file "${CMAKE_CURRENT_BINARY_DIR}/asterviewx_zh_CN.qm")
+  add_custom_command(OUTPUT "${translation_file}"
+    COMMAND ${QT_PACKAGE}::lrelease "${translation_source}" -qm "${translation_file}"
+    DEPENDS "${translation_source}" VERBATIM)
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aster_translations.qrc"
+    CONTENT [=[<RCC><qresource prefix="/i18n"><file>asterviewx_zh_CN.qm</file></qresource></RCC>]=])
+  target_sources(asterviewx_core PRIVATE "${translation_file}"
+    "${CMAKE_CURRENT_BINARY_DIR}/aster_translations.qrc")
+  target_compile_definitions(asterviewx_core PRIVATE ASTER_TRANSLATIONS)
+endif()
 
 if(APPLE)
   enable_language(OBJCXX)

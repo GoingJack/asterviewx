@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="zh_CN">
+<context>
+  <name>CommonWindow</name>
+  <message><source>Minimize</source><translation>最小化</translation></message>
+  <message><source>Maximize</source><translation>最大化</translation></message>
+  <message><source>Restore</source><translation>还原</translation></message>
+  <message><source>Close</source><translation>关闭</translation></message>
+</context>
+<context>
+  <name>PlaylistPanel</name>
+  <message><source>Videos</source><translation>视频</translation></message>
+  <message><source>Images</source><translation>图片</translation></message>
+  <message><source>All</source><translation>全部</translation></message>
+  <message><source>Favorites</source><translation>收藏</translation></message>
+  <message><source>Folders</source><translation>文件夹</translation></message>
+  <message><source>Recordings</source><translation>录屏</translation></message>
+  <message><source>Screenshots</source><translation>截图</translation></message>
+  <message><source>Close playlist</source><translation>关闭媒体库</translation></message>
+  <message><source>Search files</source><translation>搜索文件</translation></message>
+  <message><source>Default</source><translation>默认排序</translation></message>
+  <message><source>Name A–Z</source><translation>名称升序</translation></message>
+  <message><source>Name Z–A</source><translation>名称降序</translation></message>
+  <message><source>Newest</source><translation>最新优先</translation></message>
+  <message><source>Oldest</source><translation>最早优先</translation></message>
+  <message><source>Sort the current view</source><translation>排序方式</translation></message>
+  <message><source>File missing</source><translation>文件已丢失</translation></message>
+  <message><source>Add files</source><translation>添加文件</translation></message>
+  <message><source>Add folder</source><translation>添加文件夹</translation></message>
+  <message><source>Remove selected</source><translation>从列表移除选中项</translation></message>
+  <message><source>Playback order</source><translation>播放顺序</translation></message>
+  <message><source>Play in order</source><translation>顺序播放</translation></message>
+  <message><source>Repeat one</source><translation>单个循环</translation></message>
+  <message><source>Repeat all</source><translation>列表循环</translation></message>
+  <message><source>Shuffle</source><translation>随机播放</translation></message>
+  <message><source>Clear list</source><translation>清空列表</translation></message>
+  <message><source>Only available in the full list</source><translation>返回全部并清空搜索后可用</translation></message>
+  <message><source>Open</source><translation>打开</translation></message>
+  <message><source>Play</source><translation>播放</translation></message>
+  <message><source>Remove from Favorites</source><translation>取消收藏</translation></message>
+  <message><source>Add to Favorites</source><translation>添加到收藏</translation></message>
+  <message><source>Remove</source><translation>从列表移除</translation></message>
+  <message><source>Copy file path</source><translation>复制文件路径</translation></message>
+  <message><source>Show in folder</source><translation>在文件夹中显示</translation></message>
+  <message><source>No matching files</source><translation>没有匹配的文件</translation></message>
+  <message><source>No favorites yet</source><translation>暂无收藏</translation></message>
+  <message><source>No screenshots yet</source><translation>暂无截图</translation></message>
+  <message><source>No recordings yet</source><translation>暂无录屏</translation></message>
+  <message><source>No images yet</source><translation>暂无图片</translation></message>
+  <message><source>No videos yet</source><translation>暂无视频</translation></message>
+</context>
+<context>
+  <name>PlaylistModel</name>
+  <message><source>File missing</source><translation>文件已丢失</translation></message>
+</context>
+<context>
+  <name>ImageViewerWindow</name>
+  <message><source>Images (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>图片 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
+  <message><source>Previous image</source><translation>上一张</translation></message>
+  <message><source>Next image</source><translation>下一张</translation></message>
+  <message><source>Zoom out</source><translation>缩小</translation></message>
+  <message><source>Zoom in</source><translation>放大</translation></message>
+  <message><source>Fit to window</source><translation>适应窗口</translation></message>
+  <message><source>Actual size</source><translation>实际大小</translation></message>
+  <message><source>Rotate left</source><translation>向左旋转</translation></message>
+  <message><source>Rotate right</source><translation>向右旋转</translation></message>
+  <message><source>Copy image</source><translation>复制图片</translation></message>
+  <message><source>Save a copy of the original</source><translation>另存原图</translation></message>
+  <message><source>Export rotated image or current GIF frame…</source><translation>导出旋转后的图片或 GIF 当前帧…</translation></message>
+  <message><source>Open images</source><translation>打开图片</translation></message>
+  <message><source>Media list</source><translation>媒体库</translation></message>
+  <message><source>Save original image</source><translation>另存原图</translation></message>
+  <message><source>Original (*.%1)</source><translation>原始格式 (*.%1)</translation></message>
+  <message><source>Save original</source><translation>另存原图</translation></message>
+  <message><source>Use Export to change the image format.</source><translation>请使用“导出”更改图片格式。</translation></message>
+  <message><source>Export current image</source><translation>导出当前图片</translation></message>
+  <message><source>Export image</source><translation>导出图片</translation></message>
+  <message><source>Open image</source><translation>打开图片</translation></message>
+  <message><source>Outside current filter</source><translation>不在当前筛选结果中</translation></message>
+</context>
+<context>
+  <name>ScreenSelectionOverlay</name>
+  <message><source>Drag to select a screenshot area · Esc to cancel</source><translation>拖动选择截图区域，按 Esc 取消</translation></message>
+  <message><source>Drag to select a recording area · Esc to cancel</source><translation>拖动选择录屏区域，按 Esc 取消</translation></message>
+  <message><source>Preparing…</source><translation>准备中…</translation></message>
+  <message><source>Stop recording</source><translation>停止录制</translation></message>
+  <message><source>Start recording</source><translation>开始录制</translation></message>
+</context>
+<context>
+  <name>MainWindow</name>
+  <message><source>Media files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;Video files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;Image files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>媒体文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;视频文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;图片文件 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
+  <message><source>Previous video</source><translation>上一个视频</translation></message>
+  <message><source>Next video</source><translation>下一个视频</translation></message>
+  <message><source>Play</source><translation>播放</translation></message>
+  <message><source>Pause</source><translation>暂停</translation></message>
+  <message><source>Mute</source><translation>静音</translation></message>
+  <message><source>Unmute</source><translation>取消静音</translation></message>
+  <message><source>Record screen</source><translation>录屏</translation></message>
+  <message><source>Stop screen recording</source><translation>停止录屏</translation></message>
+  <message><source>Media list</source><translation>媒体库</translation></message>
+  <message><source>Playback position</source><translation>播放进度</translation></message>
+  <message><source>Volume</source><translation>音量</translation></message>
+  <message><source>Volume: %1%</source><translation>音量 %1%</translation></message>
+  <message><source>Auto play</source><translation>自动播放</translation></message>
+  <message><source>Speed unavailable</source><translation>当前无法调整倍速</translation></message>
+  <message><source>GIF saved: %1</source><translation>动图已保存到 %1</translation></message>
+  <message><source>Recording saved: %1</source><translation>录屏已保存到 %1</translation></message>
+  <message><source>Screen recording</source><translation>录屏</translation></message>
+  <message><source>Screenshot</source><translation>截图</translation></message>
+  <message><source>Open media</source><translation>打开媒体</translation></message>
+  <message><source>Add image folder</source><translation>添加图片文件夹</translation></message>
+  <message><source>Add video folder</source><translation>添加视频文件夹</translation></message>
+  <message><source>%1 — AsterViewX Image Viewer</source><translation>%1 — AsterViewX 图片查看器</translation></message>
+  <message><source>Frame not ready</source><translation>画面加载中</translation></message>
+  <message><source>Frame copied</source><translation>当前画面已复制</translation></message>
+  <message><source>Save snapshot</source><translation>保存当前画面</translation></message>
+  <message><source>Snapshot</source><translation>视频截图</translation></message>
+  <message><source>Save video as</source><translation>视频另存为</translation></message>
+  <message><source>Save video</source><translation>保存视频</translation></message>
+  <message><source>Select a video first</source><translation>请先选择一个视频</translation></message>
+  <message><source>Subtitle: %1</source><translation>字幕 %1</translation></message>
+  <message><source>Playback speed · %1×</source><translation>播放速度 · %1×</translation></message>
+  <message><source>Jump</source><translation>跳转</translation></message>
+  <message><source>Back 10 seconds&#9;Shift+←</source><translation>后退 10 秒&#9;Shift+←</translation></message>
+  <message><source>Forward 10 seconds&#9;Shift+→</source><translation>前进 10 秒&#9;Shift+→</translation></message>
+  <message><source>Subtitles</source><translation>字幕</translation></message>
+  <message><source>Audio track</source><translation>音轨</translation></message>
+  <message><source>Track unavailable</source><translation>当前轨道不可用</translation></message>
+  <message><source>No tracks loaded</source><translation>暂无可用轨道</translation></message>
+  <message><source>Load subtitle file…</source><translation>加载外挂字幕…</translation></message>
+  <message><source>Load subtitle</source><translation>加载字幕</translation></message>
+  <message><source>Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.idx)</source><translation>字幕 (*.srt *.ass *.ssa *.vtt *.sub *.idx)</translation></message>
+  <message><source>Screenshot saved and copied to clipboard</source><translation>截图已保存并复制到剪贴板</translation></message>
+  <message><source>Play / Pause&#9;Space</source><translation>播放 / 暂停&#9;空格</translation></message>
+  <message><source>Previous frame&#9;D</source><translation>上一帧&#9;D</translation></message>
+  <message><source>Next frame&#9;F</source><translation>下一帧&#9;F</translation></message>
+  <message><source>Stop</source><translation>停止</translation></message>
+  <message><source>Open media…&#9;%1</source><translation>打开文件…&#9;%1</translation></message>
+  <message><source>Open folder…</source><translation>打开文件夹…</translation></message>
+  <message><source>Capture to clipboard</source><translation>复制当前画面</translation></message>
+  <message><source>Save snapshot…</source><translation>保存当前画面…</translation></message>
+  <message><source>Record screen…</source><translation>录屏…</translation></message>
+  <message><source>Take screenshot&#9;%1</source><translation>截图&#9;%1</translation></message>
+  <message><source>Screenshot shortcut…</source><translation>截图快捷键…</translation></message>
+  <message><source>Copy video file</source><translation>复制视频文件</translation></message>
+  <message><source>Save video as…</source><translation>视频另存为…</translation></message>
+  <message><source>Open with system player</source><translation>使用系统播放器打开</translation></message>
+  <message><source>Current video</source><translation>当前视频</translation></message>
+  <message><source>Display</source><translation>显示设置</translation></message>
+  <message><source>Video renderer</source><translation>视频渲染器</translation></message>
+  <message><source>VLC native</source><translation>VLC 原生</translation></message>
+  <message><source>Show FPS</source><translation>显示帧率</translation></message>
+  <message><source>Show video information</source><translation>显示视频信息</translation></message>
+  <message><source>Exit full screen</source><translation>退出全屏</translation></message>
+  <message><source>Full screen</source><translation>全屏</translation></message>
+  <message><source>Path: %1</source><translation>路径　%1</translation></message>
+  <message><source>File size: %1</source><translation>大小　%1</translation></message>
+  <message><source>Reading video information…</source><translation>正在读取视频信息…</translation></message>
+  <message><source>Resolution: %1 × %2</source><translation>分辨率　%1 × %2</translation></message>
+  <message><source>Frame rate: %1 FPS</source><translation>帧率　%1 FPS</translation></message>
+  <message><source>Codec: %1</source><translation>编码　%1</translation></message>
+  <message><source>Pixel format: %1</source><translation>像素格式　%1</translation></message>
+  <message><source>Bit rate: %1 Mbps</source><translation>码率　%1 Mbps</translation></message>
+  <message><source>Duration: %1</source><translation>时长　%1</translation></message>
+  <message><source>Load failed</source><translation>加载失败</translation></message>
+  <message><source>Playback error</source><translation>播放失败</translation></message>
+  <message><source>Screenshot shortcut in use. Available inside AsterViewX only.</source><translation>截图快捷键已被占用，仅在 AsterViewX 内可用。</translation></message>
+  <message><source>OpenGL unavailable. Using VLC native video.</source><translation>OpenGL 不可用，已切换到 VLC 原生渲染。</translation></message>
+  <message><source>Unable to load preview: %1 (%2)</source><translation>无法预览 %1（%2）</translation></message>
+  <message><source>Removed missing image: %1</source><translation>已从列表移除找不到的图片 %1</translation></message>
+  <message><source>Removed missing video: %1</source><translation>已从列表移除找不到的视频 %1</translation></message>
+  <message><source>Could not load the selected subtitle.</source><translation>无法加载所选字幕。</translation></message>
+  <message><source>No OpenGL frames received. Using VLC native video.</source><translation>未收到 OpenGL 画面，已切换到 VLC 原生渲染。</translation></message>
+  <message><source>No video output. Playback stopped.</source><translation>未收到视频画面，播放已停止。</translation></message>
+  <message><source>Unable to open with the system player</source><translation>无法使用系统播放器打开</translation></message>
+  <message><source>Unable to load the subtitle</source><translation>无法加载字幕</translation></message>
+  <message><source>Unable to capture the selected screen.</source><translation>无法截取所选屏幕。</translation></message>
+  <message><source>Unable to create the recordings folder.</source><translation>无法创建录屏文件夹。</translation></message>
+  <message><source>At least 512 MB of free disk space is required to start recording.</source><translation>开始录制需要至少 512 MB 可用磁盘空间。</translation></message>
+  <message><source>Unable to start screen recording.</source><translation>无法开始录屏。</translation></message>
+  <message><source>Unable to create the screenshot folder.</source><translation>无法创建截图文件夹。</translation></message>
+</context>
+</TS>
