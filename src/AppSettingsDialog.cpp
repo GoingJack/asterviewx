@@ -447,6 +447,10 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   save->setDefault(true);
   root->addWidget(actions);
 
+  // Measure all four actions before fill() hides the restart button. On some
+  // platforms the translated footer is wider than the language selector.
+  actions->ensurePolished();
+  actions->setMinimumWidth(actions->sizeHint().width());
   fill(settings_->values());
   connect(reset, &QPushButton::clicked, this, [this] { fill({}); });
   connect(actions, &QDialogButtonBox::rejected, this, &QDialog::reject);

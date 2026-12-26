@@ -993,6 +993,7 @@ class MediaTests final : public QObject {
       dialog.setAttribute(Qt::WA_ShowWithoutActivating);
       dialog.show();
       QApplication::processEvents();
+      const auto initialWidth = dialog.width();
       const auto row = system->geometry();
       for (const auto* name : {"languageSystem", "languageChinese", "languageEnglish"}) {
         const auto* option = button(name);
@@ -1005,6 +1006,7 @@ class MediaTests final : public QObject {
       QCOMPARE(restart->isHidden(), settings.values().language != target);
       other->click();
       QApplication::processEvents();
+      QCOMPARE(dialog.width(), initialWidth);
       QCOMPARE(system->geometry(), row);
       QVERIFY(other->isChecked() && !other->icon().isNull());
       QVERIFY(!system->isChecked() && system->icon().isNull());
