@@ -48,10 +48,10 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/windows.ps1
 
-      - name: Cache macOS FFmpeg SDK
+      - name: Restore macOS FFmpeg SDK
         if: runner.os == 'macOS'
         id: ffmpeg
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: third_party/ffmpeg
           key: macos-15-arm64-13.0-${{ hashFiles('scripts/build-ffmpeg-macos.sh') }}
@@ -66,6 +66,13 @@ jobs:
           test "$(uname -m)" = arm64
           brew install meson ninja pkgconf
           ./scripts/build-ffmpeg-macos.sh
+
+      - name: Save macOS FFmpeg SDK
+        if: runner.os == 'macOS' && steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/ffmpeg
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
 
       - name: Build, sign and test macOS archive
         if: runner.os == 'macOS'

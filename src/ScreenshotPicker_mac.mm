@@ -38,8 +38,8 @@ QVector<QRect> ScreenshotPicker::accessibleControls(quintptr handle, QPoint poin
   CGPoint p{};
   CGSize s{};
   if (pos && size && CFGetTypeID(pos) == AXValueGetTypeID() && CFGetTypeID(size) == AXValueGetTypeID() &&
-      AXValueGetValue(static_cast<AXValueRef>(pos), kAXValueCGPointType, &p) &&
-      AXValueGetValue(static_cast<AXValueRef>(size), kAXValueCGSizeType, &s))
+      AXValueGetValue(static_cast<AXValueRef>(pos), kAXValueTypeCGPoint, &p) &&
+      AXValueGetValue(static_cast<AXValueRef>(size), kAXValueTypeCGSize, &s))
     result.append(QRect(qRound(p.x), qRound(p.y), qRound(s.width), qRound(s.height)));
   if (pos) CFRelease(pos);
   if (size) CFRelease(size);

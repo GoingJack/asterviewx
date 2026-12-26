@@ -12,7 +12,7 @@ for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "VLC_PLUGIN_PATH",
             "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "LD_LIBRARY_PATH"):
     env.pop(key, None)
 if sys.platform == "win32":
-    system = Path(env["SystemRoot"])
+    system = Path(os.environ["SystemRoot"])
     env["PATH"] = os.pathsep.join(map(str, (system / "System32", system)))
 
 # A successful second launch means the first window's event loop responded.
