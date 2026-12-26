@@ -11,8 +11,8 @@ auto reply(T* value) {
   return std::unique_ptr<T, decltype(&std::free)>(value, &std::free);
 }
 
-QVector<ScreenshotPicker::Window> children(xcb_connection_t* c, xcb_window_t root,
-                                           xcb_window_t parent) {
+QVector<ScreenshotPicker::Window> visibleChildWindows(xcb_connection_t* c, xcb_window_t root,
+                                                      xcb_window_t parent) {
   QVector<ScreenshotPicker::Window> result;
   auto tree = reply(xcb_query_tree_reply(c, xcb_query_tree(c, parent), nullptr));
   if (!tree) return result;
@@ -46,7 +46,7 @@ void ScreenshotPicker::captureWindows(QScreen* screen) {
   int index = 0;
   auto* c = xcb_connect(nullptr, &index);
   const auto root = rootOf(c, index);
-  if (root) windows_ = children(c, root, root);
+  if (root) windows_ = visibleChildWindows(c, root, root);
   if (c) xcb_disconnect(c);
 }
 
@@ -56,7 +56,7 @@ QVector<QRect> ScreenshotPicker::accessibleControls(quintptr handle, QPoint poin
   auto* c = xcb_connect(nullptr, &index);
   const auto root = rootOf(c, index);
   for (int depth = 0; root && handle && depth < 16; ++depth) {
-    const auto list = children(c, root, static_cast<xcb_window_t>(handle));
+    const auto list = visibleChildWindows(c, root, static_cast<xcb_window_t>(handle));
     handle = 0;
     for (const auto& child : list) {
       if (!child.bounds.contains(point)) continue;
