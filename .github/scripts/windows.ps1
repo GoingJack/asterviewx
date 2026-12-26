@@ -42,7 +42,9 @@ New-Item -ItemType Directory -Path 'packages' -Force | Out-Null
 $archive = Join-Path $PWD 'packages\AsterViewX-windows-x64.zip'
 Push-Location 'dist'
 try {
-  7z a -tzip -mx=5 $archive AsterViewX -bso0
+  # The FFmpeg CLI uses these three libraries to create test media. The player does not.
+  7z a -tzip -mx=5 $archive AsterViewX -bso0 `
+    '-x!AsterViewX\avdevice-*.dll' '-x!AsterViewX\avfilter-*.dll' '-x!AsterViewX\postproc-*.dll'
   if ($LASTEXITCODE -ne 0) { throw 'ZIP creation failed' }
 } finally {
   Pop-Location
