@@ -86,6 +86,7 @@ if [ -e "$output_app" ]; then
   esac
 fi
 ditto "$source_app" "$output_app"
+cp "$project_dir/docs/THIRD_PARTY.md" "$output_app/Contents/Resources/"
 
 # Deploy Qt frameworks and its required platform/image plugins first.
 "$macdeployqt" "$output_app" -always-overwrite

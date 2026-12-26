@@ -83,10 +83,14 @@ bool VideoEngine::ensureInstance() {
     const QDir runtime(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_MACOS
     const auto bundled = runtime.absoluteFilePath("../PlugIns/vlc");
+    // The official macOS VLC bundle keeps its plugins in a flat directory.
+    const bool hasPlugins = QDir(bundled).exists("libdummy_plugin.dylib") ||
+                            QDir(bundled).exists("codec");
 #else
     const auto bundled = runtime.absoluteFilePath("plugins");
+    const bool hasPlugins = QFileInfo(QDir(bundled).filePath("codec")).isDir();
 #endif
-    if (QFileInfo(QDir(bundled).filePath("codec")).isDir()) {
+    if (hasPlugins) {
       qputenv("VLC_PLUGIN_PATH", QDir::cleanPath(bundled).toUtf8());
     }
 #ifdef ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH
