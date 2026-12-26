@@ -5,6 +5,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cstring>
 
 namespace {
 
@@ -67,6 +68,7 @@ YuvOpenGLWidget::YuvOpenGLWidget(QWidget* parent)
 }
 
 YuvOpenGLWidget::~YuvOpenGLWidget() {
+  if (!isValid()) return;
   makeCurrent();
   destroyTextures();
   vertexBuffer_.destroy();
@@ -91,6 +93,15 @@ void YuvOpenGLWidget::clearFrame() {
   update();
 }
 
+void YuvOpenGLWidget::showEvent(QShowEvent* event) {
+  QOpenGLWidget::showEvent(event);
+  // A missing context prevents initializeGL (and shader diagnostics) from
+  // running at all. Give Qt a chance to create the native surface first.
+  QTimer::singleShot(200, this, [this] {
+    if (isVisible() && !isValid()) emit initializationFailed();
+  });
+}
+
 void YuvOpenGLWidget::initializeGL() {
   initializeOpenGLFunctions();
   const QSurfaceFormat format = context()->format();
@@ -100,8 +111,10 @@ void YuvOpenGLWidget::initializeGL() {
   glDisable(GL_DEPTH_TEST);
   glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 
-  vertexBuffer_.create();
-  vertexBuffer_.bind();
+  if (!vertexBuffer_.create() || !vertexBuffer_.bind()) {
+    emit initializationFailed();
+    return;
+  }
   vertexBuffer_.allocate(kVertices, sizeof(kVertices));
   initializeShader();
 }
@@ -120,7 +133,7 @@ void YuvOpenGLWidget::paintGL() {
 
   glViewport(0, 0, width() * devicePixelRatioF(), height() * devicePixelRatioF());
   glClear(GL_COLOR_BUFFER_BIT);
-  if (!nextFrame || nextFrame->size.isEmpty()) return;
+  if (!shader_.isLinked() || !nextFrame || nextFrame->size.isEmpty()) return;
 
   if (textureSize_ != nextFrame->size || textures_[0] == 0) {
     initializeTextures(nextFrame->size);
@@ -129,7 +142,6 @@ void YuvOpenGLWidget::paintGL() {
   shader_.bind();
   vertexBuffer_.bind();
   for (int i = 0; i < 3; ++i) uploadPlane(i, *nextFrame);
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 
   const QRect viewport = fittedViewport(nextFrame->size);
   const qreal ratio = devicePixelRatioF();
@@ -147,7 +159,9 @@ void YuvOpenGLWidget::initializeShader() {
   if (!shader_.addShaderFromSourceCode(QOpenGLShader::Vertex, kVertexShader) ||
       !shader_.addShaderFromSourceCode(QOpenGLShader::Fragment, kFragmentShader) ||
       !shader_.link()) {
-    qFatal("YUV shader initialization failed: %s", qPrintable(shader_.log()));
+    qWarning("YUV shader initialization failed: %s", qPrintable(shader_.log()));
+    emit initializationFailed();
+    return;
   }
   shader_.bind();
   shader_.setUniformValue("textureY", 0);
@@ -208,7 +222,6 @@ void YuvOpenGLWidget::uploadPlane(int index, const VideoFrame& frame) {
   glActiveTexture(GL_TEXTURE0 + index);
   glBindTexture(GL_TEXTURE_2D, textures_[index]);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
   glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size.width(), size.height(), planeFormat_,
                   GL_UNSIGNED_BYTE, pixels);
 }

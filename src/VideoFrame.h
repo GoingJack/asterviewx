@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QMetaType>
+#include <QImage>
 #include <QSize>
 
 #include <cstdint>
@@ -11,7 +12,9 @@
 
 struct VideoFrame {
   std::uint64_t generation = 0;
+  qint64 presentationUs = -1;
   QSize size;
+  QImage toImage() const;
   std::array<QByteArray, 3> planes;
   std::array<unsigned, 3> pitches{};
   std::array<unsigned, 3> lines{};

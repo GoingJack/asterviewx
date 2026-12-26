@@ -40,7 +40,8 @@ QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid() || index.row() < 0 || index.row() >= items_.size()) return {};
   const Item& item = items_[index.row()];
   const QFileInfo info(item.filePath);
-  const bool missing = !info.exists();
+  const bool missing = (role == MissingRole || role == Qt::DisplayRole ||
+                        role == Qt::ForegroundRole) && !info.exists();
   switch (role) {
     case Qt::DisplayRole:
       return QStringLiteral("%1%2\n%3")
@@ -239,6 +240,7 @@ int PlaylistModel::prependFiles(const QStringList& files, bool keepMissing,
   if (currentIndex_ >= 0) currentIndex_ += additions.size();
   endInsertRows();
   if (currentIndex_ < 0) setCurrentIndex(0);
+  else emit currentIndexChanged(currentIndex_);
   return 0;
 }
 

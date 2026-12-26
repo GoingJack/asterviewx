@@ -4,7 +4,7 @@
 
 #include <memory>
 
-// Small FFmpeg-backed GIF muxer used by both platform capture backends. Frames
+// Small FFmpeg-backed GIF muxer shared by the platform capture backends. Frames
 // are supplied in the native BGRA format emitted by the desktop capture APIs.
 class GifEncoder final {
  public:
@@ -16,7 +16,7 @@ class GifEncoder final {
 
   bool isReady() const;
   QString error() const;
-  bool appendBgraFrame(const unsigned char* data, int bytesPerLine);
+  bool appendBgraFrame(const unsigned char* data, int bytesPerLine, qint64 tick = -1);
   bool finish();
 
  private:

@@ -1,497 +1,421 @@
-#include "ScreenRecorderService.h"
-#include "GifEncoder.h"
-
 #import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
-#include <QMetaObject>
-#include <QByteArray>
+#include "ScreenCaptureSource.h"
+
 #include <QGuiApplication>
 #include <QScreen>
-#include <QUrl>
-#include <QtMath>
 
 #include <algorithm>
-#include <chrono>
-#include <condition_variable>
+#include <cmath>
 #include <cstring>
 #include <mutex>
-#include <thread>
 
 namespace {
+
 CGDirectDisplayID displayForScreen(QScreen* screen) {
-  // Qt does not expose a stable CGDirectDisplayID. Match the primary screen
-  // directly and otherwise use the display whose physical bounds best match.
-  if (!screen || screen == QGuiApplication::primaryScreen()) return CGMainDisplayID();
-  CGDirectDisplayID displays[32] = {};
+  if (screen == QGuiApplication::primaryScreen()) return CGMainDisplayID();
+  // Both Qt and CoreGraphics place the origin at the primary display's
+  // top-left. Match the origin, even for two identical Retina panels.
+  CGDirectDisplayID displays[32]{};
   uint32_t count = 0;
   CGGetActiveDisplayList(32, displays, &count);
-  const QSize wanted = screen->size() * screen->devicePixelRatio();
   for (uint32_t i = 0; i < count; ++i) {
     const CGRect bounds = CGDisplayBounds(displays[i]);
-    if (qRound(bounds.size.width) == wanted.width() &&
-        qRound(bounds.size.height) == wanted.height()) return displays[i];
+    if (QPoint(qRound(bounds.origin.x), qRound(bounds.origin.y)) == screen->geometry().topLeft())
+      return displays[i];
   }
-  return CGMainDisplayID();
+  return kCGNullDirectDisplay;
 }
+
+CGWindowID windowNumber(WId id) {
+  if (!id) return kCGNullWindowID;
+  NSView* view = (__bridge NSView*)reinterpret_cast<void*>(id);
+  return view.window ? CGWindowID(view.window.windowNumber) : kCGNullWindowID;
+}
+
+QString errorMessage(NSError* error, const QString& fallback) {
+  return error ? QString::fromUtf8(error.localizedDescription.UTF8String) : fallback;
+}
+
+bool waitFor(dispatch_semaphore_t signal, int seconds = 10) {
+  return dispatch_semaphore_wait(signal,
+                                 dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC)) == 0;
+}
+
+// The delegate owns a shared state so even a late asynchronous completion
+// after a timeout cannot access a destroyed capture worker.
+struct AppleSamples {
+  std::mutex mutex;
+  QImage latest;
+  std::vector<AudioBlock> audio;
+  QString error;
+  QRect crop;
+  bool closed = false;
+
+  void fail(const QString& reason) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!closed && error.isEmpty()) error = reason;
+  }
+
+  void submitVideo(CMSampleBufferRef sample) {
+    CVPixelBufferRef pixels = CMSampleBufferGetImageBuffer(sample);
+    if (!pixels) return;
+    if (CVPixelBufferGetPixelFormatType(pixels) != kCVPixelFormatType_32BGRA ||
+        int(CVPixelBufferGetWidth(pixels)) <= crop.right() ||
+        int(CVPixelBufferGetHeight(pixels)) <= crop.bottom()) {
+      fail(QObject::tr("The display resolution changed during recording."));
+      return;
+    }
+    if (CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+      return;
+    const auto* data = static_cast<const uchar*>(CVPixelBufferGetBaseAddress(pixels));
+    const auto stride = CVPixelBufferGetBytesPerRow(pixels);
+    QImage frame;
+    if (data) {
+      frame = QImage(data + crop.y() * stride + crop.x() * 4, crop.width(), crop.height(),
+                     int(stride), QImage::Format_RGB32)
+                  .copy();
+    }
+    CVPixelBufferUnlockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly);
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!closed && !frame.isNull()) latest = std::move(frame);
+  }
+
+  void submitAudio(CMSampleBufferRef sample, AudioBlock::Input input) {
+    const auto* format = CMSampleBufferGetFormatDescription(sample);
+    const auto* desc = format ? CMAudioFormatDescriptionGetStreamBasicDescription(format) : nullptr;
+    const int frames = int(CMSampleBufferGetNumSamples(sample));
+    if (frames <= 0) return;
+    const auto unsupported =
+        QObject::tr("Unsupported audio input. Check the input format or disable audio.");
+    if (!desc || desc->mFormatID != kAudioFormatLinearPCM || !desc->mChannelsPerFrame ||
+        desc->mSampleRate <= 0 || desc->mBytesPerFrame == 0 ||
+        (desc->mFormatFlags & kAudioFormatFlagIsBigEndian)) {
+      fail(unsupported);
+      return;
+    }
+    const bool floating = desc->mFormatFlags & kAudioFormatFlagIsFloat;
+    const bool planar = desc->mFormatFlags & kAudioFormatFlagIsNonInterleaved;
+    const int bits = int(desc->mBitsPerChannel);
+    if (floating ? bits != 32
+                 : (!(desc->mFormatFlags & kAudioFormatFlagIsSignedInteger) ||
+                    (bits != 16 && bits != 32))) {
+      fail(unsupported);
+      return;
+    }
+    const int channels = int(desc->mChannelsPerFrame);
+    const size_t size = sizeof(AudioBufferList) + sizeof(AudioBuffer) * (channels - 1);
+    std::vector<uchar> storage(size);
+    auto* list = reinterpret_cast<AudioBufferList*>(storage.data());
+    CMBlockBufferRef memory = nullptr;
+    const OSStatus result = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+        sample, nullptr, list, size, kCFAllocatorDefault, kCFAllocatorDefault,
+        kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, &memory);
+    if (result != noErr || list->mNumberBuffers < unsigned(planar ? channels : 1)) {
+      if (memory) CFRelease(memory);
+      fail(unsupported);
+      return;
+    }
+
+    AudioBlock block;
+    block.input = input;
+    block.sampleRate = qRound(desc->mSampleRate);
+    block.stereo.resize(size_t(frames) * 2);
+    const auto pts = CMSampleBufferGetPresentationTimeStamp(sample);
+    const auto now = CMClockGetTime(CMClockGetHostTimeClock());
+    const double lag = CMTimeGetSeconds(CMTimeSubtract(now, pts));
+    // ScreenCaptureKit and the default AVCaptureSession use host time. Some
+    // USB interfaces use another clock; fall back to the packet duration.
+    const double delay =
+        std::isfinite(lag) && lag >= 0 && lag < 2 ? lag : double(frames) / block.sampleRate;
+    block.startUs = captureTimeUs() - qRound64(delay * 1000000);
+    for (int ch = 0; ch < 2; ++ch) {
+      const int channel = std::min(ch, channels - 1);
+      const auto& buffer = list->mBuffers[planar ? channel : 0];
+      const size_t stride = desc->mBytesPerFrame;
+      const size_t offset = planar ? 0 : channel * (bits / 8);
+      if (!buffer.mData || buffer.mDataByteSize < frames * stride || offset + bits / 8 > stride) {
+        if (memory) CFRelease(memory);
+        fail(unsupported);
+        return;
+      }
+      const auto* data = static_cast<const uchar*>(buffer.mData) + offset;
+      for (int i = 0; i < frames; ++i) {
+        auto& value = block.stereo[i * 2 + ch];
+        const auto* src = data + i * stride;
+        if (floating) {
+          std::memcpy(&value, src, sizeof(value));
+        } else if (bits == 16) {
+          int16_t v;
+          std::memcpy(&v, src, sizeof(v));
+          value = v / 32768.0f;
+        } else {
+          int32_t v;
+          std::memcpy(&v, src, sizeof(v));
+          value = v / 2147483648.0f;
+        }
+      }
+    }
+    if (memory) CFRelease(memory);
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!closed && audio.size() < 512) audio.push_back(std::move(block));
+  }
+};
 }  // namespace
 
-@interface AsterViewXScreenRecorderDelegate
-    : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate, SCStreamOutput, SCStreamDelegate>
-@property(nonatomic, assign) void* context;
+@interface AsterScreenDelegate
+    : NSObject <SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate> {
+ @public
+  std::shared_ptr<AppleSamples> samples;
+}
 @end
 
-class ScreenRecorderImpl {
- public:
-  explicit ScreenRecorderImpl(ScreenRecorderService* service) : service(service) {}
-  ~ScreenRecorderImpl() { stop(true); }
+@implementation AsterScreenDelegate
+- (void)stream:(SCStream*)stream didStopWithError:(NSError*)error {
+  samples->fail(errorMessage(error, QObject::tr("Screen capture was interrupted.")));
+}
 
-  bool requestPermission(QString* error) {
-    if (@available(macOS 10.15, *)) {
-      if (CGPreflightScreenCaptureAccess()) return true;
-      CGRequestScreenCaptureAccess();
-    }
-    if (error) *error = QObject::tr("Allow screen recording in System Settings, then try again.");
-    return false;
-  }
-
-  bool start(QScreen* screen, const QRect& logicalRect, const QString& path, int fps,
-             bool showCursor, WId excludedOverlayWindow) {
-    if (state != ScreenRecorderService::State::Stopped) return false;
-    if (!requestPermission(nullptr)) return false;
-
-    outputPath = path;
-    gifRecording = outputPath.endsWith(".gif", Qt::CaseInsensitive);
-    const CGDirectDisplayID displayId = displayForScreen(screen);
-    fps_ = qBound(1, fps, 60);
-    logicalCropRect = logicalRect;
-    logicalDisplaySize = screen ? screen->size() : logicalRect.size();
-    queue = dispatch_queue_create("com.asterviewx.screen-recorder", DISPATCH_QUEUE_SERIAL);
-    delegate = [[AsterViewXScreenRecorderDelegate alloc] init];
-    delegate.context = this;
-    overlayWindowNumber = 0;
-    NSView* overlayView = reinterpret_cast<NSView*>(excludedOverlayWindow);
-    if (overlayView.window) overlayWindowNumber = overlayView.window.windowNumber;
-    state = ScreenRecorderService::State::Starting;
-    cancelled = false;
-    failureReported = false;
-    captureWithScreenCaptureKit(displayId, fps_, showCursor);
-    return true;
-  }
-
-  void captureWithScreenCaptureKit(CGDirectDisplayID displayId, int fps, bool showCursor) {
-    if (@available(macOS 12.3, *)) {
-      [SCShareableContent getShareableContentExcludingDesktopWindows:NO
-                                               onScreenWindowsOnly:NO
-                                                 completionHandler:^(SCShareableContent* content, NSError* error) {
-        if (state != ScreenRecorderService::State::Starting) return;
-        if (error || !content) { failAndCleanup(QObject::tr("Unable to enumerate display capture sources.")); return; }
-        SCDisplay* selectedDisplay = nil;
-        for (SCDisplay* display in content.displays) if (display.displayID == displayId) { selectedDisplay = display; break; }
-        if (!selectedDisplay) { failAndCleanup(QObject::tr("The selected display is no longer available.")); return; }
-        NSMutableArray<SCWindow*>* excluded = [NSMutableArray array];
-        for (SCWindow* window in content.windows) if (window.windowID == overlayWindowNumber) [excluded addObject:window];
-        SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:selectedDisplay excludingWindows:excluded];
-        streamConfiguration = [[SCStreamConfiguration alloc] init];
-        // Use CGDisplayMode's physical pixel
-        // dimensions. SCDisplay's dimensions are not consistent across all
-        // Retina/macOS combinations, so use the same source of truth here.
-        CGDisplayModeRef displayMode = CGDisplayCopyDisplayMode(displayId);
-        streamConfiguration.width = CGDisplayModeGetPixelWidth(displayMode);
-        streamConfiguration.height = CGDisplayModeGetPixelHeight(displayMode);
-        CGDisplayModeRelease(displayMode);
-        // Keep the capture surface in NV12
-        // and feed it directly to the hardware H.264 pipeline, instead of
-        // converting BGRA on every frame.
-        streamConfiguration.pixelFormat = gifRecording
-            ? kCVPixelFormatType_32BGRA
-            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-        streamConfiguration.showsCursor = showCursor;
-        streamConfiguration.minimumFrameInterval = CMTimeMake(1, qBound(1, fps, 60));
-        streamConfiguration.queueDepth = 5;
-        stream = [[SCStream alloc] initWithFilter:filter configuration:streamConfiguration delegate:delegate];
-        [filter release];
-        NSError* outputError = nil;
-        if (![stream addStreamOutput:delegate type:SCStreamOutputTypeScreen sampleHandlerQueue:queue error:&outputError]) {
-          failAndCleanup(QString::fromUtf8(outputError.localizedDescription.UTF8String)); return;
-        }
-        [stream startCaptureWithCompletionHandler:^(NSError* startError) {
-          if (startError) { failAndCleanup(QString::fromUtf8(startError.localizedDescription.UTF8String)); return; }
-          if (cancelled || state == ScreenRecorderService::State::Stopping) {
-            [stream stopCaptureWithCompletionHandler:^(NSError*) {}];
-            finishCancelled();
-            return;
-          }
-          recording = true;
-          state = ScreenRecorderService::State::Recording;
-          QMetaObject::invokeMethod(service, [this] { emit service->recordingStarted(); }, Qt::QueuedConnection);
-        }];
-      }];
-      return;
-    }
-    failAndCleanup(QObject::tr("ScreenCaptureKit requires macOS 12.3 or later."));
-  }
-
-  void append(CMSampleBufferRef sample) {
-    if (state != ScreenRecorderService::State::Recording || stopping || !sample) return;
-    CVImageBufferRef image = CMSampleBufferGetImageBuffer(sample);
-    if (!image) return;
-    // MP4 initialization is tracked by AVAssetWriter, while GIF has its own
-    // encoder. Treating a GIF session as "no writer" recreated (and freed)
-    // its encoder for every ScreenCaptureKit frame.
-    if ((gifRecording && !gifEncoder) || (!gifRecording && !writer)) {
-      NSError* error = nil;
-      const int sourceWidth = static_cast<int>(CVPixelBufferGetWidth(image));
-      const int sourceHeight = static_cast<int>(CVPixelBufferGetHeight(image));
-      sourceFrameSize = QSize(sourceWidth, sourceHeight);
-      // Derive pixel coordinates from the delivered frame, not an assumed
-      // device-pixel ratio. This handles Retina scaling and display-specific
-      // AVCapture output sizes consistently.
-      const qreal scaleX = logicalDisplaySize.width() > 0
-                               ? static_cast<qreal>(sourceWidth) / logicalDisplaySize.width() : 1.0;
-      const qreal scaleY = logicalDisplaySize.height() > 0
-                               ? static_cast<qreal>(sourceHeight) / logicalDisplaySize.height() : 1.0;
-      cropRect = QRect(qRound(logicalCropRect.x() * scaleX), qRound(logicalCropRect.y() * scaleY),
-                       qRound(logicalCropRect.width() * scaleX), qRound(logicalCropRect.height() * scaleY));
-      const QRect frameRect(0, 0, sourceWidth, sourceHeight);
-      cropRect = cropRect.intersected(frameRect);
-      cropRect.setX(cropRect.x() & ~1);
-      cropRect.setY(cropRect.y() & ~1);
-      cropRect.setWidth(cropRect.width() & ~1);
-      cropRect.setHeight(cropRect.height() & ~1);
-      if (cropRect.width() < 2 || cropRect.height() < 2) {
-        failAndStop(QObject::tr("The selected recording area is outside this display."));
-        return;
-      }
-      if (gifRecording) {
-        gifEncoder = std::make_unique<GifEncoder>(outputPath, cropRect.width(), cropRect.height(), fps_);
-        if (!gifEncoder->isReady()) {
-          failAndStop(gifEncoder->error());
-          return;
-        }
-        gifEncoderStarted = true;
-        writerStarted = true;
-        copyGifFrame(image);
-        startGifEncoderThread();
-        return;
-      }
-      const QByteArray utf8Path = outputPath.toUtf8();
-      NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:utf8Path.constData()]];
-      writer = [[AVAssetWriter alloc] initWithURL:url fileType:AVFileTypeMPEG4 error:&error];
-      if (!writer) {
-        failAndStop(QString::fromUtf8(error.localizedDescription.UTF8String));
-        return;
-      }
-      // 10 Mbps is visibly insufficient for Retina-sized desktop text. Scale
-      // the bitrate with frame area/fps and keep a conservative ceiling for
-      // reasonable file sizes (about 18 Mbps for 1440p30, 30 Mbps for 4K30).
-      const qint64 pixelsPerSecond = static_cast<qint64>(cropRect.width()) *
-                                      cropRect.height() * fps_;
-      const int bitRate = static_cast<int>(std::clamp<qint64>(
-          pixelsPerSecond / 10, 12'000'000, 50'000'000));
-      NSDictionary* settings = @{
-        AVVideoCodecKey : AVVideoCodecTypeH264,
-        AVVideoWidthKey : @(cropRect.width()), AVVideoHeightKey : @(cropRect.height()),
-        AVVideoCompressionPropertiesKey : @{
-          AVVideoAverageBitRateKey : @(bitRate),
-          AVVideoProfileLevelKey : AVVideoProfileLevelH264HighAutoLevel,
-          AVVideoMaxKeyFrameIntervalKey : @(fps_ * 2),
-          AVVideoAllowFrameReorderingKey : @NO
-        }
-      };
-      inputWriter = [[AVAssetWriterInput alloc] initWithMediaType:AVMediaTypeVideo
-                                                     outputSettings:settings];
-      inputWriter.expectsMediaDataInRealTime = YES;
-      if (![writer canAddInput:inputWriter]) {
-        failAndStop(QObject::tr("Unable to initialize the MP4 encoder."));
-        return;
-      }
-      [writer addInput:inputWriter];
-      NSDictionary* attributes = @{
-        (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
-        (id)kCVPixelBufferWidthKey : @(cropRect.width()),
-        (id)kCVPixelBufferHeightKey : @(cropRect.height()),
-        (id)kCVPixelBufferIOSurfacePropertiesKey : @{}
-      };
-      pixelBufferAdaptor = [[AVAssetWriterInputPixelBufferAdaptor alloc]
-          initWithAssetWriterInput:inputWriter sourcePixelBufferAttributes:attributes];
-      [writer startWriting];
-      [writer startSessionAtSourceTime:CMSampleBufferGetPresentationTimeStamp(sample)];
-      writerStarted = true;
-    } else if (sourceFrameSize != QSize(static_cast<int>(CVPixelBufferGetWidth(image)),
-                                         static_cast<int>(CVPixelBufferGetHeight(image)))) {
-      failAndStop(QObject::tr("The display resolution changed during recording."));
-      return;
-    }
-    if (gifRecording) {
-      // Match stellar-desktop: capture callbacks only refresh the latest
-      // BGRA frame. A dedicated encoder thread samples that buffer at a fixed
-      // rate, so static desktops still yield an animated, timed GIF.
-      copyGifFrame(image);
-    } else if (inputWriter.readyForMoreMediaData) {
-      appendCroppedFrame(image, CMSampleBufferGetPresentationTimeStamp(sample));
-    }
-  }
-
-  void copyGifFrame(CVPixelBufferRef source) {
-    if (CVPixelBufferLockBaseAddress(source, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
-      failAndStop(QObject::tr("Unable to process a recording frame."));
-      return;
-    }
-    const auto* pixels = static_cast<const unsigned char*>(CVPixelBufferGetBaseAddress(source));
-    const int sourceStride = static_cast<int>(CVPixelBufferGetBytesPerRow(source));
-    QByteArray copy(cropRect.width() * cropRect.height() * 4, '\0');
-    for (int row = 0; pixels && row < cropRect.height(); ++row) {
-      std::memcpy(copy.data() + row * cropRect.width() * 4,
-                  pixels + (cropRect.y() + row) * sourceStride + cropRect.x() * 4,
-                  static_cast<size_t>(cropRect.width() * 4));
-    }
-    CVPixelBufferUnlockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
-    if (!pixels) { failAndStop(QObject::tr("Unable to process a recording frame.")); return; }
-    {
-      std::lock_guard<std::mutex> lock(gifFrameMutex);
-      latestGifFrame = std::move(copy);
-      hasGifFrame = true;
-    }
-    gifFrameReady.notify_one();
-  }
-
-  void startGifEncoderThread() {
-    if (gifEncoderThread.joinable()) return;
-    {
-      std::lock_guard<std::mutex> lock(gifFrameMutex);
-      stopGifEncoderThread = false;
-      gifEncodingFailed = false;
-      gifEncodingError.clear();
-    }
-    gifEncoderThread = std::thread([this] {
-      const auto interval = std::chrono::microseconds(1'000'000 / qMax(1, fps_));
-      auto nextFrame = std::chrono::steady_clock::now();
-      std::unique_lock<std::mutex> lock(gifFrameMutex);
-      while (!stopGifEncoderThread) {
-        gifFrameReady.wait(lock, [this] { return stopGifEncoderThread || hasGifFrame; });
-        if (stopGifEncoderThread) break;
-        const QByteArray frame = latestGifFrame;
-        lock.unlock();
-        const bool encoded = gifEncoder && gifEncoder->appendBgraFrame(
-            reinterpret_cast<const unsigned char*>(frame.constData()), cropRect.width() * 4);
-        lock.lock();
-        if (!encoded) {
-          gifEncodingFailed = true;
-          gifEncodingError = gifEncoder ? gifEncoder->error()
-                                         : QObject::tr("Unable to encode the GIF frame.");
-          break;
-        }
-        nextFrame += interval;
-        gifFrameReady.wait_until(lock, nextFrame, [this] { return stopGifEncoderThread; });
-      }
-    });
-  }
-
-  bool stopGifEncodingThread() {
-    {
-      std::lock_guard<std::mutex> lock(gifFrameMutex);
-      stopGifEncoderThread = true;
-    }
-    gifFrameReady.notify_one();
-    if (gifEncoderThread.joinable()) gifEncoderThread.join();
-    std::lock_guard<std::mutex> lock(gifFrameMutex);
-    return !gifEncodingFailed;
-  }
-
-  void appendCroppedFrame(CVPixelBufferRef source, CMTime time) {
-    CVPixelBufferRef destination = nullptr;
-    const CVReturn createResult = CVPixelBufferCreate(
-        kCFAllocatorDefault, cropRect.width(), cropRect.height(),
-        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nullptr, &destination);
-    if (createResult != kCVReturnSuccess || !destination) { failAndStop(QObject::tr("Unable to allocate a recording frame.")); return; }
-    if (CVPixelBufferLockBaseAddress(source, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess ||
-        CVPixelBufferLockBaseAddress(destination, 0) != kCVReturnSuccess) {
-      CVPixelBufferRelease(destination); failAndStop(QObject::tr("Unable to process a recording frame.")); return;
-    }
-    const auto* sourceY = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(source, 0));
-    const auto* sourceUV = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(source, 1));
-    auto* destinationY = static_cast<uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(destination, 0));
-    auto* destinationUV = static_cast<uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(destination, 1));
-    const size_t sourceYStride = CVPixelBufferGetBytesPerRowOfPlane(source, 0);
-    const size_t sourceUVStride = CVPixelBufferGetBytesPerRowOfPlane(source, 1);
-    const size_t destinationYStride = CVPixelBufferGetBytesPerRowOfPlane(destination, 0);
-    const size_t destinationUVStride = CVPixelBufferGetBytesPerRowOfPlane(destination, 1);
-    const size_t rowBytes = static_cast<size_t>(cropRect.width());
-    for (int row = 0; row < cropRect.height(); ++row) {
-      memcpy(destinationY + row * destinationYStride,
-             sourceY + (cropRect.y() + row) * sourceYStride + cropRect.x(),
-             rowBytes);
-    }
-    for (int row = 0; row < cropRect.height() / 2; ++row)
-      memcpy(destinationUV + row * destinationUVStride,
-             sourceUV + (cropRect.y() / 2 + row) * sourceUVStride + cropRect.x(),
-             rowBytes);
-    CVPixelBufferUnlockBaseAddress(destination, 0);
-    CVPixelBufferUnlockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
-    if (![pixelBufferAdaptor appendPixelBuffer:destination withPresentationTime:time])
-      failAndStop(QObject::tr("Unable to encode a recording frame."));
-    CVPixelBufferRelease(destination);
-  }
-
-  void stop(bool failed) {
-    if (state == ScreenRecorderService::State::Stopped || stopping) return;
-    stopping = true;
-    const bool cancelledSession = !failed && !writerStarted;
-    if (state == ScreenRecorderService::State::Starting) cancelled = true;
-    state = ScreenRecorderService::State::Stopping;
-    const bool hadWriter = writerStarted;
-    recording = false;
-    if (stream) [stream stopCaptureWithCompletionHandler:^(NSError*) {}];
-    if (inputWriter) [inputWriter markAsFinished];
-    auto finish = [this, failed, hadWriter, cancelledSession] {
-      const QString path = outputPath;
-      cleanup();
-      if (!failed && !failureReported && hadWriter) {
-        QMetaObject::invokeMethod(service, [service = service, path] { emit service->recordingFinished(path); }, Qt::QueuedConnection);
-      } else if (cancelledSession) {
-        QMetaObject::invokeMethod(service, [service = service] { emit service->recordingCancelled(); }, Qt::QueuedConnection);
-      } else if (!failed) {
-        fail(QObject::tr("No video frames were captured."));
-      }
-    };
-    if (gifEncoderStarted) {
-      const bool encoded = stopGifEncodingThread();
-      const bool written = encoded && gifEncoder->finish();
-      if (!written) fail(encoded ? gifEncoder->error() : gifEncodingError);
-      finish();
-    } else if (writerStarted && writer) {
-      [writer finishWritingWithCompletionHandler:^{ finish(); }];
-    } else {
-      finish();
-    }
-  }
-
-  void fail(const QString& message) {
-    if (failureReported) return;
-    failureReported = true;
-    QMetaObject::invokeMethod(service, [service = service, message] { emit service->recordingFailed(message); }, Qt::QueuedConnection);
-  }
-
-  void failAndStop(const QString& message) { fail(message); stop(true); }
-  void failAndCleanup(const QString& message) { fail(message); cleanup(); }
-  void finishCancelled() {
-    if (state == ScreenRecorderService::State::Stopped) return;
-    cleanup();
-    QMetaObject::invokeMethod(service, [service = service] { emit service->recordingCancelled(); }, Qt::QueuedConnection);
-  }
-
-  void streamStopped(NSError* error) {
-    if (state == ScreenRecorderService::State::Stopped ||
-        state == ScreenRecorderService::State::Stopping) return;
-    const QString message = error
-        ? QString::fromUtf8(error.localizedDescription.UTF8String)
-        : QObject::tr("Screen capture stopped unexpectedly.");
-    failAndStop(message);
-  }
-
-  void cleanup() {
-    stopGifEncodingThread();
-    {
-      std::lock_guard<std::mutex> lock(gifFrameMutex);
-      latestGifFrame.clear();
-      hasGifFrame = false;
-    }
-    if (delegate) { delegate.context = nullptr; [delegate release]; delegate = nil; }
-    if (stream) { [stream release]; stream = nil; }
-    if (streamConfiguration) { [streamConfiguration release]; streamConfiguration = nil; }
-    if (inputWriter) { [inputWriter release]; inputWriter = nil; }
-    if (pixelBufferAdaptor) { [pixelBufferAdaptor release]; pixelBufferAdaptor = nil; }
-    if (writer) { [writer release]; writer = nil; }
-    gifEncoder.reset();
-    if (output) { [output release]; output = nil; }
-    if (input) { [input release]; input = nil; }
-    if (session) { [session release]; session = nil; }
-    queue = nullptr;
-    writerStarted = false;
-    gifEncoderStarted = false;
-    gifRecording = false;
-    stopping = false;
-    recording = false;
-    state = ScreenRecorderService::State::Stopped;
-  }
-
-  ScreenRecorderService* service;
-  bool recording = false;
-  bool stopping = false;
-  bool writerStarted = false;
-  bool gifEncoderStarted = false;
-  bool gifRecording = false;
-  bool cancelled = false;
-  bool failureReported = false;
-  ScreenRecorderService::State state = ScreenRecorderService::State::Stopped;
-  int fps_ = 30;
-  QString outputPath;
-  QRect cropRect;
-  QRect logicalCropRect;
-  QSize logicalDisplaySize;
-  QSize sourceFrameSize;
-  AVCaptureSession* session = nil;
-  AVCaptureScreenInput* input = nil;
-  AVCaptureVideoDataOutput* output = nil;
-  AVAssetWriter* writer = nil;
-  AVAssetWriterInput* inputWriter = nil;
-  AVAssetWriterInputPixelBufferAdaptor* pixelBufferAdaptor = nil;
-  std::unique_ptr<GifEncoder> gifEncoder;
-  QByteArray latestGifFrame;
-  std::mutex gifFrameMutex;
-  std::condition_variable gifFrameReady;
-  std::thread gifEncoderThread;
-  bool hasGifFrame = false;
-  bool stopGifEncoderThread = false;
-  bool gifEncodingFailed = false;
-  QString gifEncodingError;
-  AsterViewXScreenRecorderDelegate* delegate = nil;
-  dispatch_queue_t queue = nullptr;
-  CGWindowID overlayWindowNumber = 0;
-  CGDirectDisplayID gifDisplayId = CGMainDisplayID();
-  SCStream* stream = nil;
-  SCStreamConfiguration* streamConfiguration = nil;
-};
-
-@implementation AsterViewXScreenRecorderDelegate
 - (void)stream:(SCStream*)stream
-didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
-        ofType:(SCStreamOutputType)type API_AVAILABLE(macos(12.3)) {
-  if (type != SCStreamOutputTypeScreen) return;
-  auto* impl = static_cast<ScreenRecorderImpl*>(self.context);
-  if (impl) impl->append(sampleBuffer);
+    didOutputSampleBuffer:(CMSampleBufferRef)sample
+                   ofType:(SCStreamOutputType)type {
+  if (!CMSampleBufferIsValid(sample) || !CMSampleBufferDataIsReady(sample)) return;
+  if (type == SCStreamOutputTypeScreen) {
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample, false);
+    if (attachments && CFArrayGetCount(attachments)) {
+      NSDictionary* values = (__bridge NSDictionary*)CFArrayGetValueAtIndex(attachments, 0);
+      NSNumber* status = values[SCStreamFrameInfoStatus];
+      if (status && status.integerValue != SCFrameStatusComplete) return;
+    }
+    samples->submitVideo(sample);
+  } else if (@available(macOS 13.0, *)) {
+    if (type == SCStreamOutputTypeAudio) samples->submitAudio(sample, AudioBlock::System);
+  }
 }
 
 - (void)captureOutput:(AVCaptureOutput*)output
-    didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
+    didOutputSampleBuffer:(CMSampleBufferRef)sample
            fromConnection:(AVCaptureConnection*)connection {
-  Q_UNUSED(output);
-  Q_UNUSED(connection);
-  auto* impl = static_cast<ScreenRecorderImpl*>(self.context);
-  if (impl) impl->append(sampleBuffer);
-}
-
-- (void)stream:(SCStream*)stream didStopWithError:(NSError*)error API_AVAILABLE(macos(12.3)) {
-  Q_UNUSED(stream);
-  auto* impl = static_cast<ScreenRecorderImpl*>(self.context);
-  if (impl) impl->streamStopped(error);
+  if (CMSampleBufferIsValid(sample) && CMSampleBufferDataIsReady(sample))
+    samples->submitAudio(sample, AudioBlock::Microphone);
 }
 @end
 
-ScreenRecorderService::ScreenRecorderService(QObject* parent)
-    : QObject(parent), impl_(std::make_unique<ScreenRecorderImpl>(this)) {}
-ScreenRecorderService::~ScreenRecorderService() = default;
-bool ScreenRecorderService::isRecording() const { return impl_->recording; }
-bool ScreenRecorderService::isActive() const { return impl_->state != State::Stopped; }
-ScreenRecorderService::State ScreenRecorderService::state() const { return impl_->state; }
-bool ScreenRecorderService::requestScreenRecordingPermission(QString* error) {
-  return impl_->requestPermission(error);
+namespace {
+
+class AppleCapture final : public ScreenCaptureSource {
+ public:
+  AppleCapture(QScreen* screen, const QRect& area, const ScreenRecordOptions& options, WId overlay,
+               WId toolbar)
+      : display_(displayForScreen(screen)),
+        screenSize_(screen->size()),
+        area_(area),
+        options_(options),
+        overlay_(windowNumber(overlay)),
+        toolbar_(windowNumber(toolbar)) {}
+
+  QString open() override {
+    @autoreleasepool {
+      if (@available(macOS 12.3, *)) {
+        return startCapture();
+      }
+      return QObject::tr("Screen recording requires macOS 12.3 or newer.");
+    }
+  }
+
+  QString poll(QImage& image, std::vector<AudioBlock>& blocks) override {
+    std::lock_guard<std::mutex> lock(samples_->mutex);
+    image.swap(samples_->latest);
+    blocks.swap(samples_->audio);
+    return samples_->error;
+  }
+
+  void close() override {
+    @autoreleasepool {
+      {
+        std::lock_guard<std::mutex> lock(samples_->mutex);
+        samples_->closed = true;
+      }
+      if (mic_) {
+        [micOutput_ setSampleBufferDelegate:nil queue:nullptr];
+        [mic_ stopRunning];
+        mic_ = nil;
+        micOutput_ = nil;
+      }
+      if (@available(macOS 12.3, *)) {
+        if (stream_) {
+          dispatch_semaphore_t stopped = dispatch_semaphore_create(0);
+          [stream_ stopCaptureWithCompletionHandler:^(NSError*) {
+            dispatch_semaphore_signal(stopped);
+          }];
+          waitFor(stopped, 3);
+          stream_ = nil;
+        }
+      }
+      delegate_ = nil;
+      queue_ = nullptr;
+    }
+  }
+
+ private:
+  QString startMicrophone() {
+    const auto noMic =
+        QObject::tr("Allow microphone access in System Settings or disable the microphone.");
+    if (![[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"])
+      return QObject::tr("Start AsterViewX from its app bundle to use the microphone.");
+    const auto status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (status == AVAuthorizationStatusNotDetermined) {
+      dispatch_semaphore_t done = dispatch_semaphore_create(0);
+      __block BOOL allowed = NO;
+      [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                               completionHandler:^(BOOL granted) {
+                                 allowed = granted;
+                                 dispatch_semaphore_signal(done);
+                               }];
+      if (!waitFor(done, 30) || !allowed) return noMic;
+    } else if (status != AVAuthorizationStatusAuthorized)
+      return noMic;
+
+    AVCaptureDevice* device = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
+    if (!device)
+      return QObject::tr("Microphone unavailable. Disable the microphone and try again.");
+    NSError* error = nil;
+    auto* input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&error];
+    mic_ = [[AVCaptureSession alloc] init];
+    if (!input || ![mic_ canAddInput:input]) return errorMessage(error, noMic);
+    [mic_ addInput:input];
+    micOutput_ = [[AVCaptureAudioDataOutput alloc] init];
+    micOutput_.audioSettings = @{
+      AVFormatIDKey : @(kAudioFormatLinearPCM),
+      AVLinearPCMBitDepthKey : @32,
+      AVLinearPCMIsFloatKey : @(YES),
+      AVLinearPCMIsBigEndianKey : @(NO)
+    };
+    if (![mic_ canAddOutput:micOutput_]) return noMic;
+    [mic_ addOutput:micOutput_];
+    [micOutput_ setSampleBufferDelegate:delegate_ queue:queue_];
+    [mic_ startRunning];
+    return mic_.isRunning ? QString() : noMic;
+  }
+
+  QString startCapture() API_AVAILABLE(macos(12.3)) {
+    const bool system = options_.hasAudio() && options_.systemAudio;
+    if (system) {
+      if (@available(macOS 13.0, *)) {
+        // Audio stream outputs were introduced in macOS 13.
+      } else
+        return QObject::tr("System audio requires macOS 13. Disable system audio and retry.");
+    }
+    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+    __block SCShareableContent* content = nil;
+    __block NSError* enumerationError = nil;
+    [SCShareableContent
+        getShareableContentExcludingDesktopWindows:NO
+                               onScreenWindowsOnly:NO
+                                 completionHandler:^(SCShareableContent* result, NSError* error) {
+                                   content = result;
+                                   enumerationError = error;
+                                   dispatch_semaphore_signal(ready);
+                                 }];
+    if (!waitFor(ready)) return QObject::tr("Timed out while enumerating displays.");
+    if (!content)
+      return errorMessage(enumerationError, QObject::tr("Unable to enumerate displays."));
+    SCDisplay* selected = nil;
+    for (SCDisplay* display in content.displays) {
+      if (display.displayID == display_) {
+        selected = display;
+        break;
+      }
+    }
+    if (!selected) return QObject::tr("The selected display is no longer available.");
+    NSMutableArray<SCWindow*>* excluded = [NSMutableArray array];
+    for (SCWindow* window in content.windows) {
+      if (window.windowID == overlay_ || window.windowID == toolbar_) [excluded addObject:window];
+    }
+    SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:selected
+                                                      excludingWindows:excluded];
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display_);
+    if (!mode) return QObject::tr("Unable to read the display mode.");
+    const QSize pixels{int(CGDisplayModeGetPixelWidth(mode)),
+                       int(CGDisplayModeGetPixelHeight(mode))};
+    CGDisplayModeRelease(mode);
+    samples_->crop = physicalArea(area_, screenSize_, pixels);
+    if (samples_->crop.isEmpty()) return QObject::tr("Recording area too small.");
+
+    SCStreamConfiguration* config = [[SCStreamConfiguration alloc] init];
+    config.width = pixels.width();
+    config.height = pixels.height();
+    config.pixelFormat = kCVPixelFormatType_32BGRA;
+    config.showsCursor = options_.showCursor;
+    config.minimumFrameInterval = CMTimeMake(1, options_.frameRate());
+    config.queueDepth = 4;
+    if (@available(macOS 13.0, *)) {
+      config.capturesAudio = system;
+      if (system) {
+        config.sampleRate = 48000;
+        config.channelCount = 2;
+      }
+    }
+    queue_ = dispatch_queue_create("com.asterviewx.capture", DISPATCH_QUEUE_SERIAL);
+    delegate_ = [[AsterScreenDelegate alloc] init];
+    delegate_->samples = samples_;
+    if (options_.hasAudio() && options_.microphone) {
+      const auto error = startMicrophone();
+      if (!error.isEmpty()) return error;
+    }
+
+    stream_ = [[SCStream alloc] initWithFilter:filter configuration:config delegate:delegate_];
+    NSError* error = nil;
+    if (![stream_ addStreamOutput:delegate_
+                             type:SCStreamOutputTypeScreen
+               sampleHandlerQueue:queue_
+                            error:&error])
+      return errorMessage(error, QObject::tr("Unable to start display capture."));
+    if (@available(macOS 13.0, *)) {
+      if (system && ![stream_ addStreamOutput:delegate_
+                                         type:SCStreamOutputTypeAudio
+                           sampleHandlerQueue:queue_
+                                        error:&error])
+        return errorMessage(error, QObject::tr("System audio unavailable. Disable it and retry."));
+    }
+    dispatch_semaphore_t started = dispatch_semaphore_create(0);
+    __block NSError* startError = nil;
+    [stream_ startCaptureWithCompletionHandler:^(NSError* err) {
+      startError = err;
+      dispatch_semaphore_signal(started);
+    }];
+    if (!waitFor(started)) return QObject::tr("Timed out starting display capture.");
+    return errorMessage(startError, {});
+  }
+
+  CGDirectDisplayID display_;
+  QSize screenSize_;
+  QRect area_;
+  ScreenRecordOptions options_;
+  CGWindowID overlay_, toolbar_;
+  std::shared_ptr<AppleSamples> samples_ = std::make_shared<AppleSamples>();
+  AsterScreenDelegate* delegate_ = nil;
+  SCStream* stream_ = nil;
+  AVCaptureSession* mic_ = nil;
+  AVCaptureAudioDataOutput* micOutput_ = nil;
+  dispatch_queue_t queue_ = nullptr;
+};
+
+}  // namespace
+
+bool ScreenCaptureSource::checkPermission(QString* error) {
+  if (@available(macOS 10.15, *)) {
+    if (CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()) return true;
+    if (error) *error = QObject::tr("Allow screen recording in System Settings, then try again.");
+    return false;
+  }
+  return true;
 }
-bool ScreenRecorderService::start(QScreen* screen, const QRect& rect,
-                                  const QString& outputPath, int fps, bool showCursor,
-                                  WId excludedOverlayWindow) {
-  return impl_->start(screen, rect, outputPath, fps, showCursor, excludedOverlayWindow);
+
+std::unique_ptr<ScreenCaptureSource> ScreenCaptureSource::create(QScreen* screen, const QRect& area,
+                                                                 const ScreenRecordOptions& options,
+                                                                 WId overlay, WId toolbar) {
+  return std::make_unique<AppleCapture>(screen, area, options, overlay, toolbar);
 }
-void ScreenRecorderService::stop() { impl_->stop(false); }

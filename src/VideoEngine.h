@@ -37,6 +37,20 @@ class VideoEngine final : public QObject {
   RenderMode renderMode() const;
   quint64 frameGeneration() const;
 
+  enum class TrackType { Audio, Subtitle };
+  struct Track {
+    int id;
+    QString label;
+  };
+
+  float playbackRate() const { return playbackRate_; }
+  bool setPlaybackRate(float rate);
+  QVector<Track> tracks(TrackType type) const;
+  int selectedTrack(TrackType type) const;
+  bool selectTrack(TrackType type, int id);
+  bool addSubtitle(const QString& path);
+  QImage nativeSnapshot() const;
+
   bool load(const QString& filePath, RenderMode mode, WId nativeWindow = 0);
   void close();
 
@@ -50,10 +64,6 @@ class VideoEngine final : public QObject {
   void setPosition(double normalizedPosition);
   void setVolume(int volume);
   void toggleMute();
-  void previousFrame();
-  void nextFrame();
-  bool takeSnapshot(const QString& filePath);
-  bool captureFrameToClipboard();
 
  signals:
   void loaded(const QString& filePath);
@@ -63,7 +73,6 @@ class VideoEngine final : public QObject {
   void frameReady(quint64 generation, VideoFramePtr frame);
   void firstFrame(quint64 generation);
   void playbackEnded();
-  void snapshotFinished(bool success, const QString& filePath);
   void errorOccurred(const QString& message);
 
  private:
@@ -81,6 +90,7 @@ class VideoEngine final : public QObject {
 
   void* lockFrame(void** planes);
   void displayFrame(void* picture);
+  void deliverLatestFrame();
   unsigned configureFormat(char* chroma,
                            unsigned* width,
                            unsigned* height,
@@ -106,12 +116,18 @@ class VideoEngine final : public QObject {
   float fps_ = 0.0f;
   int volume_ = 90;
   int volumeBeforeMute_ = 90;
-  bool firstFramePending_ = true;
-  quint64 frameGeneration_ = 0;
+  float playbackRate_ = 1.0f;
+  std::atomic_bool firstFramePending_{true};
+  bool nativeOutputReady_ = false;
+  std::atomic<qint64> playbackTimeMs_{0};
+  std::atomic<quint64> frameGeneration_{0};
+  std::atomic<qint64> seekDeadlineMs_{0};
   std::atomic<qint64> requestedFrameTimeMs_{-1};
   bool closing_ = false;
 
   std::mutex frameMutex_;
+  VideoFramePtr latestFrame_;
+  bool deliveryPending_ = false;
   std::vector<std::shared_ptr<VideoFrame>> framePool_;
   std::unordered_set<VideoFrame*> inFlightFrames_;
 };

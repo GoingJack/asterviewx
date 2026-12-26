@@ -6,6 +6,8 @@
 
 class QButtonGroup;
 class QFrame;
+class QLabel;
+class QLineEdit;
 class QPushButton;
 class QShowEvent;
 class ScreenRecordRadioButton;
@@ -26,7 +28,7 @@ class ScreenRecordSetupDialog final : public QDialog {
 
  private:
   void showSettings();
-  void updateModeStyle();
+  void updateFormat();
 
   ScreenRecordRadioButton* mp4_ = nullptr;
   ScreenRecordRadioButton* gif_ = nullptr;
@@ -36,6 +38,12 @@ class ScreenRecordSetupDialog final : public QDialog {
   QPushButton* confirm_ = nullptr;
   QWidget* settingsPopup_ = nullptr;
   QFrame* settingsPanel_ = nullptr;
+  QLabel* formatHint_ = nullptr;
+  QLineEdit* directory_ = nullptr;
+  QWidget* soundOptions_ = nullptr;
+  QWidget* frameRates_ = nullptr;
+  ScreenRecordCheckBox* systemAudio_ = nullptr;
+  ScreenRecordCheckBox* microphone_ = nullptr;
   ScreenRecordCheckBox* cursor_ = nullptr;
   ScreenRecordCheckBox* hideWindow_ = nullptr;
   ScreenRecordCheckBox* countdown_ = nullptr;

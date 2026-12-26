@@ -18,6 +18,7 @@ foreach(_component IN ITEMS avcodec avformat avutil swscale)
     HINTS ${_ffmpeg_roots} PATH_SUFFIXES lib)
 endforeach()
 
+set(FFmpeg_FIND_REQUIRED TRUE)
 find_package_handle_standard_args(FFmpeg REQUIRED_VARS
   FFMPEG_INCLUDE_DIR
   FFMPEG_avcodec_LIBRARY

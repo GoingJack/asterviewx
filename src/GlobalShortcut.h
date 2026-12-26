@@ -1,0 +1,25 @@
+#pragma once
+
+#include <QKeySequence>
+#include <QObject>
+#include <memory>
+
+// One explicitly registered shortcut, released with its owner. Never listen
+// to arbitrary keystrokes. The application-local shortcut remains the default.
+class GlobalShortcut final : public QObject {
+  Q_OBJECT
+ public:
+  explicit GlobalShortcut(QObject* parent = nullptr);
+  ~GlobalShortcut() override;
+  bool setSequence(const QKeySequence& shortcut);
+  QKeySequence sequence() const { return sequence_; }
+  static bool supported(const QKeySequence& shortcut);
+
+ signals:
+  void triggered();
+
+ private:
+  class Registration;
+  std::unique_ptr<Registration> registration_;
+  QKeySequence sequence_;
+};

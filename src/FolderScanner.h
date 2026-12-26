@@ -9,10 +9,10 @@ class FolderScanner final : public QThread {
 
  public:
   FolderScanner(QString directory, bool images, QObject* parent = nullptr);
+  ~FolderScanner() override;
 
  signals:
   void pathsFound(const QStringList& paths);
-  void scanFinished();
 
  protected:
   void run() override;

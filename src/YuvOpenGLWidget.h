@@ -16,14 +16,20 @@ class YuvOpenGLWidget final : public QOpenGLWidget, protected QOpenGLFunctions {
   explicit YuvOpenGLWidget(QWidget* parent = nullptr);
   ~YuvOpenGLWidget() override;
 
+  VideoFramePtr currentFrame() const {
+    return displayedFrame_ ? displayedFrame_ : pendingFrame_;
+  }
+
  public slots:
   void present(VideoFramePtr frame);
   void clearFrame();
 
  signals:
   void renderFpsChanged(double fps);
+  void initializationFailed();
 
  protected:
+  void showEvent(QShowEvent* event) override;
   void initializeGL() override;
   void paintGL() override;
   void resizeGL(int width, int height) override;

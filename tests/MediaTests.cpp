@@ -1,0 +1,990 @@
+#include "AppStartup.h"
+#include "GifEncoder.h"
+#include "RecordingWriter.h"
+#include "TestCapture.h"
+#include "ScreenshotEditor.h"
+#include "ScreenRecordSetupDialog.h"
+#include "ScreenRecordRadioButton.h"
+#include "ScreenRecordCheckBox.h"
+#include "GlobalShortcut.h"
+#include <QScreen>
+#include <QFileInfo>
+#include <QPainter>
+extern "C" {
+#include <libavformat/avformat.h>
+}
+#include "MediaFiles.h"
+#include "PlaylistModel.h"
+#include "MainWindow.h"
+#include "PlaylistPanel.h"
+#include "ImageViewerWindow.h"
+#include "VideoEngine.h"
+#include <future>
+#include <filesystem>
+#include <QRandomGenerator>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDir>
+#include <QDateTime>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListView>
+#include <QPushButton>
+#include <QSettings>
+#include <QSlider>
+#include <QTimer>
+#include "VideoPreviewLoader.h"
+
+#include <QBuffer>
+#include <QFile>
+#include <QImageReader>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace {
+class BrokenInput final : public QBuffer {
+ public:
+  BrokenInput() {
+    setData("incomplete");
+    open(QIODevice::ReadOnly);
+  }
+  qint64 readData(char* data, qint64 length) override {
+    if (!pos()) return QBuffer::readData(data, length);
+    setErrorString("simulated read error");
+    return -1;
+  }
+};
+
+bool writeBytes(const QString& path, const QByteArray& bytes) {
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+QByteArray readBytes(const QString& path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) return {};
+  return file.readAll();
+}
+}  // namespace
+
+class MediaTests final : public QObject {
+  Q_OBJECT
+  QTemporaryDir profile_;
+  QDir fixtures_{qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA")};
+
+  static QPushButton* button(QWidget* widget, const QString& caption) {
+    for (auto* button : widget->findChildren<QPushButton*>())
+      if (button->text() == caption || button->toolTip() == caption) return button;
+    return nullptr;
+  }
+
+ private slots:
+  void initTestCase() {
+    QVERIFY(profile_.isValid());
+    QCoreApplication::setApplicationName("MediaTests");
+    QCoreApplication::setOrganizationName("AsterViewXTests");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile_.path());
+    QVERIFY(QSettings().fileName().startsWith(profile_.path()));
+    QApplication::setQuitOnLastWindowClosed(false);
+  }
+
+  void init() {
+    QSettings settings;
+    settings.clear();
+    settings.setValue("paths/pictures", profile_.path());
+    settings.setValue("paths/movies", profile_.path());
+    settings.setValue("player/autoPlay", false);
+    settings.setValue("player/volume", 0);
+  }
+
+  void saveSafely() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto source = dir.filePath("原片.mp4");
+    const auto dest = dir.filePath("目标.mp4");
+    QVERIFY(writeBytes(source, "original"));
+    QVERIFY(writeBytes(dest, "keep"));
+    QVERIFY(!MediaFiles::copyOriginal(source, source).isEmpty());
+    QCOMPARE(readBytes(source), QByteArray("original"));
+    QVERIFY(!MediaFiles::copyOriginal(dir.filePath("missing"), dest).isEmpty());
+    QCOMPARE(readBytes(dest), QByteArray("keep"));
+    BrokenInput broken;
+    QVERIFY(!MediaFiles::copyDevice(broken, dest).isEmpty());
+    QCOMPARE(readBytes(dest), QByteArray("keep"));
+    QVERIFY(MediaFiles::copyOriginal(source, dest).isEmpty());
+    QCOMPARE(readBytes(dest), QByteArray("original"));
+  }
+
+  void hardLinkProtection() {
+    QTemporaryDir dir;
+    const QString original = dir.filePath("source.mp4");
+    const QString link = dir.filePath("alias.mp4");
+    QVERIFY(writeBytes(original, "keep"));
+    std::error_code ec;
+    std::filesystem::create_hard_link(std::filesystem::u8path(original.toUtf8().constData()),
+                                      std::filesystem::u8path(link.toUtf8().constData()), ec);
+    if (ec) QSKIP("Underlying filesystem does not support hard links");
+    QVERIFY(MediaFiles::sameFile(original, link));
+    QVERIFY(!MediaFiles::copyOriginal(original, link).isEmpty());
+    QCOMPARE(readBytes(original), QByteArray("keep"));
+    QCOMPARE(readBytes(link), QByteArray("keep"));
+  }
+
+  void writeEncodedImage() {
+    QTemporaryDir dir;
+    QImage image(48, 32, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    const QString path = dir.filePath("照片.png");
+    QVERIFY(MediaFiles::writeImage(image, path).isEmpty());
+    QCOMPARE(QImageReader::imageFormat(path), QByteArray("png"));
+    QCOMPARE(QImage(path).size(), image.size());
+    QVERIFY(!MediaFiles::writeImage(image, path, path).isEmpty());
+    QCOMPARE(MediaFiles::imageDestination("img", "JPEG (*.jpg *.jpeg)"), QString("img.jpg"));
+  }
+
+  void recordingsArePrivateUntilValidated() {
+    QTemporaryDir dir;
+    const QString dest = dir.filePath("test.mp4");
+    MediaFiles::RecordingOutput output;
+    QVERIFY(output.prepare(dest).isEmpty());
+    const QString work = output.workingPath();
+    QVERIFY(writeBytes(work, "incomplete file"));
+    QVERIFY(!output.publish(false).isEmpty());
+    QVERIFY(!QFile::exists(dest));
+    output.discard();
+    QVERIFY(!QFile::exists(work));
+    QVERIFY(writeBytes(dest, "keep"));
+    QVERIFY(!output.prepare(dest).isEmpty());
+    QCOMPARE(readBytes(dest), QByteArray("keep"));
+  }
+
+  void failedRecordingAndRestart() {
+    const QString dir = profile_.filePath("AsterViewX Recordings");
+    const QString dest = QDir(dir).filePath("AsterViewX Recording failed.mp4");
+    MediaFiles::RecordingOutput output;
+    QVERIFY(output.prepare(dest).isEmpty());
+    const QString part = output.workingPath();
+    QVERIFY(writeBytes(part, "incomplete"));
+    QVERIFY(!PlaylistModel::isSupportedVideo(part));
+    MainWindow first;
+    QCOMPARE(first.playlistModel_->rowCount(), 0);
+    first.saveSettings();
+    MainWindow restored;
+    QCOMPARE(restored.playlistModel_->rowCount(), 0);
+    QVERIFY(!QFile::exists(dest));
+    QVERIFY(!output.publish(false).isEmpty());
+    QVERIFY(!QFile::exists(dest));
+    output.discard();
+    QVERIFY(!QFile::exists(part));
+  }
+
+  void recordingCollision() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    QTemporaryDir dir;
+    const QString dest = dir.filePath("screen.mp4");
+    MediaFiles::RecordingOutput output;
+    QVERIFY(output.prepare(dest).isEmpty());
+    const auto part = output.workingPath();
+    QVERIFY(QFile::copy(fixtures_.filePath("红色.mp4"), part));
+    QVERIFY(writeBytes(dest, "do not replace"));
+    const auto error = output.publish(false);
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(readBytes(dest), QByteArray("do not replace"));
+    QVERIFY(error.contains(QDir::toNativeSeparators(part)));
+    output.discard();
+    QCOMPARE(readBytes(part), readBytes(fixtures_.filePath("红色.mp4")));
+  }
+
+  void customRecordingLibrary_data() {
+    QTest::addColumn<bool>("crossed");
+    QTest::newRow("shared custom folder") << false;
+    QTest::newRow("each format in the other's default folder") << true;
+  }
+
+  void customRecordingLibrary() {
+    QFETCH(bool, crossed);
+    QTemporaryDir folder;
+    QSettings().setValue("paths/pictures", folder.path());
+    QSettings().setValue("paths/movies", folder.path());
+    const auto mp4 =
+        folder.filePath(crossed ? "AsterViewX Screenshots/AsterViewX Recording test.mp4"
+                                : "AsterViewX Recording test.mp4");
+    const auto gif = folder.filePath(crossed ? "AsterViewX Recordings/AsterViewX Recording test.gif"
+                                             : "AsterViewX Recording test.gif");
+    QVERIFY(writeBytes(folder.filePath("other.mp4"), "unrelated"));
+    MainWindow first;
+    for (const auto& file : {mp4, gif}) {
+      QSignalSpy finished(&first.screenRecorder_, &ScreenRecorderService::recordingFinished);
+      QSignalSpy started(&first.screenRecorder_, &ScreenRecorderService::recordingStarted);
+      ScreenRecordOptions options;
+      options.outputDirectory = QFileInfo(file).absolutePath();
+      if (file == gif) options.format = ScreenRecordOptions::Format::Gif;
+      QVERIFY(first.screenRecorder_.startSource(std::make_unique<TestCapture>(TestCapture::Motion),
+                                                file, options));
+      QTRY_COMPARE_WITH_TIMEOUT(started.count(), 1, 5000);
+      QTest::qWait(240);
+      first.screenRecorder_.stop();
+      QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 6000);
+    }
+    QCOMPARE(first.playlistModel_->files(), QStringList{mp4});
+    QCOMPARE(first.imageModel_->files(), QStringList{gif});
+    // Simulate a restart before a deferred model write.
+    QSettings().remove("playlist/items");
+    QSettings().remove("images/items");
+    MainWindow restored;
+    QCOMPARE(restored.playlistModel_->files(), QStringList{mp4});
+    QCOMPARE(restored.imageModel_->files(), QStringList{gif});
+    restored.setListMode(false);
+    QVERIFY(button(restored.playlistPanel_, "Recordings"));
+    button(restored.playlistPanel_, "Recordings")->click();
+    QCOMPARE(restored.playlistPanel_->browseCount(), 1);
+    restored.setListMode(true);
+    QVERIFY(button(restored.playlistPanel_, "Screenshots"));
+    button(restored.playlistPanel_, "Screenshots")->click();
+    QCOMPARE(restored.playlistPanel_->browseCount(), 1);
+  }
+
+  void galleryFollowsModel() {
+    QTemporaryDir dir;
+    QStringList files;
+    QImage image(80, 32, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    for (int i = 0; i < 300; ++i) {
+      const QString path = dir.filePath(QString("图%1.jpg").arg(i, 3, 10, QChar('0')));
+      files.append(path);
+      QVERIFY(image.save(path));
+    }
+    MainWindow window;
+    window.openMediaFiles({files[0]});
+    window.scanFolder(dir.path(), true, false);
+    QTRY_COMPARE_WITH_TIMEOUT(window.imageModel_->rowCount(), 300, 10000);
+    auto* model = window.imageModel_;
+    auto* viewer = window.imageViewer_;
+    window.showImageIndex(255);
+    viewer->nextImage();
+    QCOMPARE(model->currentIndex(), 256);
+    QCOMPARE(viewer->currentFile(), model->fileAt(256));
+    window.openMediaFiles({files[0]});
+    QCOMPARE(viewer->currentFile(), files[0]);
+    QCOMPARE(model->rowCount(), 300);
+    const QString third = model->fileAt(2);
+    model->removeRow(1);
+    QCoreApplication::processEvents();
+    viewer->nextImage();
+    QCOMPARE(viewer->currentFile(), third);
+    QVERIFY(window.windowTitle().contains(QFileInfo(third).fileName()));
+    QVERIFY(model->moveRow({}, 1, {}, 0));
+    QTRY_COMPARE(model->currentIndex(), 0);
+    viewer->nextImage();
+    QCOMPARE(viewer->currentFile(), files[0]);
+    viewer->rotateRight();
+    QCOMPARE(viewer->renderedImage().size(), QSize(32, 80));
+    const QString exported = dir.filePath("export.png");
+    QVERIFY(MediaFiles::writeImage(viewer->renderedImage(), exported, files[0]).isEmpty());
+    QCOMPARE(QImageReader::imageFormat(exported), QByteArray("png"));
+    QCOMPARE(QImage(exported).size(), QSize(32, 80));
+    QCOMPARE(QImage(files[0]).size(), QSize(80, 32));
+    model->clear();
+    QTRY_VERIFY(viewer->currentFile().isEmpty());
+    QVERIFY(viewer->renderedImage().isNull());
+  }
+
+  void filteredNavigation() {
+    QTemporaryDir dir;
+    QDir root(dir.path());
+    QVERIFY(root.mkdir("other"));
+    QVERIFY(root.mkdir("recordings"));
+    QStringList files = {dir.filePath("other/c-foo.mp4"), dir.filePath("other/b.mp4"),
+                         dir.filePath("other/a-foo.mp4"), dir.filePath("recordings/new.mp4")};
+    for (int i = 0; i < files.size(); ++i) {
+      QFile file(files[i]);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      const auto time = QDateTime::fromMSecsSinceEpoch(1600000000000LL).addDays(i);
+      QVERIFY(file.setFileTime(time, QFileDevice::FileModificationTime));
+    }
+    PlaylistModel model;
+    QCOMPARE(model.addFiles(files), 0);
+    PlaylistPanel panel(&model);
+    panel.setImageListActive(false);
+    panel.setRecordingDirectory(dir.filePath("recordings"));
+    auto* sort = panel.findChild<QComboBox*>("mediaSort");
+    auto* search = panel.findChild<QLineEdit*>("mediaSearch");
+    QVERIFY(sort && search);
+    model.setFavorite(0, true);
+    model.setFavorite(1, true);
+    model.setFavorite(2, true);
+    QVERIFY(button(&panel, "Favorites"));
+    button(&panel, "Favorites")->click();
+    search->setText("FOO");
+    sort->setCurrentIndex(1);
+    QCOMPARE(panel.browseCount(), 2);
+    QCOMPARE(panel.sourceRowAt(0), 2);
+    QCOMPARE(panel.sourceRowAt(1), 0);
+    QCOMPARE(panel.browsePosition(0), 1);
+    QCOMPARE(panel.browsePosition(1), -1);
+    sort->setCurrentIndex(2);
+    QCOMPARE(panel.sourceRowAt(0), 0);
+    sort->setCurrentIndex(3);
+    QCOMPARE(panel.sourceRowAt(0), 2);
+    sort->setCurrentIndex(4);
+    QCOMPARE(panel.sourceRowAt(0), 0);
+    search->clear();
+    sort->setCurrentIndex(0);
+    QCOMPARE(panel.browseCount(), 3);
+    QCOMPARE(panel.sourceRowAt(0), 0);
+    QCOMPARE(model.files(), files);
+    button(&panel, "Folders")->click();
+    QCOMPARE(panel.browseCount(), 3);
+    QCOMPARE(panel.sourceRowAt(2), 2);
+    button(&panel, "Recordings")->click();
+    QCOMPARE(panel.browseCount(), 1);
+    QCOMPARE(panel.sourceRowAt(0), 3);
+    QCOMPARE(panel.browsePosition(0), -1);
+    QSignalSpy removed(&panel, &PlaylistPanel::removeRequested);
+    auto* remove = button(&panel, "Remove selected");
+    QVERIFY(remove);
+    remove->click();
+    QCOMPARE(removed.count(), 0);
+    model.setCurrentIndex(3);
+    remove->click();
+    QCOMPARE(removed.count(), 1);
+    button(&panel, "All")->click();
+    panel.view()->clearSelection();
+    remove->click();
+    QCOMPARE(removed.count(), 1);
+    panel.view()->setCurrentIndex(panel.view()->model()->index(1, 0));
+    remove->click();
+    QCOMPARE(removed.count(), 2);
+    const auto selection = removed.last().first().value<QModelIndexList>();
+    QCOMPARE(selection.size(), 1);
+    QCOMPARE(selection.first().row(), 1);
+  }
+
+  void playbackStaysInResults() {
+    MainWindow window;
+    const QStringList paths = {"one/match-b.mp4", "two/match-d.mp4", "one/hidden.mp4",
+                               "one/match-a.mp4", "one/match-c.mp4"};
+    auto* model = window.playlistModel_;
+    auto* panel = window.playlistPanel_;
+    QCOMPARE(model->addFiles(paths, true), 0);
+    for (int i : {0, 2, 3}) model->setFavorite(i, true);
+    button(panel, "Favorites")->click();
+    auto* query = panel->findChild<QLineEdit*>("mediaSearch");
+    auto* sort = panel->findChild<QComboBox*>("mediaSort");
+    QVERIFY(query && sort);
+    query->setText("match");
+    sort->setCurrentIndex(1);
+    QCOMPARE(panel->browseCount(), 2);
+    QCOMPARE(window.adjacentIndex(true, true), -1);
+    QCOMPARE(window.adjacentIndex(false, false), 3);
+    window.playMode_ = MainWindow::PlayMode::RepeatAll;
+    QCOMPARE(window.adjacentIndex(true, true), 3);
+    window.playMode_ = MainWindow::PlayMode::RepeatOne;
+    QCOMPARE(window.adjacentIndex(true, true), 0);
+    window.playMode_ = MainWindow::PlayMode::Shuffle;
+    QCOMPARE(window.adjacentIndex(true, true), 3);
+    model->setCurrentIndex(2);
+    QCOMPARE(window.adjacentIndex(true, true), 3);
+    QCOMPARE(window.adjacentIndex(false, false), 0);
+    button(panel, "Folders")->click();
+    QCOMPARE(panel->browseCount(), 3);
+    QCOMPARE(window.adjacentIndex(true, true), 3);
+    QCOMPARE(window.adjacentIndex(false, false), 4);
+    query->setText("nothing");
+    QCOMPARE(window.adjacentIndex(false, false), -1);
+  }
+
+  void folderDropAndImageFilter() {
+    QTemporaryDir folder;
+    QImage image(36, 20, QImage::Format_RGB32);
+    image.fill(Qt::green);
+    const auto current = folder.filePath("outside.png");
+    const auto first = folder.filePath("visible-a.png");
+    const auto last = folder.filePath("visible-b.png");
+    for (const auto& file : {current, first, last}) QVERIFY(image.save(file));
+    MainWindow window;
+    QMimeData data;
+    data.setUrls({QUrl::fromLocalFile(folder.path())});
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    window.dropEvent(&drop);
+    QVERIFY(drop.isAccepted());
+    QTRY_COMPARE(window.imageModel_->rowCount(), 3);
+    QTRY_VERIFY(window.folderScanners_.isEmpty());
+    window.openMediaFiles({folder.path(), current});
+    QTRY_VERIFY(window.folderScanners_.isEmpty());
+    QCOMPARE(window.imageModel_->rowCount(), 3);
+    QCOMPARE(window.imageViewer_->currentFile(), current);
+    auto* search = window.playlistPanel_->findChild<QLineEdit*>("mediaSearch");
+    auto* sort = window.playlistPanel_->findChild<QComboBox*>("mediaSort");
+    QVERIFY(search && sort);
+    search->setText("visible");
+    sort->setCurrentIndex(1);
+    QCoreApplication::processEvents();
+    window.imageViewer_->previousImage();
+    QCOMPARE(window.imageViewer_->currentFile(), last);
+    window.imageViewer_->previousImage();
+    QCOMPARE(window.imageViewer_->currentFile(), first);
+    window.imageViewer_->nextImage();
+    QCOMPARE(window.imageViewer_->currentFile(), last);
+    window.imageViewer_->nextImage();
+    QCOMPARE(window.imageViewer_->currentFile(), last);
+  }
+
+  void removalUsesVisibleOrder() {
+    QTemporaryDir folder;
+    const auto first = folder.filePath("a.png");
+    const auto hidden = folder.filePath("b.png");
+    const auto last = folder.filePath("c.png");
+    QImage image(36, 20, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    for (const auto& path : {first, hidden, last}) QVERIFY(image.save(path));
+    MainWindow window;
+    window.openMediaFiles({first, hidden, last});
+    window.imageModel_->setFavorite(0, true);
+    window.imageModel_->setFavorite(2, true);
+    auto* panel = window.playlistPanel_;
+    button(panel, "Favorites")->click();
+    auto* remove = button(panel, "Remove selected");
+    QVERIFY(remove && remove->isEnabled());
+    remove->click();
+    QCOMPARE(window.imageViewer_->currentFile(), last);
+    QCOMPARE(panel->browseCount(), 1);
+    QCOMPARE(window.imageModel_->rowCount(), 2);
+    QCOMPARE(window.imageModel_->fileAt(0), hidden);
+    remove->click();
+    QCOMPARE(panel->browseCount(), 0);
+    QVERIFY(!remove->isEnabled());
+    QCOMPARE(window.imageModel_->files(), QStringList{hidden});
+    QVERIFY(QFileInfo::exists(first) && QFileInfo::exists(last));
+  }
+
+  void unavailableFolderIsNotPurged() {
+    MainWindow window;
+    auto* model = window.playlistModel_;
+    const QStringList missing = {profile_.filePath("gone-a.mp4"), profile_.filePath("gone-b.mp4"),
+                                 profile_.filePath("gone-c.mp4")};
+    QCOMPARE(model->addFiles(missing, true), 0);
+    window.previewVideoIndex(0);
+    QCOMPARE(model->files(), (QStringList{missing[1], missing[2]}));
+    QVERIFY(!window.canCaptureVideoFrame());
+  }
+
+  void adjacentTimestamps() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    QString error;
+    const auto decode = [&](QString name, qint64 from, int step) {
+      return VideoPreviewLoader::decode(fixtures_.filePath(name), from, step, {}, &error);
+    };
+    const auto frameId = [](const VideoFramePtr& frame) {
+      int value = 0;
+      for (int i = 0; i < 8; ++i)
+        if (uchar(frame->planes[0][10 * int(frame->pitches[0]) + i * 20 + 10]) > 128)
+          value |= 1 << i;
+      return value;
+    };
+    for (const auto& name : {QString("numbered.mp4"), QString("vfr.mp4")}) {
+      auto frame = decode(name, 0, 0);
+      QVERIFY2(frame, qPrintable(error));
+      QCOMPARE(frame->presentationUs, 0);
+      QCOMPARE(frameId(frame), 0);
+      for (int i = 0; i < 31; ++i) {
+        auto next = decode(name, frame->presentationUs, 1);
+        QVERIFY2(next, qPrintable(error));
+        const int expected = name == "vfr.mp4" && i % 2 ? 50000 : 16667;
+        QVERIFY(qAbs(next->presentationUs - frame->presentationUs - expected) <= 1);
+        auto previous = decode(name, next->presentationUs, -1);
+        QVERIFY2(previous, qPrintable(error));
+        QCOMPARE(previous->presentationUs, frame->presentationUs);
+        QCOMPARE(frameId(next), i + 1);
+        QCOMPARE(frameId(previous), i);
+        frame = next;
+      }
+    }
+    // A thumbnail must not get stuck at the preceding keyframe.
+    const auto numbered = fixtures_.filePath("numbered.mp4");
+    const auto preview = VideoPreviewLoader::decode(numbered, 278000, 0, {160, 90}, &error);
+    QVERIFY2(preview, qPrintable(error));
+    QCOMPARE(preview->size, QSize(160, 90));
+    QCOMPARE(preview->presentationUs, 266667);
+    std::atomic_bool cancelled{true};
+    QVERIFY(!VideoPreviewLoader::decode(numbered, 0, 0, {}, &error, &cancelled));
+    auto hours = decode("long.mp4", 7323000000LL, 0);
+    QVERIFY2(hours, qPrintable(error));
+    QCOMPARE(hours->presentationUs, 7323000000LL);
+    auto rotated = decode("rotated.mp4", 0, 0);
+    QVERIFY2(rotated, qPrintable(error));
+    QCOMPARE(rotated->size, QSize(180, 320));
+    auto last = decode("红色.mp4", 20000000, 0);
+    QVERIFY2(last, qPrintable(error));
+    QCOMPARE(last->presentationUs, 19983333);
+  }
+
+  void previewMatchesSelection() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const auto red = fixtures_.absoluteFilePath("红色.mp4");
+    const auto blue = fixtures_.absoluteFilePath("蓝色.mp4");
+    MainWindow window;
+    window.openMediaFiles({red, blue});
+    QTRY_VERIFY_WITH_TIMEOUT(window.canCaptureVideoFrame(), 5000);
+    QVERIFY(window.currentVideoFrame().pixelColor(100, 100).red() > 200);
+    window.playCurrent();
+    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 8000);
+    window.previewVideoIndex(1);
+    QCOMPARE(window.engine_.currentFile(), red);
+    QCOMPARE(window.selectedVideoFile(), blue);
+    QVERIFY(!window.canCaptureVideoFrame());
+    QTRY_VERIFY_WITH_TIMEOUT(window.canCaptureVideoFrame(), 5000);
+    QVERIFY(window.currentVideoFrame().pixelColor(100, 100).blue() > 200);
+    QCOMPARE(window.previewTimeUs_, 0);
+    window.stepVideoFrame(false);
+    QTRY_VERIFY(!window.stepPending_);
+    QCOMPARE(window.previewTimeUs_, 33333);
+    window.stepVideoFrame(true);
+    QTRY_VERIFY(!window.stepPending_);
+    QCOMPARE(window.previewTimeUs_, 0);
+    window.openMediaFiles({red});
+    QCOMPARE(window.selectedVideoFile(), red);
+    QCOMPARE(window.playlistModel_->rowCount(), 2);
+    window.previewVideoIndex(1);
+    window.saveSettings();
+    MainWindow restored;
+    QTRY_VERIFY_WITH_TIMEOUT(restored.canCaptureVideoFrame(), 5000);
+    QCOMPARE(restored.selectedVideoFile(), blue);
+    QVERIFY(restored.currentVideoFrame().pixelColor(100, 100).blue() > 200);
+  }
+
+  void reopenByDrop() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const auto red = fixtures_.absoluteFilePath("红色.mp4");
+    const auto blue = fixtures_.absoluteFilePath("蓝色.mp4");
+    MainWindow window;
+    window.openMediaFiles({red, blue});
+    window.previewVideoIndex(1);
+    QMimeData data;
+    data.setUrls({QUrl::fromLocalFile(red)});
+    QDropEvent drop(QPointF(10, 10), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    window.dropEvent(&drop);
+    QVERIFY(drop.isAccepted());
+    QCOMPARE(window.playlistModel_->rowCount(), 2);
+    QCOMPARE(window.selectedVideoFile(), red);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QVERIFY(window.currentVideoFrame().pixelColor(150, 90).red() > 200);
+  }
+
+  void playbackTransitions() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    MainWindow window;
+    const auto movie = fixtures_.absoluteFilePath("红色.mp4");
+    const auto photo = profile_.filePath("round-trip.png");
+    QImage picture(26, 33, QImage::Format_RGB32);
+    picture.fill(Qt::yellow);
+    QVERIFY(picture.save(photo));
+    window.openMediaFiles({movie});
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QTRY_VERIFY(window.positionSlider_->maximum() >= 19999);
+    window.seekBy(10000);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QCOMPARE(window.previewTimeUs_, 10000000);
+    window.playCurrent();
+    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 5000);
+    // The initial seek must take effect before VLC displays the movie.
+    QVERIFY2(window.engine_.time() >= 9500, qPrintable(QString::number(window.engine_.time())));
+    for (int position : {2000, 13500, 4000, 7000}) {
+      window.beginSeek();
+      window.positionSlider_->setValue(position);
+      window.finishSeek();
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(window.pendingVlcSeekTimeMs_ < 0, 2500);
+    QTRY_VERIFY(window.engine_.time() >= 6500 && window.engine_.time() < 9500);
+    window.engine_.pause();
+    QTRY_VERIFY(!window.engine_.isPlaying());
+    window.showPausedVideoFrameAt(5000);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    window.stepVideoFrame(false);
+    window.stepVideoFrame(false);
+    QTRY_VERIFY(!window.stepPending_);
+    QCOMPARE(window.previewTimeUs_, 5033333);
+    window.openMediaFiles({photo});
+    QVERIFY(window.showingImage_);
+    QTest::qWait(120);
+    window.setListMode(false);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QCOMPARE(window.previewTimeUs_, 5033333);
+    QVERIFY(!window.engine_.isPlaying());
+    window.setListMode(true);
+    window.imageModel_->clear();
+    QTRY_VERIFY(!window.showingImage_);
+    window.setListMode(false);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QCOMPARE(window.previewTimeUs_, 5033333);
+    window.showPausedVideoFrameAt(20000);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QCOMPARE(window.previewTimeUs_, 19983333);
+    window.seekBy(-10000);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QVERIFY(qAbs(window.previewTimeUs_ - 10000000) < 1000);
+  }
+
+  void rapidSelectionAndBusyUi() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const auto red = fixtures_.absoluteFilePath("红色.mp4");
+    const auto blue = fixtures_.absoluteFilePath("蓝色.mp4");
+    MainWindow window;
+    window.openMediaFiles({red, blue});
+    window.playCurrent();
+    window.previewVideoIndex(1);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QTest::qWait(180);
+    QVERIFY(!window.engine_.isPlaying());
+    QCOMPARE(window.selectedVideoFile(), blue);
+    for (int i = 0; i < 16; ++i) window.previewVideoIndex(i % 2);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QVERIFY(window.currentVideoFrame().pixelColor(100, 100).blue() > 200);
+    window.playCurrent();
+    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 5000);
+    int pictures = 0;
+    connect(&window.engine_, &VideoEngine::frameReady, &window,
+            [&](quint64, const VideoFramePtr&) { ++pictures; });
+    QThread::msleep(400);
+    QCoreApplication::sendPostedEvents(&window.engine_, QEvent::MetaCall);
+    QVERIFY(pictures <= 2);
+    QTRY_VERIFY(pictures >= 3);
+    window.previewVideoIndex(0);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QTest::qWait(60);
+    QVERIFY(window.currentVideoFrame().pixelColor(100, 100).red() > 200);
+    QVERIFY(!window.engine_.isPlaying());
+  }
+
+  void playerTracksAndSpeed() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    VideoEngine engine;
+    engine.setVolume(0);
+    QVERIFY(engine.load(fixtures_.absoluteFilePath("tracks.mkv"), VideoEngine::RenderMode::OpenGL));
+    engine.playFrom(2000);
+    using Track = VideoEngine::TrackType;
+    QTRY_VERIFY_WITH_TIMEOUT(engine.isPlaying(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(engine.tracks(Track::Audio).size() >= 3, 5000);
+    QVERIFY(engine.setPlaybackRate(1.5f));
+    QCOMPARE(engine.playbackRate(), 1.5f);
+    const auto audio = engine.tracks(Track::Audio).last();
+    QVERIFY(engine.selectTrack(Track::Audio, audio.id));
+    QTRY_COMPARE(engine.selectedTrack(Track::Audio), audio.id);
+    QVERIFY(engine.tracks(Track::Subtitle).size() >= 2);
+    const auto subs = engine.tracks(Track::Subtitle);
+    QVERIFY(engine.selectTrack(Track::Subtitle, subs.last().id));
+    QTRY_COMPARE(engine.selectedTrack(Track::Subtitle), subs.last().id);
+    QVERIFY(engine.addSubtitle(fixtures_.absoluteFilePath("外挂字幕.srt")));
+    QTRY_VERIFY(engine.tracks(Track::Subtitle).size() > subs.size());
+    QTRY_VERIFY(engine.time() >= 1500);
+    engine.close();
+  }
+
+  void screenshotPixelsAndUndo() {
+    QImage source(800, 600, QImage::Format_RGB32);
+    for (int x = 0; x < source.width(); ++x)
+      for (int y = 0; y < source.height(); ++y) source.setPixel(x, y, qRgb(x % 255, y % 255, 30));
+    ScreenshotEditor editor;
+    editor.reset(source, QSize(400, 300));
+    const QRect tiny(4, 8, 16, 9);
+    QCOMPARE(editor.selection(tiny), source.copy(8, 16, 32, 18));
+    editor.add({ScreenshotEditor::Arrow, {8, 8}, {200, 100}, {}});
+    QVERIFY(editor.image() != source);
+    auto arrow = editor.image();
+    editor.add({ScreenshotEditor::Text, {40, 20}, {}, "样本"});
+    QVERIFY(editor.image() != arrow);
+    auto text = editor.image();
+    editor.add({ScreenshotEditor::Mosaic, {16, 16}, {140, 80}, {}});
+    QVERIFY(editor.image() != text);
+    const QRect area(0, 0, 180, 90);
+    const auto exported = editor.selection(area);
+    const auto path = profile_.filePath("annotated.png");
+    QVERIFY(MediaFiles::writeImage(exported, path).isEmpty());
+    QCOMPARE(QImage(path).convertToFormat(exported.format()), exported);
+    editor.undo();
+    QCOMPARE(editor.image(), text);
+    editor.undo();
+    QCOMPARE(editor.image(), arrow);
+    editor.undo();
+    QCOMPARE(editor.image(), source);
+    QVERIFY(!editor.canUndo());
+    QCOMPARE(
+        ScreenCaptureSource::physicalArea(QRect(10, 10, 80, 40), QSize(100, 100), QSize(150, 150)),
+        QRect(15, 15, 120, 60));
+    QCOMPARE(
+        ScreenCaptureSource::physicalArea(QRect(0, 0, 150, 80), QSize(150, 80), QSize(300, 160)),
+        QRect(0, 0, 300, 160));
+  }
+
+  void recordingControls() {
+    QSettings().setValue("screenRecord/fps", 60);
+    ScreenRecordSetupDialog dialog;
+    const auto initial = dialog.options();
+    QCOMPARE(initial.frameRate(), 60);
+    QVERIFY(!initial.hasAudio());
+    auto* system = dialog.findChild<ScreenRecordCheckBox*>("systemAudio");
+    auto* mic = dialog.findChild<ScreenRecordCheckBox*>("microphone");
+    auto* gif = dialog.findChild<ScreenRecordRadioButton*>("gifFormat");
+    auto* mp4 = dialog.findChild<ScreenRecordRadioButton*>("mp4Format");
+    QVERIFY(system && mic && gif && mp4);
+    QTest::mouseClick(system, Qt::LeftButton);
+    QTest::mouseClick(mic, Qt::LeftButton);
+    auto* path = dialog.findChild<QLineEdit*>("recordDirectory");
+    QVERIFY(path);
+    path->setText(profile_.path());
+    QCOMPARE(dialog.options().outputDirectory, profile_.path());
+    QVERIFY(dialog.options().hasAudio());
+    QTest::mouseClick(gif, Qt::LeftButton);
+    QCOMPARE(dialog.options().frameRate(), 10);
+    QCOMPARE(dialog.options().limitSeconds(), 180);
+    QVERIFY(!dialog.options().hasAudio());
+    QTest::mouseClick(mp4, Qt::LeftButton);
+    QCOMPARE(dialog.options().frameRate(), 60);
+    QCOMPARE(dialog.options().limitSeconds(), 1800);
+    QVERIFY(dialog.options().microphone && dialog.options().systemAudio);
+    QTRY_COMPARE(mp4->property("checkedProgress").toDouble(), 1.0);
+    QTRY_COMPARE(gif->property("checkedProgress").toDouble(), 0.0);
+    const QString screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty()) {
+      dialog.adjustSize();
+      QVERIFY(dialog.grab().save(QDir(screenshots).filePath("settings.png")));
+    }
+    QTest::mouseClick(gif, Qt::LeftButton);
+    QTRY_COMPARE(gif->property("checkedProgress").toDouble(), 1.0);
+    QTRY_COMPARE(mp4->property("checkedProgress").toDouble(), 0.0);
+    if (!screenshots.isEmpty()) {
+      dialog.adjustSize();
+      QVERIFY(dialog.grab().save(QDir(screenshots).filePath("gif-settings.png")));
+    }
+    auto* confirm = dialog.findChild<QPushButton*>("confirm");
+    QVERIFY(confirm);
+    confirm->click();
+    QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    ScreenRecordSetupDialog restored;
+    QCOMPARE(restored.options().frameRate(), 10);
+    QVERIFY(!restored.options().hasAudio());
+    QCOMPARE(restored.options().outputDirectory, profile_.path());
+    auto* mp4Again = restored.findChild<ScreenRecordRadioButton*>("mp4Format");
+    QVERIFY(mp4Again);
+    QTest::mouseClick(mp4Again, Qt::LeftButton);
+    QCOMPARE(restored.options().frameRate(), 60);
+    QVERIFY(restored.options().systemAudio && restored.options().microphone);
+  }
+
+  void hotkeyValidation() {
+    QVERIFY(GlobalShortcut::supported(QKeySequence("Ctrl+Shift+A")));
+    QVERIFY(GlobalShortcut::supported(QKeySequence("Alt+F9")));
+    QVERIFY(!GlobalShortcut::supported(QKeySequence("A")));
+    QVERIFY(!GlobalShortcut::supported(QKeySequence("Ctrl+A,Ctrl+B")));
+#ifdef Q_OS_WIN
+    GlobalShortcut first, other;
+    const QKeySequence testKey("Ctrl+Shift+Alt+F8");
+    QVERIFY(first.setSequence(testKey));
+    QVERIFY(!other.setSequence(testKey));
+    QVERIFY(first.setSequence({}));
+    QVERIFY(other.setSequence(testKey));
+#endif
+  }
+
+  void audioClockAndMix() {
+    RecordingAudio mixer(true);
+    AudioBlock system, mic;
+    mic.input = AudioBlock::Microphone;
+    system.sampleRate = 48000;
+    mic.sampleRate = 44100;
+    system.stereo.assign(960, 0.5f);
+    mic.stereo.assign(882, 0.25f);
+    mixer.append(system, 0);
+    mixer.append(mic, 0);
+    float left[480]{}, right[480]{};
+    mixer.read(left, right, 480);
+    QCOMPARE(left[0], 0.375f);
+    QCOMPARE(right[479], 0.375f);
+    mixer.append(system, 20000);
+    mixer.read(left, right, 480);
+    QCOMPARE(left[0], 0.0f);
+    QCOMPARE(right[479], 0.0f);
+    mixer.read(left, right, 480);
+    QCOMPARE(left[0], 0.25f);
+  }
+
+  void captureStateAndFailure() {
+    QTemporaryDir directory;
+    ScreenRecorderService recorder;
+    QSignalSpy started(&recorder, &ScreenRecorderService::recordingStarted);
+    QSignalSpy failed(&recorder, &ScreenRecorderService::recordingFailed);
+    QSignalSpy finished(&recorder, &ScreenRecorderService::recordingFinished);
+    ScreenRecordOptions options;
+    options.format = ScreenRecordOptions::Format::Gif;
+    const auto path = directory.filePath("pause.gif");
+    QVERIFY(recorder.startSource(std::make_unique<TestCapture>(TestCapture::Fail), path, options));
+    QTRY_COMPARE(failed.count(), 1);
+    QCOMPARE(finished.count(), 0);
+    QVERIFY(!recorder.isActive());
+    QVERIFY(!QFileInfo::exists(path));
+    QVERIFY(
+        recorder.startSource(std::make_unique<TestCapture>(TestCapture::Static), path, options));
+    QTRY_COMPARE(started.count(), 2);
+    QTest::qWait(300);
+    recorder.setPaused(true);
+    QCOMPARE(recorder.state(), ScreenRecorderService::State::Paused);
+    QTest::qWait(600);
+    recorder.setPaused(false);
+    QVERIFY(recorder.isRecording());
+    QTest::qWait(300);
+    recorder.stop();
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(failed.count(), 1);
+    QVERIFY(!recorder.isActive());
+    const int count = QImageReader(path).imageCount();
+    QVERIFY2(count >= 5 && count <= 9, qPrintable(QString::number(count)));
+  }
+
+  void recordingDimensions_data() {
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<int>("fps");
+    QTest::newRow("small crop") << QSize(96, 96) << 30;
+    QTest::newRow("portrait") << QSize(720, 1280) << 30;
+    QTest::newRow("4K 60 fps") << QSize(3840, 2160) << 60;
+  }
+
+  void recordingDimensions() {
+    QFETCH(QSize, size);
+    QFETCH(int, fps);
+    QTemporaryDir folder;
+    const auto file = folder.filePath("size.mp4");
+    const auto result = std::async(std::launch::async, [&]() -> QString {
+                          ScreenRecordOptions options;
+                          options.fps = fps;
+                          RecordingWriter writer;
+                          if (!writer.open(file, size, options)) return writer.error();
+                          QImage frame(size, QImage::Format_RGB32);
+                          frame.fill(Qt::green);
+                          if (!writer.append(frame, 0)) return writer.error();
+                          frame.fill(Qt::red);
+                          if (!writer.append(frame, 150000) || !writer.finish(180000))
+                            return writer.error();
+                          return {};
+                        }).get();
+    QVERIFY2(result.isEmpty(), qPrintable(result));
+    QString error;
+    auto frame = VideoPreviewLoader::decode(file, 180000, 0, {}, &error);
+    QVERIFY2(frame, qPrintable(error));
+    QCOMPARE(frame->size, size);
+    QVERIFY(frame->toImage().pixelColor(size.width() / 2, size.height() / 2).red() >= 190);
+  }
+
+  void recordingOutput_data() {
+    QTest::addColumn<bool>("gif");
+    QTest::addColumn<bool>("audio");
+    QTest::addColumn<int>("fps");
+    QTest::newRow("silent MP4") << false << false << 30;
+    QTest::newRow("stereo AAC MP4") << false << true << 60;
+    QTest::newRow("GIF always silent") << true << true << 60;
+  }
+
+  void recordingOutput() {
+    QFETCH(bool, gif);
+    QFETCH(bool, audio);
+    QFETCH(int, fps);
+    QTemporaryDir directory;
+    const QString destination = directory.filePath(gif ? "录制.gif" : "录制.mp4");
+    ScreenRecordOptions options;
+    options.format = gif ? ScreenRecordOptions::Format::Gif : ScreenRecordOptions::Format::Mp4;
+    options.systemAudio = options.microphone = audio;
+    options.fps = fps;
+    QImage image(320, 180, QImage::Format_RGB32);
+    const auto result = std::async(std::launch::async, [&]() -> QString {
+                          RecordingWriter writer;
+                          if (!writer.open(destination, image.size(), options))
+                            return writer.error();
+                          for (int i = 0; i < 200; ++i) {
+                            AudioBlock block;
+                            block.sampleRate = 48000;
+                            block.stereo.assign(960, (i % 20 == 0) ? 0.4f : 0.0f);
+                            writer.addAudio(block, i * 10000, 0);
+                            if (i >= 60 && i < 120) continue;  // Simulate a stalled video producer.
+                            image.fill(i % 20 == 0 ? Qt::white : Qt::black);
+                            if (!writer.append(image, i * 10000)) return writer.error();
+                          }
+                          if (QFileInfo::exists(destination))
+                            return "File published before finalization";
+                          if (!writer.finish(2000000)) return writer.error();
+                          return {};
+                        }).get();
+    QVERIFY2(result.isEmpty(), qPrintable(result));
+    AVFormatContext* file = nullptr;
+    QVERIFY(avformat_open_input(&file, destination.toUtf8(), nullptr, nullptr) >= 0);
+    QVERIFY(avformat_find_stream_info(file, nullptr) >= 0);
+    const auto duration = file->duration;
+    const auto video = av_find_best_stream(file, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    const auto sound = av_find_best_stream(file, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    const bool audioExpected = audio && !gif;
+    QCOMPARE(sound >= 0, audioExpected);
+    QVERIFY(video >= 0);
+    QCOMPARE(file->streams[video]->codecpar->codec_id, gif ? AV_CODEC_ID_GIF : AV_CODEC_ID_H264);
+    if (audioExpected) QCOMPARE(file->streams[sound]->codecpar->codec_id, AV_CODEC_ID_AAC);
+    avformat_close_input(&file);
+    QVERIFY2(qAbs(duration - 2000000) <= 120000, qPrintable(QString::number(duration)));
+    QString error;
+    auto frame = VideoPreviewLoader::decode(destination, 1800000, 0, {}, &error);
+    QVERIFY2(frame, qPrintable(error));
+    QCOMPARE(frame->size, image.size());
+  }
+
+  void gifRoundTrip() {
+    QTemporaryDir dir;
+    const QString destination = dir.filePath("动图.gif");
+    MediaFiles::RecordingOutput output;
+    QVERIFY(output.prepare(destination).isEmpty());
+    {
+      GifEncoder encoder(output.workingPath(), 160, 96, 10);
+      QVERIFY2(encoder.isReady(), qPrintable(encoder.error()));
+      QImage image(160, 96, QImage::Format_ARGB32);
+      for (int i = 0; i < 10; ++i) {
+        image.fill(i % 2 ? Qt::blue : Qt::red);
+        QVERIFY(encoder.appendBgraFrame(image.bits(), image.bytesPerLine()));
+      }
+      QVERIFY(encoder.finish());
+    }
+    QVERIFY(!QFile::exists(destination));
+    QCOMPARE(output.publish(false), QString());
+    QImageReader reader(destination);
+    QCOMPARE(reader.imageCount(), 10);
+    const auto gif = readBytes(destination);
+    const auto lastControl = gif.lastIndexOf(QByteArray::fromHex("21f904"));
+    QVERIFY(lastControl >= 0 && lastControl + 5 < gif.size());
+    // GIF stores the delay little-endian in hundredths of a second.
+    QCOMPARE(int(uchar(gif.at(lastControl + 4))) + 256 * int(uchar(gif.at(lastControl + 5))), 10);
+    const QString copy = dir.filePath("copy.gif");
+    QVERIFY(MediaFiles::copyOriginal(destination, copy).isEmpty());
+    QCOMPARE(readBytes(copy), readBytes(destination));
+    QVERIFY(output.prepare(dir.filePath("broken.gif")).isEmpty());
+    auto partial = readBytes(destination);
+    partial.chop(1);
+    QVERIFY(writeBytes(output.workingPath(), partial));
+    QVERIFY(!output.publish(false).isEmpty());
+    QVERIFY(!QFile::exists(output.destination()));
+  }
+};
+
+int main(int argc, char** argv) {
+  configureDesktop();
+  QApplication app(argc, argv);
+  configureInterface();
+  MediaTests tests;
+  return QTest::qExec(&tests, argc, argv);
+}
+#include "MediaTests.moc"

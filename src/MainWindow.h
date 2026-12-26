@@ -6,11 +6,16 @@
 #include "VideoEngine.h"
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QModelIndex>
 #include <QPixmap>
 #include <QSet>
 #include <QStringList>
 
+class VideoStill;
+class QMenu;
+class GlobalShortcut;
+class QShortcut;
 class QCheckBox;
 class QCloseEvent;
 class QComboBox;
@@ -41,6 +46,8 @@ class YuvOpenGLWidget;
 
 class MainWindow final : public CommonWindow {
   Q_OBJECT
+  friend class MediaTests;
+  friend class DesktopTests;
 
  public:
   explicit MainWindow(QWidget* parent = nullptr);
@@ -80,7 +87,9 @@ class MainWindow final : public CommonWindow {
   void togglePlaylistPanel();
   void recordScreenArea();
   void stopScreenRecording();
+  void restoreRecordingControls();
   void takeScreenShot();
+  void configureScreenshotShortcut();
 
  private:
   void buildUi();
@@ -93,12 +102,21 @@ class MainWindow final : public CommonWindow {
   void previewVideoIndex(int index);
   void showPausedVideoFrameAt(qint64 timeMs);
   void stepVideoFrame(bool backward);
+  void seekBy(qint64 milliseconds);
+  void addPlaybackMenus(QMenu& menu);
+  void loadSubtitle(const QString& path);
+  QString selectedVideoFile() const;
+  bool canCaptureVideoFrame() const;
+  QImage currentVideoFrame() const;
+  void invalidatePreview();
   void updateTimelinePreview(int sliderX);
   void positionTimelinePreview();
   void hideTimelinePreview();
   void setVideoTimeline(qint64 timeMs, qint64 durationMs);
   void requestVideoDurations(const QModelIndex& parent, int first, int last);
   void showImageIndex(int index);
+  void syncImageView();
+  void activateList(bool images);
   void setListMode(bool images);
   void showEmptyMediaState();
   void removePlaylistItems(const QModelIndexList& indexes);
@@ -128,7 +146,7 @@ class MainWindow final : public CommonWindow {
   void destroyScreenSelectionOverlay();
   void startScreenRecording(QScreen* screen, const QRect& screenRect,
                             const ScreenRecordOptions& options);
-  void handleScreenShot(QScreen* screen, const QRect& screenRect);
+  void handleScreenShot(const QImage& image);
   void loadSavedScreenshots();
   void loadSavedRecordings();
 
@@ -136,12 +154,16 @@ class MainWindow final : public CommonWindow {
   ScreenRecorderService screenRecorder_;
   ScreenSelectionOverlay* screenSelectionOverlay_ = nullptr;
   bool restoreWindowAfterRecording_ = false;
+  bool recordingWasFullScreen_ = false;
+  bool closeWhenSaved_ = false;
+  QStringList captureDirectories_;
   bool restoreWindowAfterScreenshot_ = false;
   bool screenshotWasFullScreen_ = false;
   bool screenshotStarting_ = false;
-  QPixmap screenShotSource_;
+  QShortcut* screenshotShortcut_ = nullptr;
+  GlobalShortcut* globalScreenshot_ = nullptr;
   YuvOpenGLWidget* yuvWidget_ = nullptr;
-  YuvOpenGLWidget* videoPreviewWidget_ = nullptr;
+  VideoStill* videoPreviewWidget_ = nullptr;
   QWidget* nativeWidget_ = nullptr;
   QWidget* emptyMediaWidget_ = nullptr;
   QStackedWidget* videoStack_ = nullptr;
@@ -159,6 +181,8 @@ class MainWindow final : public CommonWindow {
   QPushButton* playButton_ = nullptr;
   QPushButton* nextMediaButton_ = nullptr;
   QPushButton* muteButton_ = nullptr;
+  QPushButton* homeRecordButton_ = nullptr;
+  QPushButton* recordButton_ = nullptr;
   QPushButton* playlistButton_ = nullptr;
   QSlider* positionSlider_ = nullptr;
   QSlider* volumeSlider_ = nullptr;
@@ -208,6 +232,13 @@ class MainWindow final : public CommonWindow {
   int controlsIdleTimeMs_ = 0;
   int collapsedMinimumWidth_ = 640;
   bool restoringSettings_ = false;
+  bool startupSelectionPending_ = true;
+  bool openGlAvailable_ = true;
+  bool stepPending_ = false;
+  int extraSteps_ = 0;
+  qint64 previewTimeUs_ = -1;
+  QElapsedTimer seekTimer_;
+  QHash<QString, QString> subtitles_;
   quint64 videoPreviewRequestId_ = 0;
   quint64 timelinePreviewRequestId_ = 0;
   qint64 pendingTimelinePreviewTimeMs_ = 0;

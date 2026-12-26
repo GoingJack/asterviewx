@@ -7,10 +7,13 @@
 #include <QWidget>
 
 class QListView;
+class QItemSelectionModel;
 class QLabel;
 class PlaylistModel;
 class QPushButton;
-class QSortFilterProxyModel;
+class MediaFilter;
+class QLineEdit;
+class QComboBox;
 class QStackedWidget;
 class QTreeView;
 class FolderTreeModel;
@@ -30,6 +33,13 @@ class PlaylistPanel final : public QWidget {
   int playMode() const;
   void scrollToCurrent();
   void refreshThumbnails();
+  void focusSearch();
+  void revealFile(const QString& file);
+  // Source rows in the exact order shown by the active group/filter.
+  int browseCount() const;
+  int browsePosition(int sourceRow) const;
+  int sourceRowAt(int position) const;
+  void setCaptureDirectories(const QStringList& directories);
 
  protected:
   bool event(QEvent* event) override;
@@ -46,10 +56,16 @@ class PlaylistPanel final : public QWidget {
   void closeRequested();
   void listModeRequested(bool images);
   void favoriteChanged();
+  void browseChanged();
 
  private:
   void showContextMenu(const QPoint& position);
   void syncCurrentRow();
+  void bindModel();
+  void bindSelection(QItemSelectionModel* selection);
+  void updateBrowseView();
+  QModelIndex visibleIndex(int sourceRow) const;
+  int removableRow() const;
   void requestVisibleThumbnails();
   QPixmap thumbnailForPath(const QString& path) const;
   void cacheThumbnail(const QString& path, const QImage& image);
@@ -60,9 +76,10 @@ class PlaylistPanel final : public QWidget {
 
   PlaylistModel* model_ = nullptr;
   QListView* view_ = nullptr;
-  QSortFilterProxyModel* favoritesModel_ = nullptr;
-  QSortFilterProxyModel* screenshotsModel_ = nullptr;
-  QSortFilterProxyModel* recordingsModel_ = nullptr;
+  MediaFilter* filter_ = nullptr;
+  QLineEdit* search_ = nullptr;
+  QComboBox* sort_ = nullptr;
+  QStringList captureDirectories_;
   QStackedWidget* browserStack_ = nullptr;
   QTreeView* folderTree_ = nullptr;
   FolderTreeModel* folderModel_ = nullptr;

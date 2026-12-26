@@ -18,11 +18,10 @@ class ImageViewerWindow final : public QWidget {
  public:
   explicit ImageViewerWindow(QWidget* parent = nullptr);
 
-  void showImages(const QStringList& files, const QString& currentFile = {});
-  // Switch within the already loaded image list without rebuilding it.
-  bool showCurrentFile(const QString& file);
-  void setCurrentIndex(int index);
-  static bool isSupportedImage(const QString& filePath);
+  void showImage(const QString& path, int position, int count);
+  void clearImage();
+  QString currentFile() const { return currentFile_; }
+  QImage renderedImage() const;
 
  protected:
   void keyPressEvent(QKeyEvent* event) override;
@@ -41,9 +40,10 @@ class ImageViewerWindow final : public QWidget {
   void openImages();
   void copyImage();
   void saveImageAs();
+  void exportImage();
 
  signals:
-  void currentIndexChanged(int index);
+  void navigate(int direction);
   void openImagesRequested(const QStringList& files);
   void mediaListRequested();
 
@@ -56,7 +56,8 @@ class ImageViewerWindow final : public QWidget {
   void updateZoomLabel();
   void applyTransform();
 
-  QStringList files_;
+  QString currentFile_;
+  int count_ = 0;
   int currentIndex_ = -1;
   qreal zoom_ = 1.0;
   int rotation_ = 0;
@@ -70,4 +71,5 @@ class ImageViewerWindow final : public QWidget {
   QAction* nextAction_ = nullptr;
   QAction* copyAction_ = nullptr;
   QAction* saveAction_ = nullptr;
+  QAction* exportAction_ = nullptr;
 };

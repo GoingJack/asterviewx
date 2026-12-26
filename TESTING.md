@@ -1,0 +1,106 @@
+# AsterViewX 自测记录
+
+本轮于 2026-12-26 完成。测试用临时媒体、临时配置和独立输出目录。Qt Test 的统计包括 `initTestCase` 和 `cleanupTestCase`，同一用例的不同输入按行计数。不同构建运行的是同一批用例。
+
+## 结果
+
+| 环境 | 媒体回归 | 桌面集成 |
+| --- | --- | --- |
+| Windows 11 x64，Qt 5.15.16，libVLC 3.0.23，FFmpeg 7.1.1 | 34 通过，0 失败，0 跳过 | 6 通过，0 失败，0 跳过 |
+| Windows 11 x64，Qt 6.5.10，同一套 VLC 和 FFmpeg | 34 通过，0 失败，0 跳过 | 6 通过，0 失败，0 跳过 |
+| Debian 12 隔离虚拟机，Qt 5.15.8，GCC 12.2，libVLC 3，FFmpeg 5.1，Xvfb 双屏 | 34 通过，0 失败，0 跳过 | 15 通过，0 失败，0 跳过 |
+| Windows Qt 5 Release 发布目录的独立副本 | 34 通过，0 失败，0 跳过 | 复制测试程序和 Qt Test DLL，清除 VLC、Qt 插件环境变量，PATH 仅保留 Windows 系统目录 |
+
+- 文件操作覆盖原路径、硬链接、已有目标、取消、源读取失败、录屏同名冲突、截断 GIF、设备中断、重启扫描。隔离 Linux 环境另用 64 KiB 的临时文件系统触发真实写满，检查已有 PNG 保持不变，MP4 和 GIF 未发布。
+- 媒体库覆盖拖放、文件对话框、独立进程命令行、重复导入、中文路径、目录扫描、300 张图、筛选和分组、顺序 / 循环 / 随机、移除与清空。验证 A 播放中预览 B 时的原件、像素和交给系统的文件路径。系统打开请求由测试拦截。
+- 播放覆盖双音轨、内嵌和外挂字幕、倍速、跳转、快切文件、短时阻塞界面、渲染器切换、暂停恢复及模拟着色器失败。60 fps 和变帧率样本通过像素条码验证连续 31 次前后逐帧，还检查了进度条预览、旋转元数据、两小时以上的视频与片尾。
+- Windows 实际调用 WGC 录制受控色卡，显示缩放 125%，320 × 180 逻辑选区按边缘向内取整并对齐到偶数像素，测试输出 398 × 224。解码验证首尾颜色、左右朝向、暂停和两扇遮挡窗口的排除。另用合成画面测试小选区移动、标注和撤销。4K 60 fps、竖屏及小区域覆盖编码器尺寸兼容性，未测 4K 持续实时吞吐。
+- Linux 测试在无外部网络的私有 X11 会话完成。主屏 1366 × 768，副屏 1920 × 1080。覆盖两屏分区采集、全局热键、剪贴板、标注结果、虚拟声音输入、从首页启动全屏录制、热键暂停 / 继续 / 停止和录制中关闭主窗口。两种格式的全屏输出均解码为 1366 × 768。
+- Windows 实机声音探测单独执行一次，约 2 秒。收到系统回环 96,480 个采样帧，麦克风 95,040 个采样帧，仅统计数量，未保存或上传音频。此次探测证明默认端点能提供数据，实际音质与物理设备长期漂移没有据此判定。
+
+### 时长和声画同步
+
+`asterviewx_soak` 通过与应用相同的录制服务和编码器写入，再由 PyAV 19.1 和 NumPy 独立解码。这里使用合成画面和测试脉冲，全程不打开桌面、扬声器或麦克风。
+
+| 60 秒样本 | MP4 时长 | GIF 时长 |
+| --- | ---: | ---: |
+| 仅首帧后无更新 | 60.0333 秒 | 60.1000 秒 |
+| 持续运动 | 60.0333 秒 | 60.1000 秒 |
+| 每 23 次轮询阻塞 180 毫秒 | 60.0000 秒 | 60.0000 秒 |
+
+计时验收线为误差不超过 1 秒。表中结果为明确设置 GIF 末帧停留时长后重跑的 6 个样本，最大绝对误差 0.10 秒。另检查了单调帧时间戳、首尾帧、无声轨及 GIF 最后一帧的 100 毫秒延时。
+
+10 分钟 MP4 单独核对。第 120 秒起暂停 3 秒，输出有效时长 600.0000 秒。两路输入分别用 48 kHz 与 44.1 kHz，通过同一混音器输出 48 kHz 双声道 AAC。合成脉冲分别放在左右声道，每 5 秒和画面闪烁同时发生。检查实际编码后的事件数、暂停时段、音频连续性和每个同步点，最大允许偏差 150 毫秒。
+
+| 合成输入 | 匹配事件 | 开头 | 结尾 | 最大绝对偏差 |
+| --- | ---: | ---: | ---: | ---: |
+| 系统声 | 120 | 10.10 ms | 9.00 ms | 10.10 ms |
+| 麦克风 | 120 | 10.13 ms | 7.38 ms | 10.13 ms |
+
+## 复现
+
+### 样本及常规测试
+
+按 [README](README.md) 准备开发依赖。生成样本还需 Python 3 和带 lavfi、libx264、AAC、`geq`、`-display_rotation` 的 FFmpeg 命令行程序。本次使用 FFmpeg CLI 9.0.2。可用 `--ffmpeg` 传入程序路径。生成器会覆盖目标目录中的同名测试样本，请使用专用目录。
+
+```powershell
+python tests/make_media.py build/fixtures
+$env:ASTERVIEWX_TEST_MEDIA = (Resolve-Path build/fixtures).Path
+.\scripts\build-windows.ps1 -Test -Package
+ctest --test-dir build-vs -C Release --output-on-failure
+```
+
+没有 FFmpeg 命令行程序时，也可以用 Python 的 `imageio-ffmpeg` 包生成样本。
+
+```powershell
+python -m pip install imageio-ffmpeg
+$ffmpeg = python -c "import imageio_ffmpeg as m; print(m.get_ffmpeg_exe())"
+python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
+```
+
+必须在测试进程继承的环境里设置 `ASTERVIEWX_TEST_MEDIA`。未设置时，依赖视频样本的测试会标记跳过。可在 `Testing/Temporary/LastTest.log` 查看逐项结果。常规 CTest 只运行 `asterviewx_tests`，不会采集桌面或音频设备。设置 `ASTERVIEWX_TEST_UI` 为已有输出目录时可导出测试窗口的截图。
+
+### 桌面集成
+
+Windows 选择解锁且无人操作的测试桌面，测试中会出现播放器、色卡、遮挡窗口和模拟截图选区。请勿在录制色卡时移动或遮挡测试窗口。
+
+```powershell
+$env:ASTERVIEWX_TEST_DESKTOP = '1'
+.\build-vs\Release\asterviewx_desktop_tests.exe rendererTransitions nativeCapture screenshotSelection
+Remove-Item Env:\ASTERVIEWX_TEST_DESKTOP
+```
+
+仅在明确允许访问默认系统声音和麦克风时，才额外设置 `ASTERVIEWX_TEST_WASAPI=both` 并单独运行 `wasapiInputs`。它使用无声输出维持回环时钟，约 2 秒后关闭设备。默认不会运行此探测。
+
+Linux 可在独立虚拟机中运行以下命令。使用带两个 X 屏幕的 Xvfb、xdotool、软件 OpenGL 和私有剪贴板，确保显示会话与真实桌面隔离。`ASTERVIEWX_TEST_ISOLATED=1` 会允许测试向该会话发送按键、使用剪贴板并打开测试播放器。
+
+```bash
+export ASTERVIEWX_TEST_MEDIA="$PWD/build/fixtures"
+export ASTERVIEWX_TEST_DESKTOP=1 ASTERVIEWX_TEST_ISOLATED=1
+export QT_X11_NO_MITSHM=1 LIBGL_ALWAYS_SOFTWARE=1
+xvfb-run -a -s '-screen 0 1366x768x24 -screen 1 1920x1080x24 -nolisten tcp' \
+  sh -c 'ctest --test-dir build/linux --output-on-failure && build/linux/asterviewx_desktop_tests'
+```
+
+要覆盖全部 Linux 分支，在此隔离环境中再准备以下两个条件。未设置对应环境变量时，相应用例会跳过。
+
+- `ASTERVIEWX_TEST_TINY_FS` 指向预先准备的、空的 64 KiB 临时文件系统，测试会尝试写满该文件系统。请勿指向实际用户数据卷。
+- `ASTERVIEWX_TEST_VIRTUAL_AUDIO=1` 只用于独立的 PulseAudio 测试服务器。配置两个 `module-null-sink`，在各自的 `module-sine` 上生成 440 Hz 和 660 Hz。默认输出设为第一个虚拟设备，默认输入设为第二个虚拟设备的 monitor，不接真实设备。
+
+### 长测
+
+用全新的输出目录。完整测试约 10 分 3 秒。加 `--timing-only` 可只跑 6 个 60 秒样本。Linux 的测试程序位于对应构建目录下，无 `.exe` 后缀。
+
+```powershell
+python -m pip install av numpy
+.\build-vs\Release\asterviewx_soak.exe build/soak
+python tests/check_soak.py build/soak
+.\build-vs\Release\asterviewx_soak.exe --timing-only build/timing
+python tests/check_soak.py --timing-only build/timing
+```
+
+## 适用范围与待验证项
+
+- Windows 使用 Qt 5 生成本地发布包。Qt 6.5.10 的本机许可证工具报告账户未登录，编译和测试仍完成。未更改系统授权配置。
+- 快速切换或释放播放器过程中，libVLC / FFmpeg 偶有视频转换、解码缓冲及 D3D 缩略图诊断。无窗口管理器的 Xvfb 偶有焦点提示。首尾像素、播放状态和位置断言均通过。磁盘写满测试预期出现写入错误。
+- 当前未在 Mac 上构建或运行。已校验打包脚本语法、权限 plist 和带最小接口声明的 Objective-C++ 语法。仍需用实际 Apple SDK 检查接口、签名、权限、多屏和录制。Linux 原生 Wayland 录屏与全局热键尚未支持。

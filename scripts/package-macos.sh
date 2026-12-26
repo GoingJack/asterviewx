@@ -181,6 +181,9 @@ if [ "$codesign_identity" = "-" ]; then
   codesign --force --deep --sign "$codesign_identity" "$output_app"
 else
   codesign --force --deep --options runtime --sign "$codesign_identity" "$output_app"
+  # Only the host application requests microphone input, not its plugins.
+  codesign --force --options runtime --entitlements "$project_dir/cmake/AsterViewX.entitlements" \
+    --sign "$codesign_identity" "$output_app"
 fi
 codesign --verify --deep --strict --verbose=1 "$output_app"
 

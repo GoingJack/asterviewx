@@ -1,4 +1,5 @@
 #include "ImageViewerWindow.h"
+#include "MediaFiles.h"
 
 #include <QAction>
 #include <QApplication>
@@ -65,7 +66,8 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   addIconAction(":/player-icons/rotate-right.svg", tr("Rotate right"), &ImageViewerWindow::rotateRight);
   toolbar->addSeparator();
   copyAction_ = addIconAction(":/player-icons/copy.svg", tr("Copy image"), &ImageViewerWindow::copyImage);
-  saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save image as"), &ImageViewerWindow::saveImageAs);
+  saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save a copy of the original"), &ImageViewerWindow::saveImageAs);
+  exportAction_ = addIconAction(":/player-icons/capture.svg", tr("Export rotated image or current GIF frame…"), &ImageViewerWindow::exportImage);
   addIconAction(":/player-icons/folder.svg", tr("Open images"), &ImageViewerWindow::openImages);
   toolbar->addSeparator();
   QAction* mediaListAction = toolbar->addAction(
@@ -100,36 +102,28 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent) : QWidget(parent) {
   updateActions();
 }
 
-bool ImageViewerWindow::isSupportedImage(const QString& filePath) {
-  static const QSet<QString> extensions = {"jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "heic", "heif"};
-  return extensions.contains(QFileInfo(filePath).suffix().toLower());
+void ImageViewerWindow::clearImage() {
+  stopMovie();
+  currentFile_.clear();
+  currentIndex_ = -1;
+  count_ = 0;
+  pixmapItem_->setPixmap({});
+  infoLabel_->clear();
+  updateActions();
 }
 
-void ImageViewerWindow::showImages(const QStringList& files, const QString& currentFile) {
-  QStringList images;
-  for (const QString& file : files) {
-    const QFileInfo info(file);
-    if (info.exists() && info.isFile() && isSupportedImage(info.absoluteFilePath()) && !images.contains(info.absoluteFilePath()))
-      images << info.absoluteFilePath();
+void ImageViewerWindow::showImage(const QString& path, int position, int count) {
+  currentIndex_ = position;
+  count_ = count;
+  if (currentFile_ != path) {
+    currentFile_ = path;
+    pixmapItem_->setPixmap({});
+    updateActions();
+    loadCurrentImage();
+  } else {
+    updateTitle();
+    updateActions();
   }
-  if (images.isEmpty()) return;
-  files_ = images;
-  currentIndex_ = currentFile.isEmpty() ? 0 : files_.indexOf(QFileInfo(currentFile).absoluteFilePath());
-  if (currentIndex_ < 0) currentIndex_ = 0;
-  loadCurrentImage();
-}
-
-bool ImageViewerWindow::showCurrentFile(const QString& file) {
-  const int index = files_.indexOf(QFileInfo(file).absoluteFilePath());
-  if (index < 0) return false;
-  setCurrentIndex(index);
-  return true;
-}
-
-void ImageViewerWindow::setCurrentIndex(int index) {
-  if (index < 0 || index >= files_.size() || index == currentIndex_) return;
-  currentIndex_ = index;
-  loadCurrentImage();
 }
 
 void ImageViewerWindow::keyPressEvent(QKeyEvent* event) {
@@ -146,8 +140,8 @@ void ImageViewerWindow::resizeEvent(QResizeEvent* event) {
   if (pixmapItem_ && !pixmapItem_->pixmap().isNull()) fitImage();
 }
 
-void ImageViewerWindow::previousImage() { if (currentIndex_ > 0) { --currentIndex_; loadCurrentImage(); } }
-void ImageViewerWindow::nextImage() { if (currentIndex_ + 1 < files_.size()) { ++currentIndex_; loadCurrentImage(); } }
+void ImageViewerWindow::previousImage() { if (previousAction_->isEnabled()) emit navigate(-1); }
+void ImageViewerWindow::nextImage() { if (nextAction_->isEnabled()) emit navigate(1); }
 void ImageViewerWindow::zoomIn() { zoom_ = qMin(zoom_ * 1.25, 5.0); applyTransform(); }
 void ImageViewerWindow::zoomOut() { zoom_ = qMax(zoom_ / 1.25, 0.1); applyTransform(); }
 void ImageViewerWindow::actualSize() { zoom_ = 1.0; applyTransform(); }
@@ -205,21 +199,48 @@ void ImageViewerWindow::openImages() {
   if (!files.isEmpty()) emit openImagesRequested(files);
 }
 
+QImage ImageViewerWindow::renderedImage() const {
+  const QImage pixels = pixmapItem_->pixmap().toImage();
+  return rotation_ ? pixels.transformed(QTransform().rotate(rotation_)) : pixels;
+}
+
 void ImageViewerWindow::copyImage() {
-  if (!pixmapItem_->pixmap().isNull()) QApplication::clipboard()->setPixmap(pixmapItem_->pixmap());
+  const QImage frame = renderedImage();
+  if (!frame.isNull()) QApplication::clipboard()->setImage(frame);
 }
 
 void ImageViewerWindow::saveImageAs() {
-  if (currentIndex_ < 0) return;
-  const QString source = files_.at(currentIndex_);
-  const QString target = QFileDialog::getSaveFileName(this, tr("Save image as"), QFileInfo(source).fileName(),
-                                                       tr("Images (*.png *.jpg *.jpeg *.bmp *.webp);;All files (*)"));
-  if (!target.isEmpty() && !QFile::copy(source, target)) QMessageBox::warning(this, tr("Save image"), tr("Save failed."));
+  if (currentFile_.isEmpty()) return;
+  const QString source = currentFile_;
+  const QFileInfo info(source);
+  const QString target = QFileDialog::getSaveFileName(this, tr("Save original image"),
+      info.fileName(), tr("Original (*.%1)").arg(info.suffix()));
+  if (target.isEmpty()) return;
+  if (QFileInfo(target).suffix().compare(info.suffix(), Qt::CaseInsensitive) != 0) {
+    QMessageBox::information(this, tr("Save original"), tr("Use Export to change the image format."));
+    return;
+  }
+  const QString error = MediaFiles::copyOriginal(source, target);
+  if (!error.isEmpty()) QMessageBox::warning(this, tr("Save original"), error);
+}
+
+void ImageViewerWindow::exportImage() {
+  const QString source = currentFile_;
+  const QImage frame = renderedImage();
+  if (frame.isNull()) return;
+  QString filter;
+  const QString path = QFileDialog::getSaveFileName(this, tr("Export current image"),
+      QFileInfo(source).completeBaseName() + tr(" - export"), MediaFiles::imageFilter(), &filter);
+  if (path.isEmpty()) return;
+  const QString error = MediaFiles::writeImage(
+      frame, MediaFiles::imageDestination(path, filter), source);
+  if (!error.isEmpty()) QMessageBox::warning(this, tr("Export image"), error);
 }
 
 void ImageViewerWindow::loadCurrentImage() {
   stopMovie();
-  const QString path = files_.at(currentIndex_);
+  const QString path = currentFile_;
+  infoLabel_->clear();
   // File extensions are not reliable: some download services name JPEG
   // thumbnails with a .gif suffix. Inspect the bytes through QImageReader and
   // only enter the animated path when the file is actually GIF data.
@@ -245,7 +266,6 @@ void ImageViewerWindow::loadCurrentImage() {
     updateActions();
     fitImage();
     movie_->start();
-    emit currentIndexChanged(currentIndex_);
     return;
   }
   QImageReader reader(path);
@@ -263,7 +283,6 @@ void ImageViewerWindow::loadCurrentImage() {
   updateTitle();
   updateActions();
   fitImage();
-  emit currentIndexChanged(currentIndex_);
 }
 
 void ImageViewerWindow::stopMovie() {
@@ -289,17 +308,21 @@ void ImageViewerWindow::showMovieFrame() {
 }
 
 void ImageViewerWindow::updateActions() {
-  const bool hasImage = currentIndex_ >= 0 && currentIndex_ < files_.size();
-  previousAction_->setEnabled(currentIndex_ > 0);
-  nextAction_->setEnabled(currentIndex_ >= 0 && currentIndex_ + 1 < files_.size());
+  const bool hasImage = !pixmapItem_->pixmap().isNull();
+  previousAction_->setEnabled(currentIndex_ > 0 || (currentIndex_ < 0 && count_ > 0));
+  nextAction_->setEnabled(currentIndex_ + 1 < count_);
   copyAction_->setEnabled(hasImage);
   saveAction_->setEnabled(hasImage);
+  exportAction_->setEnabled(hasImage);
 }
 
 void ImageViewerWindow::updateTitle() {
   const QPixmap pixmap = pixmapItem_->pixmap();
-  const QFileInfo info(files_.at(currentIndex_));
-  infoLabel_->setText(tr("%1  •  %2 × %3  •  %4 / %5").arg(info.fileName()).arg(pixmap.width()).arg(pixmap.height()).arg(currentIndex_ + 1).arg(files_.size()));
+  const auto size = rotation_ % 180 ? pixmap.size().transposed() : pixmap.size();
+  const QString counter = currentIndex_ < 0 ? tr("Outside current filter")
+                                           : tr("%1 / %2").arg(currentIndex_ + 1).arg(count_);
+  infoLabel_->setText(tr("%1  •  %2 × %3  •  %4").arg(QFileInfo(currentFile_).fileName())
+                          .arg(size.width()).arg(size.height()).arg(counter));
 }
 
 void ImageViewerWindow::applyTransform() {
@@ -307,6 +330,7 @@ void ImageViewerWindow::applyTransform() {
   view_->scale(zoom_, zoom_);
   view_->rotate(rotation_);
   view_->centerOn(pixmapItem_);
+  updateTitle();
   updateZoomLabel();
 }
 

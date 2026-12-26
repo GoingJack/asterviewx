@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.21)
 
 project(AsterViewX VERSION 1.0.0 LANGUAGES CXX)
 
+option(BUILD_TESTING "Build the Qt regression tests" OFF)
+include(CTest)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -22,8 +25,15 @@ find_package(LibVLC REQUIRED)
 # fixed SDK layout identically instead of picking a platform CMake module.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindFFmpeg.cmake")
 
-add_executable(asterviewx
-  src/main.cpp
+add_library(asterviewx_core STATIC
+  src/AppStartup.cpp
+  src/AppStartup.h
+  src/MediaFiles.cpp
+  src/MediaFiles.h
+  src/VideoFrame.cpp
+  src/VideoStill.h
+  src/GlobalShortcut.cpp
+  src/GlobalShortcut.h
   src/CommonWindow.cpp
   src/CommonWindow.h
   src/MainWindow.cpp
@@ -42,8 +52,13 @@ add_executable(asterviewx
   src/VideoPreviewLoader.h
   src/VideoMetadataLoader.cpp
   src/VideoMetadataLoader.h
+  src/ScreenCaptureSource.h
   src/ScreenRecorderService.cpp
   src/ScreenRecorderService.h
+  src/RecordingAudio.cpp
+  src/RecordingAudio.h
+  src/RecordingWriter.cpp
+  src/RecordingWriter.h
   src/GifEncoder.cpp
   src/GifEncoder.h
   src/ScreenRecordOptions.h
@@ -53,6 +68,8 @@ add_executable(asterviewx
   src/ScreenRecordRadioButton.h
   src/ScreenRecordSetupDialog.cpp
   src/ScreenRecordSetupDialog.h
+  src/ScreenshotEditor.cpp
+  src/ScreenshotEditor.h
   src/ScreenSelectionOverlay.cpp
   src/ScreenSelectionOverlay.h
   src/VideoEngine.cpp
@@ -60,20 +77,29 @@ add_executable(asterviewx
   src/VideoFrame.h
   src/YuvOpenGLWidget.cpp
   src/YuvOpenGLWidget.h
-  resources/player-icons.qrc
 )
 
+add_executable(asterviewx src/main.cpp resources/player-icons.qrc)
+target_link_libraries(asterviewx PRIVATE asterviewx_core)
+target_include_directories(asterviewx_core PUBLIC src)
+
 if(APPLE)
+  enable_language(OBJCXX)
+  set_target_properties(asterviewx_core PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+  set_source_files_properties(src/ScreenRecorderService_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   set(ASTER_VIEW_X_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.icns")
   set_source_files_properties("${ASTER_VIEW_X_APP_ICON}" PROPERTIES
     MACOSX_PACKAGE_LOCATION "Resources")
   target_sources(asterviewx PRIVATE "${ASTER_VIEW_X_APP_ICON}")
-  target_sources(asterviewx PRIVATE
+  target_sources(asterviewx_core PRIVATE
     src/ScreenRecorderService_mac.mm
     src/ScreenSelectionOverlay_mac.mm
   )
-  target_link_libraries(asterviewx PRIVATE
+  target_link_libraries(asterviewx_core PRIVATE
     "-framework AVFoundation"
+    "-framework AppKit"
+    "-framework Carbon"
+    "-framework AudioToolbox"
     "-framework CoreGraphics"
     "-framework CoreMedia"
     "-framework CoreVideo"
@@ -81,34 +107,44 @@ if(APPLE)
     "-framework VideoToolbox"
   )
 elseif(WIN32)
-  target_sources(asterviewx PRIVATE
+  # Launch the desktop application without opening a companion console.
+  # The test runners keep their console entry points.
+  set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
+  target_sources(asterviewx_core PRIVATE
     src/ScreenRecorderService_win.cpp
+    src/AudioEndpoint_win.cpp
+    src/AudioEndpoint_win.h
   )
-  # Windows Graphics Capture supplies the desktop frames; Media Foundation
-  # performs the H.264/MP4 encoding without a bundled FFmpeg runtime.
-  target_link_libraries(asterviewx PRIVATE
+  # Windows Graphics Capture and WASAPI feed the shared FFmpeg encoder.
+  target_link_libraries(asterviewx_core PRIVATE
     d3d11
     dwmapi
     dxgi
     windowsapp
-    mfplat
-    mfreadwrite
-    mfuuid
     ole32
   )
-  target_compile_definitions(asterviewx PRIVATE
+  target_compile_definitions(asterviewx_core PUBLIC
     WINVER=0x0A00
     _WIN32_WINNT=0x0A00
   )
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes xcb-keysyms)
+  pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+  target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp)
+  target_compile_definitions(asterviewx_core PRIVATE ASTER_X11)
+  target_link_libraries(asterviewx_core PRIVATE PkgConfig::XCB PkgConfig::PULSE)
+else()
+  message(FATAL_ERROR "Screen capture currently supports Windows, macOS and Linux.")
 endif()
 
-target_include_directories(asterviewx PRIVATE ${LIBVLC_INCLUDE_DIRS})
+target_include_directories(asterviewx_core PRIVATE ${LIBVLC_INCLUDE_DIRS})
 if(MSVC)
   # Source files contain UTF-8 UI strings; MSVC otherwise decodes them using
   # the active Windows code page.
-  target_compile_options(asterviewx PRIVATE /utf-8)
+  target_compile_options(asterviewx_core PUBLIC /utf-8 /MP /bigobj)
 endif()
-target_link_libraries(asterviewx PRIVATE
+target_link_libraries(asterviewx_core PUBLIC
   ${QT_PACKAGE}::Widgets
   ${QT_PACKAGE}::OpenGL
   LibVLC::LibVLC
@@ -119,20 +155,20 @@ target_link_libraries(asterviewx PRIVATE
 )
 
 if(TARGET Qt6::OpenGLWidgets)
-  target_link_libraries(asterviewx PRIVATE Qt6::OpenGLWidgets)
+  target_link_libraries(asterviewx_core PUBLIC Qt6::OpenGLWidgets)
 endif()
 
 if(LIBVLC_PLUGIN_DIR)
-  target_compile_definitions(asterviewx PRIVATE
+  target_compile_definitions(asterviewx_core PUBLIC
     ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH="${LIBVLC_PLUGIN_DIR}")
 endif()
 
 if(APPLE)
   set_target_properties(asterviewx PROPERTIES
     MACOSX_BUNDLE TRUE
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in"
     MACOSX_BUNDLE_ICON_FILE "AsterViewX.icns"
     BUILD_RPATH "${LIBVLC_LIBRARY_DIR}"
-    INSTALL_RPATH "@executable_path/../Frameworks"
     INSTALL_RPATH "@executable_path/../Frameworks"
   )
 elseif(UNIX)
@@ -142,3 +178,18 @@ elseif(UNIX)
 endif()
 
 install(TARGETS asterviewx RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+
+if(BUILD_TESTING)
+  find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
+  add_executable(asterviewx_tests tests/MediaTests.cpp resources/player-icons.qrc)
+  target_link_libraries(asterviewx_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
+  target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  if(WIN32)
+    target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)
+  endif()
+  add_executable(asterviewx_soak tests/RecorderSoak.cpp)
+  target_link_libraries(asterviewx_soak PRIVATE asterviewx_core)
+  add_test(NAME media COMMAND asterviewx_tests)
+  set_tests_properties(media PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
+endif()

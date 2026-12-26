@@ -1,145 +1,131 @@
 # AsterViewX
 
-独立的 Qt/libVLC 媒体工具，提供视频播放、图片查看、录屏和截图能力。
+AsterViewX 是一个本地桌面媒体工具。它用 Qt 构建界面，用 libVLC 播放视频，用 FFmpeg 解码预览、定位视频帧和写入录屏。可在一个窗口里浏览视频和图片、标注截图、录制带声音的 MP4 或无声 GIF。
 
-## 功能
+已有 Windows 发布目录时，直接运行 `dist\AsterViewX\asterviewx.exe`。移动程序时请保留整个 `AsterViewX` 文件夹。源码构建见[构建与运行](#构建与运行)，功能完成情况见[开发计划](ROADMAP.md)，测试环境和复现步骤见[测试记录](TESTING.md)。
 
-- libVLC 解封装、解码和音频播放
-- 两种视频输出：VLC 原生窗口、I420 回调 + `QOpenGLWidget`
-- GPU Shader 完成 BT.709 YUV → RGB
-- 播放、暂停、停止、进度跳转
-- 上一帧、下一帧
-- 0～100 音量、静音恢复
-- 可折叠媒体列表：视频播放列表与图片查看列表可切换，支持添加文件/文件夹、拖放导入、拖拽排序、删除和清空
-- 顺序播放、单曲循环、列表循环和随机播放，上一个/下一个视频
-- 自动续播、播放位置与播放列表持久化
-- 视频帧截图到剪贴板、视频帧截图另存为
-- 桌面区域截图：拖选、调整选区后自动保存 PNG 并复制到剪贴板
-- 内嵌图片查看器：支持 JPG、PNG、GIF、WebP、TIFF、HEIC/HEIF（取决于 Qt 图像插件），多图切换、缩放、拖拽、旋转、复制和另存为
-- 复制视频文件、视频另存为、系统播放器打开
-- 拖放打开、命令行打开、全屏和全屏控制栏自动隐藏
-- 保持视频宽高比
-- libVLC 状态、错误、首帧和进度通知
-- Windows、macOS、Linux 平台窗口绑定
-- macOS 与 Windows 选区录屏为 H.264 MP4；完成后自动加入播放列表与 Recordings 分组
+## 日常使用
 
-不包含下载进度等依赖外部消息业务的界面状态。
+### 视频和媒体库
 
-## 依赖
+- 从首页打开媒体，或将文件和文件夹拖入窗口。命令行也能接收多个本地路径。重复打开已入库的文件会直接切换到它。文件夹在后台扫描，分批加入列表。
+- 在 `Videos` 或 `Images` 里切换全部、收藏、文件夹、录屏或截图分组。可按文件名搜索、按名称或修改时间排序。视频封面和图片缩略图按需生成。返回全部、清空搜索并选 `Default` 可恢复手动顺序和拖拽排序。
+- 连续播放和翻图遵循当前搜索结果、分组和顺序。视频支持顺序、单曲循环、列表循环和随机播放。播放列表、收藏、续播位置和部分播放设置会保存在本机。移除条目或清空列表仅修改媒体库，不会删除磁盘文件。
+- 在列表中单击视频预览，双击播放。悬停进度条可预览，拖动可跳转。暂停逐帧查看时按实际显示时间戳定位，也支持变帧率视频。右键可切换 0.5 到 2 倍速、选择音轨和字幕、加载外挂字幕。字幕文件也可拖入。
+- 右键可复制所选视频文件、另存原片、用系统播放器打开，或复制和保存当前画面。切换预览期间会暂时禁用截帧。渲染器可选 VLC 原生窗口和 I420 + OpenGL。OpenGL 初始化失败时会尝试原生输出。
 
-- CMake 3.21+
-- C++17 编译器
-- Qt 6（推荐）或 Qt 5.12+
-- libVLC 3.x SDK，必须同时具备头文件、动态库和 `plugins` 目录
+### 图片和截图
 
-## macOS 构建
+- 图片查看器支持缩放、拖动、旋转及复制。`Save a copy of the original` 保留原始字节和 GIF 动画。`Export rotated image or current GIF frame` 导出旋转后的静态图或 GIF 当前帧，可选 PNG、JPEG、BMP 和 WebP。WebP、TIFF、HEIC 等格式的支持取决于 Qt 图像插件。
+- 另存和图片导出会检查源文件身份，包括硬链接。目标先写入临时文件，成功后提交。请为导出结果选择与原件不同的文件名。
+- 首页的截图按钮、右键菜单或 `Ctrl+Shift+A` 可截取鼠标所在屏幕。拖选后可移动、调整边界，或添加箭头、文字和马赛克。`Ctrl+Z` 撤销，`Enter` 或 `Ctrl+C` 将相同的标注结果保存为 PNG 并复制到剪贴板，`Esc` 取消。
+- 在右键菜单的 `Screenshot shortcut…` 中修改截图组合键。默认仅在应用内生效，勾选“其他应用在前台时也可使用”可注册全局快捷键。组合键被占用时会提示。
 
-先安装 Qt 和 VLC，或者通过 `QT_PREFIX`、`VLC_ROOT` 指定现有 SDK：
+### 录屏
 
-```bash
-cmake -S . -B build \
-  -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
-  -DVLC_ROOT="$VLC_ROOT" \
-  -DCMAKE_BUILD_TYPE=Release
+首页、播放器控制栏红点或右键菜单都能打开录屏设置。选择格式、区域或全屏，再按需配置声音和保存目录。齿轮菜单可设置鼠标指针、隐藏播放器、倒计时和 MP4 帧率。确认选区后，在工具栏开始、暂停、继续或停止。
 
-cmake --build build -j
-./build/asterviewx /path/to/video.mp4
+| 格式 | 帧率和时长 | 声音 | 默认目录与分组 |
+| --- | --- | --- | --- |
+| MP4 | 30 或 60 fps，最长 30 分钟 | 默认静音。可选择系统声、麦克风或两者混音，输出 H.264 + 可选 AAC | 系统视频目录下的 `AsterViewX Recordings`，归入 `Videos → Recordings` |
+| GIF | 固定 10 fps，最长 3 分钟 | 始终无声 | 系统图片目录下的 `AsterViewX Screenshots`，归入 `Images → Screenshots`，与 PNG 截图同组 |
+
+- 自定义目录使用绝对路径，清空后恢复默认。程序记住使用过的保存位置，只从自定义目录自动发现以 `AsterViewX Recording ` 开头的 MP4 和 GIF。若系统未提供图片或视频路径，会使用用户主目录下的同名文件夹。
+- 开始前检查至少 512 MiB 可用空间。实际文件大小取决于时长、分辨率和画面变化，长时间录制请多留空间。录屏按有效经过时间计时，暂停时长不计入成片。控制条上的停止操作会等待编码器写完。
+- 录制期间只写同目录下的私有临时文件。封装、关闭和媒体校验成功后才使用正式文件名并入库。遇到同名冲突时保留已完成的临时文件，并提示恢复路径。异常退出留下的 `.part` 文件不会作为媒体导入。
+- 声音取自系统默认设备。请确认声音选项后再开始录制，应用会记住上次确认的 MP4 设置。设备不可用时可关闭对应选项重试。
+
+### 快捷键
+
+| 操作 | 默认按键 |
+| --- | --- |
+| 打开媒体 / 搜索媒体库 | `Ctrl+O` / `Ctrl+F` |
+| 播放或暂停 | `Space` |
+| 上一帧 / 下一帧 | `D` / `F` |
+| 上一个 / 下一个文件 | `←` / `→` |
+| 后退 / 前进 10 秒 | `Shift+←` / `Shift+→` |
+| 静音或恢复 / 减小或增大音量 | `F10` / `F11`、`F12` |
+| 退出全屏或取消选区 | `Esc` |
+| 桌面区域截图 | `Ctrl+Shift+A` |
+| 隐藏录屏控制条时暂停或继续 / 停止 | `Ctrl+Alt+Shift+P` / `Ctrl+Alt+Shift+X` |
+
+macOS 以菜单显示的系统快捷键为准。搜索框输入文字时，字母、空格和光标键用于编辑。
+
+## 构建与运行
+
+需要 CMake 3.21+、C++17、Qt Widgets 和 OpenGL、libVLC 3.x SDK 及插件、FFmpeg SDK。已验证 Qt 5.15 和 6.5、FFmpeg 5.1 和 7.1 的组合见[测试记录](TESTING.md)。FFmpeg 需提供 `avcodec`、`avformat`、`avutil` 和 `swscale`，录制还需要 GIF、AAC 及适用的 H.264 编码器。AV1 预览建议使用带 dav1d 的 FFmpeg。
+
+### Windows x64
+
+使用 Visual Studio 2022 的 C++ 桌面开发工具及含 C++/WinRT 的 Windows SDK。脚本默认查找下列依赖。
+
+| 依赖 | 默认位置 |
+| --- | --- |
+| Qt MSVC x64 | `C:\Qt\5.15.16\msvc2019_64` |
+| VLC SDK 和运行库 | `third_party\vlc-3.0.23`，含 `sdk`、`plugins` 和两个 VLC DLL |
+| FFmpeg MSVC x64 共享库 | `third_party\ffmpeg-7.1.1-msvc-x64`，含 `include`、`lib` 和 `bin` |
+
+在项目根目录运行 PowerShell。
+
+```powershell
+.\scripts\build-windows.ps1 -Test -Package
+.\scripts\run-windows.ps1
+# 也可以直接启动发布目录中的程序
+.\dist\AsterViewX\asterviewx.exe
 ```
 
-生成可复制到其他 Mac 运行的独立 App Bundle：
+默认构建目录为 `build-vs`。构建和启动脚本都支持 `-QtRoot`、`-VlcRoot`、`-FfmpegRoot` 和 `-BuildDirectory`。FFmpeg 也可通过 `FFMPEG_ROOT` 指定。切换 Qt 主版本或 SDK 时使用新的构建目录。例如使用 Qt 6 并传入相对媒体路径。
+
+```powershell
+$kit = @{ QtRoot = 'C:\Qt\6.5.10\msvc2019_64'; BuildDirectory = 'build\qt6' }
+.\scripts\build-windows.ps1 @kit -Test
+.\scripts\run-windows.ps1 @kit -Media @('.\示例.mp4', '.\图片')
+```
+
+`-Package` 用于 Release，部署运行库和插件到 `dist\AsterViewX`。目标机需有匹配的 Visual C++ x64 运行库。屏幕采集使用 Windows Graphics Capture，要求 Windows 10 1903 或更新版本。建议 2004 及以上版本，以支持排除录制控件和控制鼠标指针。系统无法排除控制条且它与选区重叠时，应用会提示使用快捷键并隐藏控制条。系统声音和麦克风使用 WASAPI，MP4 优先使用 FFmpeg 的 `h264_mf` 编码器。
+
+### Linux X11
+
+Debian 12 的依赖和构建示例见下方。其他发行版请使用对应的开发包。
 
 ```bash
-QT_PREFIX=/path/to/qt \
-VLC_ROOT=/path/to/vlc-sdk \
-FFMPEG_ROOT=/path/to/ffmpeg-sdk \
+sudo apt install build-essential cmake ninja-build pkg-config qtbase5-dev \
+  libqt5opengl5-dev libqt5svg5 libvlc-dev vlc-plugin-base vlc-plugin-video-output \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+  libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build/linux --parallel
+./build/linux/asterviewx
+```
+
+使用 XCB 采集和注册全局快捷键。录屏时若控制条会挡住画面，它会自动隐藏，请使用表中的暂停和停止组合键。声音需要 PulseAudio 或兼容的 PipeWire Pulse 服务。FFmpeg 需有 `libx264` 或 `libopenh264`。原生 Wayland 会话尚未接入桌面门户，录屏与全局截图快捷键需要登录 X11 会话。
+
+### macOS
+
+使用包含 macOS 13 及以上 SDK 的 Xcode。应用使用 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos) 采集屏幕，要求 macOS 12.3+，系统声音要求 macOS 13+。麦克风使用 AVFoundation，MP4 优先使用 `h264_videotoolbox`。首次使用请在系统设置中授予对应权限，并从应用包启动以加载权限说明。
+
+```bash
+export QT_PREFIX=/path/to/qt
+export VLC_ROOT=/path/to/vlc-sdk
+export FFMPEG_ROOT=/path/to/ffmpeg-sdk
+cmake -S . -B build/mac -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DVLC_ROOT="$VLC_ROOT" -DFFMPEG_ROOT="$FFMPEG_ROOT"
+cmake --build build/mac --parallel
+open build/mac/asterviewx.app
 ./scripts/package-macos.sh
 ```
 
-产物位于 `dist/AsterViewX.app`。脚本会打包 Qt、VLC、FFmpeg 运行库与 VLC
-插件，重写动态库路径并执行本地 ad-hoc 签名。正式分发时可额外设置
-`CODESIGN_IDENTITY="Developer ID Application: ..."`。
+打包脚本需要 `VLC_ROOT/lib/libvlc.dylib`、`VLC_ROOT/plugins` 和可用的 VLC 头文件。CMake 也能查找 `lib/macOS-arm64` 或 `lib/macOS-x64` 下的库。需要指定插件目录时可设置 `VLC_PLUGIN_PATH`。脚本部署 Qt、VLC、FFmpeg 和插件，重写动态库路径，默认进行本地 ad-hoc 签名，生成 `dist/AsterViewX.app`。可用 `CODESIGN_IDENTITY` 指定签名身份。
 
-AV1 预览需要 FFmpeg 带有 dav1d 解码器。macOS 可以用项目脚本构建一个
-不依赖 Homebrew 运行库的 SDK：
+可用 `FFMPEG_PREFIX=/path/to/new-sdk ./scripts/build-ffmpeg-macos.sh` 构建 FFmpeg 7.1.1 和静态集成的 dav1d 1.5.4。当前开发环境未执行 macOS 原生构建，发布前需要在 Mac 上验证打包、权限、声音和录屏。
 
-```bash
-FFMPEG_PREFIX=/path/to/ffmpeg-7.1.1-dav1d-macos-arm64 \
-./scripts/build-ffmpeg-macos.sh
-```
+## 代码入口
 
-脚本构建 FFmpeg 7.1.1 与 dav1d 1.5.4；dav1d 会静态链接进 FFmpeg 的
-动态库，因此打包应用时不需要额外携带 `libdav1d.dylib`。
-
-`VLC_ROOT` 需要采用以下任一布局：
-
-```text
-VLC_ROOT/
-├── include/libvlc.h
-└── lib/
-    ├── libvlc.dylib
-    └── plugins/
-```
-
-或者兼容的多架构 SDK 布局：
-
-```text
-VLC_ROOT/
-├── include/
-└── lib/
-    ├── macOS-arm64/
-    └── macOS-x64/
-```
-
-构建时发现的插件目录会写入程序默认配置；也可以在运行前手动设置：
-
-```bash
-export VLC_PLUGIN_PATH=/path/to/vlc/plugins
-```
-
-## Windows/Linux
-
-Windows 可以将 `VLC_ROOT` 指向 VLC SDK 或 VLC 安装目录。Linux 推荐安装发行版的
-`libvlc-dev`/`vlc-devel`，然后直接运行 CMake；也可以显式传入 `VLC_ROOT`。
-Windows 录屏需要 Windows 10 1903（build 18362）或更新版本，以及对应版本的
-Windows SDK（含 C++/WinRT 头文件）。
-
-## 录屏
-
-点击控制栏红色录制按钮后，会先打开录制初始化窗口：可选择区域/全屏录制，
-并通过右上角设置按钮配置鼠标指针、隐藏播放器、3 秒倒计时和 30/60 fps。确认后
-进入透明选区遮罩；拖拽后可在右下角工具栏开始、取消或停止录制。录制文件保存到
-系统“影片/AsterViewX Recordings”目录（不可用时保存到用户主目录），并会自动加入
-播放列表；Videos 面板的 Recordings 分组会按最新优先展示这些文件。
-
-macOS 使用 `ScreenCaptureKit` 采集屏幕，并由 `AVAssetWriter` 使用系统 H.264
-编码器写入 MP4；Windows 使用 Windows Graphics Capture（Windows 10 1903+）采集，
-并由 Media Foundation 写入 H.264 MP4。GIF 录制复用相同的屏幕采集流程，使用项目
-内置的 FFmpeg GIF 编码器以 10 fps 写入 `.gif` 文件，并自动归入 Images 的
-Screenshots 分组。首次使用时需要在系统设置中授予该应用“屏幕录制”权限。系统音频暂未实现；旧项目的 WASAPI + FFmpeg 音频混流
-依赖并未引入这个独立工程。
-
-## 桌面截图
-
-在视频区域右键选择“Take screenshot”，或按 `Ctrl + Shift + A`。播放器会暂时隐藏，
-随后显示与录屏共用的选区遮罩；拖选后可调整区域，确认后会自动保存 PNG 到系统
-“图片/AsterViewX Screenshots”目录并复制到剪贴板。Images 面板的 Screenshots 分组会
-按最新优先显示这些文件。macOS 首次使用同样需要授予“屏幕录制”权限。
-
-## 快捷键
-
-| 快捷键 | 功能 |
-|---|---|
-| Space | 播放/暂停 |
-| D / F | 上一帧/下一帧 |
-| ← / → | 上一个/下一个视频 |
-| F10 | 静音/恢复 |
-| F11 / F12 | 减小/增大音量 |
-| Esc | 退出全屏 |
-| Ctrl + Shift + A | 桌面区域截图 |
-
-## 代码结构
-
-- `VideoEngine`：libVLC 生命周期、播放控制、事件和 I420 帧池
-- `YuvOpenGLWidget`：Y/U/V 纹理上传、Shader 转换和宽高比适配
-- `PlaylistModel` / `PlaylistPanel`：播放列表数据、排序和侧边栏 UI
-- `MainWindow`：播放器 UI、播放流程、快捷键和文件操作
+| 模块 | 职责 |
+| --- | --- |
+| [MainWindow](src/MainWindow.cpp)、[PlaylistPanel](src/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
+| [VideoEngine](src/VideoEngine.cpp)、[VideoPreviewLoader](src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
+| [MediaFiles](src/MediaFiles.cpp)、[ImageViewerWindow](src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
+| [ScreenSelectionOverlay](src/ScreenSelectionOverlay.cpp)、[ScreenshotEditor](src/ScreenshotEditor.cpp) | 选区、工具栏、截图标注 |
+| [ScreenRecorderService](src/ScreenRecorderService.cpp)、[RecordingWriter](src/RecordingWriter.cpp)、[RecordingAudio](src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
+| [tests](tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

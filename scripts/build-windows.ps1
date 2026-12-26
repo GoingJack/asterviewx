@@ -4,26 +4,55 @@ param(
   [string]$Configuration = 'Release',
   [string]$QtRoot = 'C:\Qt\5.15.16\msvc2019_64',
   [string]$VlcRoot = '',
-  [string]$BuildDirectory = ''
+  [string]$BuildDirectory = '',
+  [string]$FfmpegRoot = $env:FFMPEG_ROOT,
+  [switch]$Test,
+  [switch]$Package
 )
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $VlcRoot) { $VlcRoot = Join-Path $projectRoot 'third_party\vlc-3.0.23' }
 if (-not $BuildDirectory) { $BuildDirectory = Join-Path $projectRoot 'build-vs' }
-$QtRoot = (Resolve-Path $QtRoot).Path
-$VlcRoot = (Resolve-Path $VlcRoot).Path
+if (-not $FfmpegRoot) { $FfmpegRoot = Join-Path $projectRoot 'third_party\ffmpeg-7.1.1-msvc-x64' }
+$QtRoot = (Resolve-Path -LiteralPath $QtRoot).Path
+$VlcRoot = (Resolve-Path -LiteralPath $VlcRoot).Path
+$FfmpegRoot = (Resolve-Path -LiteralPath $FfmpegRoot).Path
 
-if (-not (Test-Path (Join-Path $QtRoot 'lib\Qt5Widgets.lib'))) {
+if (-not (Get-ChildItem -LiteralPath (Join-Path $QtRoot 'lib') -File -Filter 'Qt?Widgets.lib')) {
   throw "Qt MSVC x64 kit was not found: $QtRoot"
 }
-if (-not (Test-Path (Join-Path $VlcRoot 'sdk\lib\libvlc.lib'))) {
-  throw "VLC x64 SDK was not found: $VlcRoot"
+foreach ($item in 'sdk\lib\libvlc.lib','sdk\include\vlc\libvlc.h','libvlc.dll','libvlccore.dll','plugins') {
+  if (-not (Test-Path -LiteralPath (Join-Path $VlcRoot $item))) {
+    throw "Missing VLC SDK file or directory: $VlcRoot\$item"
+  }
 }
-
+foreach ($item in 'include\libavcodec\avcodec.h','lib\avformat.lib','lib\avcodec.lib','lib\avutil.lib','lib\swscale.lib','bin') {
+  if (-not (Test-Path -LiteralPath (Join-Path $FfmpegRoot $item))) {
+    throw "Missing FFmpeg SDK file or directory: $FfmpegRoot\$item"
+  }
+}
+$testing = if ($Test) { 'ON' } else { 'OFF' }
+$qt6 = Test-Path -LiteralPath (Join-Path $QtRoot 'lib\Qt6Widgets.lib')
 cmake -S $projectRoot -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64 `
-  "-DCMAKE_PREFIX_PATH=$QtRoot" "-DVLC_ROOT=$VlcRoot"
+  "-DCMAKE_PREFIX_PATH=$QtRoot" "-DVLC_ROOT=$VlcRoot" "-DFFMPEG_ROOT=$FfmpegRoot" `
+  "-DBUILD_TESTING=$testing" "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6=$(-not $qt6)"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 cmake --build $BuildDirectory --config $Configuration --parallel
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $PSScriptRoot 'deploy-windows.ps1') -Destination (Join-Path $BuildDirectory $Configuration) `
+  -QtRoot $QtRoot -VlcRoot $VlcRoot -FfmpegRoot $FfmpegRoot -Configuration $Configuration
+if ($Test) {
+  ctest --test-dir $BuildDirectory -C $Configuration --output-on-failure
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if ($Package) {
+  if ($Configuration -ne 'Release') { throw 'Use Release to create a runnable package.' }
+  $packageDirectory = Join-Path $projectRoot 'dist\AsterViewX'
+  New-Item -ItemType Directory -Path $packageDirectory -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $BuildDirectory 'Release\asterviewx.exe') -Destination $packageDirectory -Force
+  & (Join-Path $PSScriptRoot 'deploy-windows.ps1') -Destination $packageDirectory `
+    -QtRoot $QtRoot -VlcRoot $VlcRoot -FfmpegRoot $FfmpegRoot -Configuration Release
+  Write-Output "AsterViewX is ready in $packageDirectory"
+}

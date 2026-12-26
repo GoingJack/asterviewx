@@ -1,5 +1,8 @@
 #include "ThumbnailLoader.h"
 
+#include "PlaylistModel.h"
+#include "VideoPreviewLoader.h"
+
 #include <QImageReader>
 #include <QMutexLocker>
 
@@ -43,12 +46,19 @@ void ThumbnailLoader::run() {
       queuedPaths_.remove(path);
       activePaths_.insert(path);
     }
-    QImageReader reader(path);
-    reader.setAutoTransform(true);
-    const QSize sourceSize = reader.size();
-    if (sourceSize.isValid())
-      reader.setScaledSize(sourceSize.scaled(kThumbnailSize, Qt::KeepAspectRatio));
-    const QImage image = reader.read();
+    QImage image;
+    if (PlaylistModel::isSupportedVideo(path)) {
+      QString error;
+      const auto frame = VideoPreviewLoader::decode(path, 0, 0, QSize(128, 84), &error);
+      if (frame) image = frame->toImage();
+    } else {
+      QImageReader reader(path);
+      reader.setAutoTransform(true);
+      const QSize sourceSize = reader.size();
+      if (sourceSize.isValid())
+        reader.setScaledSize(sourceSize.scaled(kThumbnailSize, Qt::KeepAspectRatio));
+      image = reader.read();
+    }
     emit thumbnailReady(path, image);
     {
       QMutexLocker lock(&mutex_);

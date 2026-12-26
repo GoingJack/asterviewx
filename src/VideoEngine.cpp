@@ -1,16 +1,13 @@
 #include "VideoEngine.h"
 
-#include <QApplication>
-#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QMetaObject>
-#include <QMimeData>
-#include <QStandardPaths>
-#include <QTemporaryFile>
+#include <QTemporaryDir>
+#include <chrono>
 #include <QUrl>
 
 #include <algorithm>
@@ -33,6 +30,11 @@ extern "C" {
 }
 
 namespace {
+
+qint64 monotonicMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 unsigned alignTo(unsigned value, unsigned alignment) {
   return (value + alignment - 1) & ~(alignment - 1);
@@ -81,16 +83,22 @@ bool VideoEngine::ensureInstance() {
     return true;
   }
 
-#ifdef ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH
   if (qEnvironmentVariableIsEmpty("VLC_PLUGIN_PATH")) {
-    const QString bundledPlugins = QDir(QCoreApplication::applicationDirPath())
-                                       .absoluteFilePath("../PlugIns/vlc");
-    qputenv("VLC_PLUGIN_PATH",
-            QFileInfo(bundledPlugins).isDir()
-                ? QFile::encodeName(QDir::cleanPath(bundledPlugins))
-                : QByteArray(ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH));
-  }
+    const QDir runtime(QCoreApplication::applicationDirPath());
+#ifdef Q_OS_MACOS
+    const auto bundled = runtime.absoluteFilePath("../PlugIns/vlc");
+#else
+    const auto bundled = runtime.absoluteFilePath("plugins");
 #endif
+    if (QFileInfo(QDir(bundled).filePath("codec")).isDir()) {
+      qputenv("VLC_PLUGIN_PATH", QDir::cleanPath(bundled).toUtf8());
+    }
+#ifdef ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH
+    else {
+      qputenv("VLC_PLUGIN_PATH", QByteArray(ASTERVIEWX_DEFAULT_VLC_PLUGIN_PATH));
+    }
+#endif
+  }
 
   instance_ = libvlc_new(static_cast<int>(std::size(kVlcArguments)), kVlcArguments);
   if (!instance_) {
@@ -118,6 +126,8 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
   durationMs_ = 0;
   fps_ = 0.0f;
   firstFramePending_ = true;
+  nativeOutputReady_ = false;
+  playbackTimeMs_ = 0;
   requestedFrameTimeMs_ = -1;
 
   const QByteArray mediaLocation = QUrl::fromLocalFile(currentFile_).toEncoded();
@@ -162,12 +172,15 @@ bool VideoEngine::load(const QString& filePath, RenderMode mode, WId nativeWindo
   }
 
   libvlc_audio_set_volume(player_, volume_);
+  libvlc_media_player_set_rate(player_, playbackRate_);
   emit loaded(currentFile_);
   return true;
 }
 
 void VideoEngine::close() {
   closing_ = true;
+  ++frameGeneration_;
+  requestedFrameTimeMs_ = -1;
   progressTimer_.stop();
   releasePlayer();
   currentFile_.clear();
@@ -187,10 +200,8 @@ void VideoEngine::releasePlayer() {
 
   progressTimer_.stop();
   detachEvents();
-  if (renderMode_ == RenderMode::OpenGL) {
-    libvlc_video_set_callbacks(player_, nullptr, nullptr, nullptr, nullptr);
-    libvlc_video_set_format_callbacks(player_, nullptr, nullptr);
-  }
+  // Stop joins VLC's video threads. Keep their callback target intact until
+  // the final unlock/cleanup callbacks have run.
   libvlc_media_player_stop(player_);
   libvlc_media_player_release(player_);
   player_ = nullptr;
@@ -215,6 +226,7 @@ void VideoEngine::playFrom(qint64 milliseconds) {
   if (!player_) return;
   milliseconds = std::max<qint64>(0, milliseconds);
   firstFramePending_ = true;
+  seekDeadlineMs_ = monotonicMs() + 1500;
   requestedFrameTimeMs_ = milliseconds;
   play();
   setTime(milliseconds);
@@ -244,10 +256,11 @@ void VideoEngine::stop() {
 
 void VideoEngine::setTime(qint64 milliseconds) {
   if (!player_) return;
-  const qint64 maximum = durationMs_ > 0 ? durationMs_ : milliseconds;
+  const qint64 maximum = durationMs_ > 0 ? durationMs_ - 1 : std::max<qint64>(milliseconds, 0);
   milliseconds = std::clamp<qint64>(milliseconds, 0, maximum);
   // VLC may flush a frame from the old position before the seek is applied.
   // Keep displayFrame() filtering until the player time reaches the target.
+  seekDeadlineMs_ = monotonicMs() + 1500;
   requestedFrameTimeMs_ = milliseconds;
   libvlc_media_player_set_time(player_, static_cast<libvlc_time_t>(milliseconds));
   updateProgress();
@@ -270,46 +283,52 @@ void VideoEngine::toggleMute() {
   setVolume(volume_ == 0 ? std::max(1, volumeBeforeMute_) : 0);
 }
 
-void VideoEngine::previousFrame() {
-  if (!player_) return;
-  pause();
-  const double frameMs = fps_ > 0.01f ? 1000.0 / fps_ : 40.0;
-  setTime(time() - static_cast<qint64>(std::llround(frameMs)));
+bool VideoEngine::setPlaybackRate(float rate) {
+  if (rate < 0.5f || rate > 2.0f || !std::isfinite(rate)) return false;
+  if (player_ && libvlc_media_player_set_rate(player_, rate) != 0) return false;
+  playbackRate_ = rate;
+  return true;
 }
 
-void VideoEngine::nextFrame() {
-  if (!player_) return;
-  pause();
-  const double frameMs = fps_ > 0.01f ? 1000.0 / fps_ : 40.0;
-  setTime(time() + static_cast<qint64>(std::llround(frameMs)));
+QVector<VideoEngine::Track> VideoEngine::tracks(TrackType type) const {
+  QVector<Track> result;
+  if (!player_) return result;
+  auto* list = type == TrackType::Audio ? libvlc_audio_get_track_description(player_)
+                                       : libvlc_video_get_spu_description(player_);
+  for (auto* entry = list; entry; entry = entry->p_next) {
+    const QString label = entry->i_id == -1 ? tr("Off") :
+        entry->psz_name ? QString::fromUtf8(entry->psz_name) : tr("Track %1").arg(entry->i_id);
+    result.push_back({entry->i_id, label});
+  }
+  if (list) libvlc_track_description_list_release(list);
+  return result;
 }
 
-bool VideoEngine::takeSnapshot(const QString& filePath) {
-  if (!player_ || filePath.isEmpty()) return false;
-  const QByteArray encoded = QFile::encodeName(filePath);
-  const bool success = libvlc_video_take_snapshot(player_, 0, encoded.constData(), 0, 0) == 0;
-  emit snapshotFinished(success, filePath);
-  return success;
+int VideoEngine::selectedTrack(TrackType type) const {
+  if (!player_) return -1;
+  return type == TrackType::Audio ? libvlc_audio_get_track(player_) : libvlc_video_get_spu(player_);
 }
 
-bool VideoEngine::captureFrameToClipboard() {
+bool VideoEngine::selectTrack(TrackType type, int id) {
   if (!player_) return false;
-  QTemporaryFile temporary(QDir::tempPath() + "/asterviewx-frame-XXXXXX.png");
-  temporary.setAutoRemove(false);
-  if (!temporary.open()) return false;
-  const QString path = temporary.fileName();
-  temporary.close();
-  QFile::remove(path);
+  return (type == TrackType::Audio ? libvlc_audio_set_track(player_, id)
+                                   : libvlc_video_set_spu(player_, id)) == 0;
+}
 
-  const QByteArray encoded = QFile::encodeName(path);
-  const bool snapshotOk =
-      libvlc_video_take_snapshot(player_, 0, encoded.constData(), 0, 0) == 0;
-  const QImage image(path);
-  const bool imageOk = snapshotOk && !image.isNull();
-  if (imageOk) QApplication::clipboard()->setImage(image);
-  QFile::remove(path);
-  emit snapshotFinished(imageOk, QString());
-  return imageOk;
+bool VideoEngine::addSubtitle(const QString& path) {
+  if (!player_ || !QFileInfo(path).isFile()) return false;
+  const QByteArray url = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toEncoded();
+  return libvlc_media_player_add_slave(player_, libvlc_media_slave_type_subtitle,
+                                      url.constData(), true) == 0;
+}
+
+QImage VideoEngine::nativeSnapshot() const {
+  if (!player_) return {};
+  QTemporaryDir temporary;
+  if (!temporary.isValid()) return {};
+  const QString path = temporary.filePath(QStringLiteral("frame.png"));
+  if (libvlc_video_take_snapshot(player_, 0, path.toUtf8().constData(), 0, 0) != 0) return {};
+  return QImage(path);
 }
 
 void* VideoEngine::lockCallback(void* opaque, void** planes) {
@@ -340,8 +359,10 @@ void VideoEngine::eventCallback(const libvlc_event_t* event, void* opaque) {
   if (!event || !opaque) return;
   auto* engine = static_cast<VideoEngine*>(opaque);
   const int eventType = static_cast<int>(event->type);
-  QMetaObject::invokeMethod(engine, [engine, eventType] { engine->handleEvent(eventType); },
-                            Qt::QueuedConnection);
+  const quint64 generation = engine->frameGeneration();
+  QMetaObject::invokeMethod(engine, [engine, eventType, generation] {
+    if (generation == engine->frameGeneration()) engine->handleEvent(eventType);
+  }, Qt::QueuedConnection);
 }
 
 void* VideoEngine::lockFrame(void** planes) {
@@ -376,20 +397,38 @@ void VideoEngine::displayFrame(void* picture) {
     frame = *iterator;
     inFlightFrames_.erase(frame.get());
   }
-  const qint64 requestedTime = requestedFrameTimeMs_.load();
-  if (requestedTime >= 0 && player_) {
-    const qint64 currentTime = std::max<qint64>(0, libvlc_media_player_get_time(player_));
+  qint64 requestedTime = requestedFrameTimeMs_.load();
+  if (requestedTime >= 0) {
+    // Do not call back into VLC from its display thread while the main
+    // thread may be waiting for playback to stop.
+    const qint64 currentTime = playbackTimeMs_.load();
     // Starting or resuming VLC can flush a cached frame before the seek is
     // applied. Do not expose that stale frame or use it to satisfy the
     // pause-after-seek request.
-    if (std::abs(currentTime - requestedTime) > 500) return;
-    requestedFrameTimeMs_ = -1;
+    if (std::abs(currentTime - requestedTime) > 500 && monotonicMs() < seekDeadlineMs_) return;
+    if (!requestedFrameTimeMs_.compare_exchange_strong(requestedTime, -1)) return;
   }
-  emit frameReady(frame->generation, std::const_pointer_cast<const VideoFrame>(frame));
-  if (firstFramePending_) {
-    firstFramePending_ = false;
-    emit firstFrame(frame->generation);
+  {
+    std::lock_guard<std::mutex> lock(frameMutex_);
+    // One pending delivery bounds memory even during slow UI operations.
+    // Backlogged queued signals would otherwise retain every decoded frame.
+    latestFrame_ = std::move(frame);
+    if (deliveryPending_) return;
+    deliveryPending_ = true;
   }
+  QMetaObject::invokeMethod(this, &VideoEngine::deliverLatestFrame, Qt::QueuedConnection);
+}
+
+void VideoEngine::deliverLatestFrame() {
+  VideoFramePtr frame;
+  {
+    std::lock_guard<std::mutex> lock(frameMutex_);
+    frame = std::move(latestFrame_);
+    deliveryPending_ = false;
+  }
+  if (!frame || closing_ || !player_ || frame->generation != frameGeneration()) return;
+  emit frameReady(frame->generation, frame);
+  if (firstFramePending_.exchange(false)) emit firstFrame(frame->generation);
 }
 
 unsigned VideoEngine::configureFormat(char* chroma,
@@ -455,6 +494,7 @@ unsigned VideoEngine::configureFormat(char* chroma,
 
 void VideoEngine::clearFrames() {
   std::lock_guard<std::mutex> lock(frameMutex_);
+  latestFrame_.reset();
   inFlightFrames_.clear();
   framePool_.clear();
 }
@@ -484,6 +524,7 @@ void VideoEngine::detachEvents() {
 void VideoEngine::updateProgress() {
   if (!player_) return;
   const qint64 current = std::max<qint64>(0, libvlc_media_player_get_time(player_));
+  playbackTimeMs_ = current;
   const qint64 vlcDuration = libvlc_media_player_get_length(player_);
   if (vlcDuration > 0) durationMs_ = vlcDuration;
   if (fps_ <= 0.01f && media_) {
@@ -504,6 +545,14 @@ void VideoEngine::updateProgress() {
                                 ? std::clamp(static_cast<double>(current) / durationMs_, 0.0, 1.0)
                                 : 0.0;
   emit positionChanged(current, durationMs_, normalized);
+  if (renderMode_ == RenderMode::NativeWindow && nativeOutputReady_ && firstFramePending_) {
+    const auto target = requestedFrameTimeMs_.load();
+    if (target < 0 || std::abs(current - target) <= 500 || monotonicMs() >= seekDeadlineMs_) {
+      requestedFrameTimeMs_ = -1;
+      firstFramePending_ = false;
+      emit firstFrame(frameGeneration());
+    }
+  }
 }
 
 void VideoEngine::handleEvent(int eventType) {
@@ -513,10 +562,9 @@ void VideoEngine::handleEvent(int eventType) {
   if (type == libvlc_MediaPlayerPlaying) {
     progressTimer_.start();
     updateProgress();
-  } else if (type == libvlc_MediaPlayerVout &&
-             renderMode_ == RenderMode::NativeWindow && firstFramePending_) {
-    firstFramePending_ = false;
-    emit firstFrame(frameGeneration_);
+  } else if (type == libvlc_MediaPlayerVout && renderMode_ == RenderMode::NativeWindow) {
+    nativeOutputReady_ = libvlc_media_player_has_vout(player_) > 0;
+    updateProgress();
   } else if (type == libvlc_MediaPlayerStopped) {
     progressTimer_.stop();
   } else if (type == libvlc_MediaPlayerEndReached) {
