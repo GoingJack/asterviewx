@@ -6,14 +6,11 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QProcess>
 #include <QStringList>
 
-int main(int argc, char* argv[]) {
-  configureDesktop();
-  QApplication app(argc, argv);
-  QCoreApplication::setApplicationName("AsterViewX");
-  QCoreApplication::setOrganizationName("AsterViewX");
-
+namespace {
+int runPlayer(QApplication& app, bool& restart) {
   QStringList mediaFiles;
   for (const auto& path : QCoreApplication::arguments().mid(1)) {
     const QFileInfo info(path);
@@ -41,5 +38,26 @@ int main(int argc, char* argv[]) {
   window.enableSystemTray();
   window.show();
   if (!mediaFiles.isEmpty()) window.openMediaFiles(mediaFiles);
-  return app.exec();
+  const int resultCode = app.exec();
+  restart = window.restartRequested();
+  return resultCode;
+}
+}  // namespace
+
+int main(int argc, char* argv[]) {
+  configureDesktop();
+  QApplication app(argc, argv);
+  QCoreApplication::setApplicationName("AsterViewX");
+  QCoreApplication::setOrganizationName("AsterViewX");
+
+  bool restart = false;
+  const int result = runPlayer(app, restart);
+  // The window, shortcut registrations and single-instance lock must all be
+  // gone before the replacement process starts. Restore media from settings.
+  if (restart && !QProcess::startDetached(QCoreApplication::applicationFilePath(), QStringList{})) {
+    QMessageBox::warning(nullptr, QCoreApplication::applicationName(),
+                         QObject::tr("Settings saved. Please reopen AsterViewX to change the language."));
+    return 1;
+  }
+  return result;
 }

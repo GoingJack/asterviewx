@@ -1,10 +1,10 @@
 #include "AppStartup.h"
+#include "AppSettings.h"
 
 #include <QApplication>
 #include <QDialog>
 #include <QFile>
 #include <QIcon>
-#include <QLocale>
 #include <QSurfaceFormat>
 #include <QTranslator>
 #ifdef Q_OS_WIN
@@ -44,7 +44,7 @@ void configureDesktop() {
 }
 
 void configureInterface() {
-  const bool chinese = QLocale::system().language() == QLocale::Chinese;
+  const bool chinese = AppSettings::activeLanguage() == AppSettings::Language::SimplifiedChinese;
 #ifdef ASTER_TRANSLATIONS
   Q_INIT_RESOURCE(aster_translations);
   if (chinese) {
@@ -58,26 +58,28 @@ void configureInterface() {
   QApplication::setWindowIcon(QIcon(QStringLiteral(":/player-icons/app-mark.png")));
 #endif
 #ifdef Q_OS_WIN
-  // Some Chinese Windows installations still return the bitmap SimSun
-  // family for dialog text. Use an installed scalable UI font at the
-  // user's preferred size so labels stay legible at fractional DPI.
-  if (chinese) {
+  // Qt 5 on Chinese Windows can return bitmap SimSun even in English.
+  // Keep a scalable fallback for Chinese file names and the language picker.
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    const auto families = QFontDatabase().families();
+  const auto families = QFontDatabase().families();
 #else
-    const auto families = QFontDatabase::families();
+  const auto families = QFontDatabase::families();
 #endif
-    for (const auto& family : {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("微软雅黑 UI"),
-                               QStringLiteral("Microsoft YaHei"), QStringLiteral("微软雅黑")}) {
-      if (!families.contains(family, Qt::CaseInsensitive)) continue;
-      QFont font = QApplication::font();
-      font.setFamily(family);
-      font.setHintingPreference(QFont::PreferNoHinting);
-      font.setStyleStrategy(QFont::PreferAntialias);
-      QApplication::setFont(font);
-      break;
-    }
+  QFont font = QApplication::font();
+  const auto latin = QStringLiteral("Segoe UI");
+  if (!chinese && families.contains(latin, Qt::CaseInsensitive)) font.setFamily(latin);
+  for (const auto& family : {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("微软雅黑 UI"),
+                             QStringLiteral("Microsoft YaHei"), QStringLiteral("微软雅黑")}) {
+    if (!families.contains(family, Qt::CaseInsensitive)) continue;
+    if (chinese) font.setFamily(family);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 13, 0)
+    else font.setFamilies({font.family(), family});
+#endif
+    break;
   }
+  font.setHintingPreference(QFont::PreferNoHinting);
+  font.setStyleStrategy(QFont::PreferAntialias);
+  QApplication::setFont(font);
 #endif
   QFile styles(QStringLiteral(":/player-icons/interface.qss"));
   if (styles.open(QIODevice::ReadOnly)) qApp->setStyleSheet(QString::fromUtf8(styles.readAll()));

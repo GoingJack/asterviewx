@@ -61,7 +61,7 @@ void setMacWindowCloseOnly(WId windowId);
 #endif
 
 ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(parent) {
-  setWindowTitle(tr("录屏"));
+  setWindowTitle(tr("Record screen"));
   setModal(true);
   setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
@@ -75,7 +75,7 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   // Keep the same usable width when sound controls disappear in GIF mode.
   root->addStrut(424);
   auto* titleRow = new QHBoxLayout;
-  auto* title = new QLabel(tr("屏幕录制"), this);
+  auto* title = new QLabel(tr("Screen recording"), this);
   title->setObjectName("title");
   titleRow->addWidget(title);
   titleRow->addStretch();
@@ -86,18 +86,18 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   settings_->setFixedSize(34, 34);
   settings_->setAutoDefault(false);
   settings_->setCursor(Qt::PointingHandCursor);
-  settings_->setAccessibleName(tr("录制设置"));
-  settings_->setToolTip(tr("录制设置"));
+  settings_->setAccessibleName(tr("Recording settings"));
+  settings_->setToolTip(tr("Recording settings"));
   titleRow->addWidget(settings_);
   root->addLayout(titleRow);
 
   auto* modes = new QHBoxLayout;
   modes->setSpacing(12);
-  area_ = optionButton(tr("选区录制"), this);
+  area_ = optionButton(tr("Selected area"), this);
   area_->setObjectName("mode");
   area_->setIcon(QIcon(":/player-icons/area.svg"));
   area_->setChecked(true);
-  fullScreen_ = optionButton(tr("全屏录制"), this);
+  fullScreen_ = optionButton(tr("Full screen"), this);
   fullScreen_->setObjectName("mode");
   fullScreen_->setIcon(QIcon(":/player-icons/fullscreen.svg"));
   auto* modeGroup = new QButtonGroup(this);
@@ -115,7 +115,7 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   };
   auto* format = new QHBoxLayout;
   format->setSpacing(12);
-  format->addWidget(fieldLabel(tr("录制格式"), this));
+  format->addWidget(fieldLabel(tr("Format"), this));
   mp4_ = new ScreenRecordRadioButton(tr("MP4"), this);
   gif_ = new ScreenRecordRadioButton(tr("GIF"), this);
   mp4_->setObjectName("mp4Format");
@@ -132,9 +132,9 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   auto* sound = new QHBoxLayout(soundOptions_);
   sound->setContentsMargins(0, 0, 0, 0);
   sound->setSpacing(12);
-  sound->addWidget(fieldLabel(tr("声音来源"), soundOptions_));
-  systemAudio_ = new ScreenRecordCheckBox(tr("系统声音"), soundOptions_);
-  microphone_ = new ScreenRecordCheckBox(tr("麦克风"), soundOptions_);
+  sound->addWidget(fieldLabel(tr("Audio"), soundOptions_));
+  systemAudio_ = new ScreenRecordCheckBox(tr("System audio"), soundOptions_);
+  microphone_ = new ScreenRecordCheckBox(tr("Microphone"), soundOptions_);
   systemAudio_->setObjectName("systemAudio");
   microphone_->setObjectName("microphone");
   sound->addWidget(systemAudio_);
@@ -143,20 +143,21 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
 
 #ifdef ASTER_X11
   auto* keyHint = new QLabel(
-      tr("录制区内的工具栏会自动隐藏。\nCtrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。"),
+      tr("The toolbar hides if it overlaps the recording area.\n"
+         "Ctrl+Alt+Shift+P to pause or resume, Ctrl+Alt+Shift+X to stop."),
       this);
   keyHint->setObjectName("keyHint");
   root->addWidget(keyHint);
 #endif
   auto* destination = new QHBoxLayout;
   destination->setSpacing(10);
-  destination->addWidget(fieldLabel(tr("保存位置"), this));
+  destination->addWidget(fieldLabel(tr("Save to"), this));
   directory_ = new DirectoryEdit(this);
   directory_->setObjectName("recordDirectory");
   directory_->setClearButtonEnabled(true);
   connect(directory_, &QLineEdit::textChanged, directory_, &QLineEdit::setToolTip);
-  directory_->setAccessibleName(tr("保存位置"));
-  auto* browse = new QPushButton(tr("浏览…"), this);
+  directory_->setAccessibleName(tr("Save to"));
+  auto* browse = new QPushButton(tr("Browse…"), this);
   browse->setCursor(Qt::PointingHandCursor);
   browse->setObjectName("browse");
   destination->addWidget(directory_, 1);
@@ -164,11 +165,11 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   root->addLayout(destination);
   connect(browse, &QPushButton::clicked, this, [this] {
     const QString path =
-        QFileDialog::getExistingDirectory(this, tr("选择录屏目录"), directory_->text());
+        QFileDialog::getExistingDirectory(this, tr("Choose a recording folder"), directory_->text());
     if (!path.isEmpty()) directory_->setText(QDir::toNativeSeparators(path));
   });
   root->addSpacing(2);
-  confirm_ = new QPushButton(tr("下一步"), this);
+  confirm_ = new QPushButton(tr("Next"), this);
   confirm_->setCursor(Qt::PointingHandCursor);
   confirm_->setDefault(true);
   confirm_->setObjectName("confirm");
@@ -193,14 +194,14 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   auto* settingLayout = new QVBoxLayout(settingsPanel_);
   settingLayout->setContentsMargins(16, 14, 16, 12);
   settingLayout->setSpacing(5);
-  auto* settingTitle = new QLabel(tr("录制设置"), settingsPanel_);
+  auto* settingTitle = new QLabel(tr("Recording settings"), settingsPanel_);
   settingTitle->setObjectName("title");
   settingTitle->setMinimumHeight(28);
   settingLayout->addWidget(settingTitle);
-  cursor_ = new ScreenRecordCheckBox(tr("显示鼠标指针"), settingsPanel_);
+  cursor_ = new ScreenRecordCheckBox(tr("Show mouse pointer"), settingsPanel_);
   cursor_->setChecked(true);
-  hideWindow_ = new ScreenRecordCheckBox(tr("隐藏 AsterViewX"), settingsPanel_);
-  countdown_ = new ScreenRecordCheckBox(tr("显示倒计时"), settingsPanel_);
+  hideWindow_ = new ScreenRecordCheckBox(tr("Hide AsterViewX"), settingsPanel_);
+  countdown_ = new ScreenRecordCheckBox(tr("Show countdown"), settingsPanel_);
   countdown_->setChecked(true);
   settingLayout->addWidget(cursor_);
   settingLayout->addWidget(hideWindow_);
@@ -210,7 +211,7 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   auto* rates = new QVBoxLayout(frameRates_);
   rates->setContentsMargins(0, 8, 0, 0);
   rates->setSpacing(4);
-  auto* fpsLabel = new QLabel(tr("视频帧率"), frameRates_);
+  auto* fpsLabel = new QLabel(tr("Frame rate"), frameRates_);
   fpsLabel->setObjectName("label");
   fpsLabel->setFixedHeight(30);
   rates->addWidget(fpsLabel);
@@ -246,7 +247,8 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   connect(confirm_, &QPushButton::clicked, this, [this] {
     const auto selected = options();
     if (!selected.outputDirectory.isEmpty() && !QDir::isAbsolutePath(selected.outputDirectory)) {
-      QMessageBox::warning(this, tr("录屏目录"), tr("请使用绝对路径，或清空后使用默认目录。"));
+      QMessageBox::warning(this, tr("Recording folder"),
+                           tr("Use an absolute path or leave the field blank to use the default folder."));
       return;
     }
     QSettings persisted;
@@ -307,8 +309,8 @@ void ScreenRecordSetupDialog::updateFormat() {
   const auto selected = options();
   soundOptions_->setVisible(!selected.gif());
   frameRates_->setVisible(!selected.gif());
-  directory_->setPlaceholderText(selected.gif() ? tr("默认截图文件夹") : tr("默认录屏文件夹"));
+  directory_->setPlaceholderText(selected.gif() ? tr("Default screenshot folder") : tr("Default recording folder"));
   formatHint_->setText(selected.gif()
-      ? tr("10 fps · 无声 · 最长 3 分钟")
-      : tr("%1 fps · 最长 30 分钟").arg(selected.frameRate()));
+      ? tr("10 fps · Silent · Up to 3 min")
+      : tr("%1 fps · Up to 30 min").arg(selected.frameRate()));
 }

@@ -56,6 +56,7 @@ class MainWindow final : public CommonWindow {
   void handleLaunchRequest(const QStringList& files);
   void openMediaFiles(const QStringList& files);
   void enableSystemTray();
+  bool restartRequested() const { return restartRequested_; }
 
  signals:
   void exitRequested();
@@ -199,6 +200,7 @@ class MainWindow final : public CommonWindow {
   QAction* traySettings_ = nullptr;
   QAction* trayQuit_ = nullptr;
   bool quitting_ = false;
+  bool restartRequested_ = false;
   YuvOpenGLWidget* yuvWidget_ = nullptr;
   VideoStill* videoPreviewWidget_ = nullptr;
   QWidget* nativeWidget_ = nullptr;

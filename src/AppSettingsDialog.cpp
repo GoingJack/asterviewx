@@ -324,9 +324,9 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
                  Qt::WindowCloseButtonHint);
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(24, 20, 24, 20);
-  root->setSpacing(12);
+  root->setSpacing(10);
   root->setSizeConstraint(QLayout::SetFixedSize);
-  root->addStrut(444);
+  root->addStrut(484);
 
   auto label = [this](const QString& text, const char* name) {
     auto* result = new QLabel(text, this);
@@ -338,8 +338,58 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
     result->setWordWrap(true);
     root->addWidget(result);
   };
+  auto separator = [&] {
+    auto* rule = new QFrame(this);
+    rule->setFixedHeight(1);
+    rule->setObjectName("rule");
+    root->addWidget(rule);
+  };
+
+  root->addWidget(label(tr("Language"), "sectionTitle"));
+  auto* choices = new QFrame(this);
+  choices->setObjectName("languageChoices");
+  auto* languageRow = new QHBoxLayout(choices);
+  languageRow->setContentsMargins(4, 4, 4, 4);
+  languageRow->setSpacing(4);
+  languages_ = new QButtonGroup(this);
+  int widestLabel = 0;
+  const QIcon checkMark(":/player-icons/check.svg");
+  auto language = [&](AppSettings::Language value, const QString& title, const char* name) {
+    auto* button = new QPushButton(title, choices);
+    button->setObjectName(name);
+    button->setCheckable(true);
+    button->setAutoDefault(false);
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    button->setIconSize(QSize(16, 16));
+    button->setCursor(Qt::PointingHandCursor);
+    button->ensurePolished();
+    widestLabel = qMax(widestLabel, button->fontMetrics().horizontalAdvance(title));
+    languages_->addButton(button, static_cast<int>(value));
+    languageRow->addWidget(button, 1);
+    connect(button, &QPushButton::toggled, button, [button, checkMark](bool checked) {
+      button->setIcon(checked ? checkMark : QIcon());
+    });
+    connect(button, &QPushButton::clicked, this, &AppSettingsDialog::updateRestartOption);
+    return button;
+  };
+  using Language = AppSettings::Language;
+  language(Language::System, tr("System default"), "languageSystem");
+  // Keep endonyms readable even if the user cannot read the current language.
+  auto* chinese = language(Language::SimplifiedChinese, QStringLiteral("简体中文"), "languageChinese");
+  chinese->setEnabled(AppSettings::resolveLanguage(Language::SimplifiedChinese) ==
+                      Language::SimplifiedChinese);
+  language(Language::English, QStringLiteral("English"), "languageEnglish");
+  // Reserve the check mark and both insets on every segment, even when unchecked.
+  for (auto* button : languages_->buttons())
+    button->setMinimumWidth(widestLabel + button->iconSize().width() + 4 + 2 * 16);
+  root->addWidget(choices);
+  restartHint_ = label({}, "hint");
+  restartHint_->setWordWrap(true);
+  root->addWidget(restartHint_);
+  separator();
+
   root->addWidget(label(tr("Global shortcuts"), "sectionTitle"));
-  hint(tr("Click a field to set a shortcut. If another app intercepts it, use the keyboard button on the right."));
+  hint(tr("Click a field to set a shortcut or use the keyboard icon."));
 
   auto* grid = new QGridLayout;
   grid->setHorizontalSpacing(16);
@@ -362,16 +412,13 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   row(0, tr("Screenshot"), "capture", "screenshot", screenshot_);
   row(1, tr("Record screen"), "record", "recording", recording_);
   root->addLayout(grid);
-  hint(tr("The recording shortcut opens setup. Press it again while recording to stop and save."));
+  hint(tr("Use the recording shortcut to open setup or stop and save."));
   warning_ = label({}, "settingsWarning");
   warning_->setTextFormat(Qt::PlainText);
   warning_->setWordWrap(true);
   root->addWidget(warning_);
 
-  auto* rule = new QFrame(this);
-  rule->setFixedHeight(1);
-  rule->setObjectName("rule");
-  root->addWidget(rule);
+  separator();
 #ifdef Q_OS_MACOS
   root->addWidget(label(tr("Menu bar"), "sectionTitle"));
 #else
@@ -383,30 +430,28 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   root->addWidget(closeToTray_);
   if (!trayAvailable) hint(tr("The system tray is unavailable on this desktop."));
 
+  separator();
   auto* actions = new QDialogButtonBox(this);
+  actions->layout()->setSpacing(8);
   auto* reset = new QPushButton(tr("Restore defaults"), actions);
   reset->setObjectName("resetSettings");
   actions->addButton(reset, QDialogButtonBox::ResetRole);
+  restart_ = new QPushButton(tr("Save and restart"), actions);
+  restart_->setObjectName("saveAndRestart");
+  restart_->setAutoDefault(false);
+  actions->addButton(restart_, QDialogButtonBox::ActionRole);
   actions->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
   auto* save = new QPushButton(tr("Save"), actions);
   save->setObjectName("confirm");
   actions->addButton(save, QDialogButtonBox::AcceptRole);
   save->setDefault(true);
-  root->addSpacing(4);
   root->addWidget(actions);
 
   fill(settings_->values());
   connect(reset, &QPushButton::clicked, this, [this] { fill({}); });
   connect(actions, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  connect(actions, &QDialogButtonBox::accepted, this, [this] {
-    const QString error = settings_->save(editedValues());
-    if (error.isEmpty()) {
-      accept();
-      return;
-    }
-    warning_->setText(error);
-    warning_->show();
-  });
+  connect(actions, &QDialogButtonBox::accepted, this, [this] { saveSettings(false); });
+  connect(restart_, &QPushButton::clicked, this, [this] { saveSettings(true); });
   for (auto* field : {screenshot_, recording_})
     connect(field, &QLineEdit::textChanged, this, &AppSettingsDialog::check);
   // Native registrations can consume the key before the focused editor gets
@@ -446,14 +491,36 @@ void AppSettingsDialog::captureRegisteredKey(const QKeySequence& key) {
 }
 
 AppSettings::Preferences AppSettingsDialog::editedValues() const {
-  return {screenshot_->sequence(), recording_->sequence(), closeToTray_->isChecked()};
+  return {screenshot_->sequence(), recording_->sequence(), closeToTray_->isChecked(),
+          static_cast<AppSettings::Language>(languages_->checkedId())};
 }
 
 void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
+  languages_->button(static_cast<int>(values.language))->setChecked(true);
   screenshot_->setSequence(values.screenshot);
   recording_->setSequence(values.recording);
   closeToTray_->setChecked(values.closeToTray);
+  updateRestartOption();
   check();
+}
+
+void AppSettingsDialog::updateRestartOption() {
+  const bool pending = AppSettings::resolveLanguage(editedValues().language) !=
+                       AppSettings::activeLanguage();
+  restartHint_->setText(pending ? tr("Restarting closes all windows and pinned screenshots.")
+                                : tr("Language changes take effect on restart."));
+  restart_->setVisible(pending);
+}
+
+void AppSettingsDialog::saveSettings(bool restart) {
+  const QString error = settings_->save(editedValues());
+  if (!error.isEmpty()) {
+    warning_->setText(error);
+    warning_->show();
+    return;
+  }
+  restartRequested_ = restart;
+  accept();
 }
 
 void AppSettingsDialog::check() {

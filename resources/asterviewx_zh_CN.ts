@@ -83,6 +83,9 @@
   <message><source>Export image</source><translation>导出图片</translation></message>
   <message><source>Open image</source><translation>打开图片</translation></message>
   <message><source>Outside current filter</source><translation>不在当前筛选结果中</translation></message>
+  <message><source> - export</source><translation> - 导出</translation></message>
+  <message><source>%1 / %2</source><translation>%1 / %2</translation></message>
+  <message><source>%1 × %2  ·  %3</source><translation>%1 × %2  ·  %3</translation></message>
 </context>
 <context>
   <name>ScreenSelectionOverlay</name>
@@ -95,6 +98,12 @@
   <message><source>Preparing…</source><translation>准备中…</translation></message>
   <message><source>Stop recording</source><translation>停止录制</translation></message>
   <message><source>Start recording</source><translation>开始录制</translation></message>
+  <message><source>Cancel (Esc)</source><translation>取消 (Esc)</translation></message>
+  <message><source>Pause</source><translation>暂停</translation></message>
+  <message><source>Resume</source><translation>继续</translation></message>
+  <message><source>Recording shortcuts</source><translation>录屏快捷键</translation></message>
+  <message><source>Recording shortcuts are in use. Free Ctrl+Alt+Shift+P and Ctrl+Alt+Shift+X or select a smaller area to keep the toolbar visible.</source><translation>录屏快捷键已被占用。请释放 Ctrl+Alt+Shift+P 和 Ctrl+Alt+Shift+X，或缩小录制区域以显示控制栏。</translation></message>
+  <message><source>The recording toolbar will be hidden. Press Ctrl+Alt+Shift+P to pause or resume and Ctrl+Alt+Shift+X to stop.</source><translation>当前系统需要隐藏控制栏。用 Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></message>
 </context>
 <context>
   <name>MainWindow</name>
@@ -202,6 +211,16 @@
   <message><source>At least 512 MB of free disk space is required to start recording.</source><translation>开始录制需要至少 512 MB 可用磁盘空间。</translation></message>
   <message><source>Unable to start screen recording.</source><translation>无法开始录屏。</translation></message>
   <message><source>Unable to create the screenshot folder.</source><translation>无法创建截图文件夹。</translation></message>
+  <message><source>AsterViewX</source><translation>AsterViewX</translation></message>
+  <message><source>%1×</source><translation>%1×</translation></message>
+  <message><source>OpenGL YUV</source><translation>OpenGL YUV</translation></message>
+  <message><source>%1 — AsterViewX</source><translation>%1 — AsterViewX</translation></message>
+  <message><source>Drop videos, images or folders here</source><translation>将视频、图片或文件夹拖到这里</translation></message>
+  <message><source>Open files</source><translation>打开文件</translation></message>
+  <message><source>Library</source><translation>媒体库</translation></message>
+  <message><source>Search library (%1)</source><translation>搜索媒体库 (%1)</translation></message>
+  <message><source>Playback speed</source><translation>播放速度</translation></message>
+  <message><source>Playback speed %1×</source><translation>播放速度 %1×</translation></message>
 </context>
 <context>
   <name>ScreenshotToolbar</name>
@@ -251,6 +270,106 @@
   <message><source>Choose a PNG, JPEG, BMP or WebP filename.</source><translation>请使用 PNG、JPEG、BMP 或 WebP 文件扩展名。</translation></message>
   <message><source>PNG (*.png);;JPEG (*.jpg *.jpeg);;Bitmap (*.bmp)</source><translation>PNG 图片 (*.png);;JPEG 图片 (*.jpg *.jpeg);;位图 (*.bmp)</translation></message>
   <message><source>;;WebP (*.webp)</source><translation>;;WebP 图片 (*.webp)</translation></message>
+  <message><source>System audio</source><translation>系统声音</translation></message>
+  <message><source>Microphone</source><translation>麦克风</translation></message>
+  <message><source>%1 is unavailable (0x%2). Check device permissions or deselect this input and retry.</source><translation>%1 不可用（0x%2）。请检查设备权限，或取消勾选该音源后重试。</translation></message>
+  <message><source>Invalid GIF frame size or frame rate.</source><translation>GIF 的画面尺寸或帧率无效。</translation></message>
+  <message><source>Unable to create the GIF file: %1</source><translation>无法创建 GIF 文件：%1</translation></message>
+  <message><source>This FFmpeg build does not include the GIF encoder.</source><translation>当前 FFmpeg 未包含 GIF 编码器。</translation></message>
+  <message><source>Unable to initialize the GIF encoder.</source><translation>无法初始化 GIF 编码器。</translation></message>
+  <message><source>Unable to start the GIF encoder: %1</source><translation>无法启动 GIF 编码器：%1</translation></message>
+  <message><source>Unable to configure the GIF stream: %1</source><translation>无法配置 GIF 数据流：%1</translation></message>
+  <message><source>Unable to allocate a GIF frame.</source><translation>无法为 GIF 帧分配内存。</translation></message>
+  <message><source>Unable to allocate GIF pixels: %1</source><translation>无法为 GIF 像素分配内存：%1</translation></message>
+  <message><source>Unable to convert screen frames for GIF encoding.</source><translation>无法将屏幕画面转换为 GIF 帧。</translation></message>
+  <message><source>Unable to open the GIF file: %1</source><translation>无法打开 GIF 文件：%1</translation></message>
+  <message><source>Unable to configure GIF timing: %1</source><translation>无法设置 GIF 帧时长：%1</translation></message>
+  <message><source>Unable to write the GIF header: %1</source><translation>无法写入 GIF 文件头：%1</translation></message>
+  <message><source>Unable to update a GIF frame: %1</source><translation>无法更新 GIF 帧：%1</translation></message>
+  <message><source>Unable to convert a GIF frame.</source><translation>无法转换 GIF 帧。</translation></message>
+  <message><source>Unable to encode a GIF frame: %1</source><translation>无法编码 GIF 帧：%1</translation></message>
+  <message><source>Unable to allocate a GIF packet.</source><translation>无法为 GIF 数据包分配内存。</translation></message>
+  <message><source>Unable to write the GIF frame: %1</source><translation>无法写入 GIF 帧：%1</translation></message>
+  <message><source>No screen frames were captured.</source><translation>未捕获到屏幕画面。</translation></message>
+  <message><source>Unable to finalize the GIF file.</source><translation>无法完成 GIF 文件写入。</translation></message>
+  <message><source>Unable to finalize the GIF file: %1</source><translation>无法完成 GIF 文件写入：%1</translation></message>
+  <message><source>Choose a different file. The original cannot be overwritten.</source><translation>不能覆盖原文件，请选择其他文件。</translation></message>
+  <message><source>The GIF file was not finalized.</source><translation>GIF 文件未完整写入。</translation></message>
+  <message><source>The recording is incomplete or cannot be read.</source><translation>录屏文件不完整或无法读取。</translation></message>
+  <message><source>The source changed during the copy. Please try again.</source><translation>复制期间源文件发生了变化，请重试。</translation></message>
+  <message><source>A file with this recording name already exists.</source><translation>已存在同名录屏文件。</translation></message>
+  <message><source>Unable to create the recording directory.</source><translation>无法创建录屏文件夹。</translation></message>
+  <message><source>No recording was written.</source><translation>未写入录屏内容。</translation></message>
+  <message><source>Unable to save the recording. %1
+The complete file is at %2</source><translation>无法保存录屏。%1
+完整文件保留在 %2</translation></message>
+  <message><source>Unable to allocate a recording track.</source><translation>无法为录制轨道分配内存。</translation></message>
+  <message><source>Unable to configure a recording track.</source><translation>无法配置录制轨道。</translation></message>
+  <message><source>Unable to allocate the H.264 encoder.</source><translation>无法为 H.264 编码器分配内存。</translation></message>
+  <message><source>H.264 is unavailable. Check the FFmpeg encoders and frame size.</source><translation>H.264 不可用，请检查 FFmpeg 编码器和画面尺寸。</translation></message>
+  <message><source>Unable to allocate screen pixels.</source><translation>无法为屏幕像素分配内存。</translation></message>
+  <message><source>Unable to convert recording frames.</source><translation>无法转换录制画面。</translation></message>
+  <message><source>AAC is unavailable. Try recording without audio.</source><translation>AAC 不可用，请尝试关闭声音后录制。</translation></message>
+  <message><source>Unable to allocate the AAC encoder.</source><translation>无法为 AAC 编码器分配内存。</translation></message>
+  <message><source>Unable to start AAC. Try recording without audio.</source><translation>无法启动 AAC 编码器，请尝试关闭声音后录制。</translation></message>
+  <message><source>Unable to allocate audio samples.</source><translation>无法为音频采样分配内存。</translation></message>
+  <message><source>Could not encode the recording.</source><translation>录屏编码失败。</translation></message>
+  <message><source>Unable to write the recording.</source><translation>无法写入录屏文件。</translation></message>
+  <message><source>Unable to retrieve the encoded recording.</source><translation>无法读取编码后的录屏数据。</translation></message>
+  <message><source>Audio buffer unavailable.</source><translation>音频缓冲区不可用。</translation></message>
+  <message><source>The capture area changed while recording.</source><translation>录制过程中选区发生了变化。</translation></message>
+  <message><source>Video buffer unavailable.</source><translation>视频缓冲区不可用。</translation></message>
+  <message><source>Unable to convert the screen frame.</source><translation>无法转换屏幕画面。</translation></message>
+  <message><source>Invalid recording configuration.</source><translation>录屏设置无效。</translation></message>
+  <message><source>Unable to create the MP4 file.</source><translation>无法创建 MP4 文件。</translation></message>
+  <message><source>Unable to open the recording file.</source><translation>无法打开录屏文件。</translation></message>
+  <message><source>Unable to write the MP4 header.</source><translation>无法写入 MP4 文件头。</translation></message>
+  <message><source>Unsupported screen pixel format.</source><translation>不支持当前屏幕像素格式。</translation></message>
+  <message><source>No video frames were captured.</source><translation>未捕获到视频帧。</translation></message>
+  <message><source>Unable to finish writing the MP4 file.</source><translation>无法完成 MP4 文件写入。</translation></message>
+  <message><source>Screen capture failed: %1</source><translation>屏幕采集失败：%1</translation></message>
+  <message><source>Unexpected screen capture failure.</source><translation>屏幕采集意外中断。</translation></message>
+  <message><source>No screen frames received. Check screen recording permission.</source><translation>未收到屏幕画面，请检查录屏权限。</translation></message>
+  <message><source>Audio input unavailable. Check PulseAudio or PipeWire, or disable audio and retry.</source><translation>音频输入不可用，请检查 PulseAudio 或 PipeWire，或关闭声音后重试。</translation></message>
+  <message><source>Select a 24 or 32 bit X11 screen to record.</source><translation>请选择 24 位或 32 位色深的 X11 屏幕进行录制。</translation></message>
+  <message><source>Unable to read the selected X11 display. Check the display and its resolution.</source><translation>无法读取所选 X11 屏幕，请检查显示器和分辨率。</translation></message>
+  <message><source>Recording requires an X11 desktop session on Linux.</source><translation>在 Linux 上录屏需要使用 X11 桌面会话。</translation></message>
+  <message><source>Unable to locate this display.</source><translation>找不到该显示器。</translation></message>
+  <message><source>Unable to create a Direct3D device</source><translation>无法创建 Direct3D 设备</translation></message>
+  <message><source>Unable to initialize Windows Graphics Capture</source><translation>无法初始化 Windows 图形捕获</translation></message>
+  <message><source>Unable to select the display for recording</source><translation>无法选择用于录制的显示器</translation></message>
+  <message><source>The selected recording area is too small.</source><translation>所选录制区域太小。</translation></message>
+  <message><source>The display resolution changed during recording.</source><translation>录制过程中显示器分辨率发生了变化。</translation></message>
+  <message><source>Unable to process a screen frame</source><translation>无法处理屏幕画面</translation></message>
+  <message><source>Unable to map screen pixels</source><translation>无法映射屏幕像素</translation></message>
+  <message><source>Unable to copy a screen frame.</source><translation>无法复制屏幕画面。</translation></message>
+  <message><source>Unable to allocate the preview reader.</source><translation>无法为预览读取器分配内存。</translation></message>
+  <message><source>No video stream found</source><translation>未找到视频流</translation></message>
+  <message><source>No decoder available for codec %1</source><translation>没有适用于 %1 的解码器</translation></message>
+  <message><source>Unable to allocate decoder %1</source><translation>无法为解码器 %1 分配内存</translation></message>
+  <message><source>Unable to configure decoder %1: %2 (%3)</source><translation>无法配置解码器 %1：%2（%3）</translation></message>
+  <message><source>Unable to open decoder %1: %2 (%3)</source><translation>无法打开解码器 %1：%2（%3）</translation></message>
+  <message><source>Unable to allocate video frame</source><translation>无法为视频帧分配内存</translation></message>
+  <message><source>Unable to convert the video frame.</source><translation>无法转换视频帧。</translation></message>
+  <message><source>Decoder %1 failed: %2 (%3)</source><translation>解码器 %1 出错：%2（%3）</translation></message>
+  <message><source>Decoder %1 produced no video frame</source><translation>解码器 %1 未输出视频帧</translation></message>
+  <message><source>Settings saved. Please reopen AsterViewX to change the language.</source><translation>设置已保存，请重新打开 AsterViewX 以切换语言。</translation></message>
+  <message><source>Unsupported audio input. Check the input format or disable audio.</source><translation>不支持当前音频输入，请检查输入格式或关闭声音。</translation></message>
+  <message><source>Screen capture was interrupted.</source><translation>屏幕采集已中断。</translation></message>
+  <message><source>Screen recording requires macOS 12.3 or newer.</source><translation>录屏需要 macOS 12.3 或更高版本。</translation></message>
+  <message><source>Allow microphone access in System Settings or disable the microphone.</source><translation>请在系统设置中允许访问麦克风，或关闭麦克风录制。</translation></message>
+  <message><source>Start AsterViewX from its app bundle to use the microphone.</source><translation>请从 AsterViewX 应用包启动以使用麦克风。</translation></message>
+  <message><source>Microphone unavailable. Disable the microphone and try again.</source><translation>麦克风不可用，请关闭麦克风录制后重试。</translation></message>
+  <message><source>System audio requires macOS 13. Disable system audio and retry.</source><translation>录制系统声音需要 macOS 13 或更高版本。请关闭系统声音后重试。</translation></message>
+  <message><source>Timed out while enumerating displays.</source><translation>获取显示器列表超时。</translation></message>
+  <message><source>Unable to enumerate displays.</source><translation>无法获取显示器列表。</translation></message>
+  <message><source>The selected display is no longer available.</source><translation>所选显示器已不可用。</translation></message>
+  <message><source>Unable to read the display mode.</source><translation>无法读取显示模式。</translation></message>
+  <message><source>Recording area too small.</source><translation>录制区域太小。</translation></message>
+  <message><source>Unable to start display capture.</source><translation>无法启动屏幕采集。</translation></message>
+  <message><source>System audio unavailable. Disable it and retry.</source><translation>系统声音不可用，请关闭系统声音后重试。</translation></message>
+  <message><source>Timed out starting display capture.</source><translation>启动屏幕采集超时。</translation></message>
+  <message><source>Allow screen recording in System Settings, then try again.</source><translation>请在系统设置中允许屏幕录制后重试。</translation></message>
 </context>
 <context>
   <name>AppSettings</name>
@@ -275,10 +394,10 @@
   <message><source>Press a shortcut</source><translation>按下快捷键</translation></message>
   <message><source>Application settings</source><translation>应用设置</translation></message>
   <message><source>Global shortcuts</source><translation>全局快捷键</translation></message>
-  <message><source>Click a field to set a shortcut. If another app intercepts it, use the keyboard button on the right.</source><translation>点击输入框录入快捷键。若按键被拦截，可用右侧小键盘选键。</translation></message>
+  <message><source>Click a field to set a shortcut or use the keyboard icon.</source><translation>点击输入框录入快捷键，也可以点右侧键盘图标选键。</translation></message>
   <message><source>Screenshot</source><translation>截图</translation></message>
   <message><source>Record screen</source><translation>录屏</translation></message>
-  <message><source>The recording shortcut opens setup. Press it again while recording to stop and save.</source><translation>按录屏快捷键打开录制设置，录制中再按一次即可停止并保存。</translation></message>
+  <message><source>Use the recording shortcut to open setup or stop and save.</source><translation>按录屏快捷键打开录制设置，录制中再按一次即可停止并保存。</translation></message>
   <message><source>Menu bar</source><translation>菜单栏</translation></message>
   <message><source>System tray</source><translation>系统托盘</translation></message>
   <message><source>Keep running when the main window closes</source><translation>关闭主窗口后继续在后台运行</translation></message>
@@ -286,5 +405,55 @@
   <message><source>Restore defaults</source><translation>恢复默认</translation></message>
   <message><source>Cancel</source><translation>取消</translation></message>
   <message><source>Save</source><translation>保存</translation></message>
+  <message><source>Language</source><translation>界面语言</translation></message>
+  <message><source>System default</source><translation>跟随系统</translation></message>
+  <message><source>Language changes take effect on restart.</source><translation>更改语言后，重启应用生效。</translation></message>
+  <message><source>Restarting closes all windows and pinned screenshots.</source><translation>重启将关闭所有窗口和贴图。</translation></message>
+  <message><source>Save and restart</source><translation>保存并重启</translation></message>
+</context>
+<context>
+  <name>ScreenRecordSetupDialog</name>
+  <message><source>MP4</source><translation>MP4</translation></message>
+  <message><source>GIF</source><translation>GIF</translation></message>
+  <message><source>30 fps</source><translation>30 fps</translation></message>
+  <message><source>60 fps</source><translation>60 fps</translation></message>
+  <message><source>Record screen</source><translation>录屏</translation></message>
+  <message><source>Screen recording</source><translation>屏幕录制</translation></message>
+  <message><source>Recording settings</source><translation>录制设置</translation></message>
+  <message><source>Selected area</source><translation>选区录制</translation></message>
+  <message><source>Full screen</source><translation>全屏录制</translation></message>
+  <message><source>Format</source><translation>录制格式</translation></message>
+  <message><source>Audio</source><translation>声音来源</translation></message>
+  <message><source>System audio</source><translation>系统声音</translation></message>
+  <message><source>Microphone</source><translation>麦克风</translation></message>
+  <message><source>The toolbar hides if it overlaps the recording area.
+Ctrl+Alt+Shift+P to pause or resume, Ctrl+Alt+Shift+X to stop.</source><translation>录制区内的工具栏会自动隐藏。
+Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></message>
+  <message><source>Save to</source><translation>保存位置</translation></message>
+  <message><source>Browse…</source><translation>浏览…</translation></message>
+  <message><source>Choose a recording folder</source><translation>选择录屏目录</translation></message>
+  <message><source>Next</source><translation>下一步</translation></message>
+  <message><source>Show mouse pointer</source><translation>显示鼠标指针</translation></message>
+  <message><source>Hide AsterViewX</source><translation>隐藏 AsterViewX</translation></message>
+  <message><source>Show countdown</source><translation>显示倒计时</translation></message>
+  <message><source>Frame rate</source><translation>视频帧率</translation></message>
+  <message><source>Recording folder</source><translation>录屏目录</translation></message>
+  <message><source>Use an absolute path or leave the field blank to use the default folder.</source><translation>请使用绝对路径，或清空后使用默认目录。</translation></message>
+  <message><source>Default screenshot folder</source><translation>默认截图文件夹</translation></message>
+  <message><source>Default recording folder</source><translation>默认录屏文件夹</translation></message>
+  <message><source>10 fps · Silent · Up to 3 min</source><translation>10 fps · 无声 · 最长 3 分钟</translation></message>
+  <message><source>%1 fps · Up to 30 min</source><translation>%1 fps · 最长 30 分钟</translation></message>
+</context>
+<context>
+  <name>VideoEngine</name>
+  <message><source>Unable to initialize libVLC</source><translation>无法初始化 libVLC</translation></message>
+  <message><source>File does not exist: %1</source><translation>文件不存在：%1</translation></message>
+  <message><source>libVLC initialization failed. Check VLC_PLUGIN_PATH.</source><translation>libVLC 初始化失败，请检查 VLC_PLUGIN_PATH。</translation></message>
+  <message><source>Unable to create media</source><translation>无法创建媒体对象</translation></message>
+  <message><source>Unable to create media player</source><translation>无法创建媒体播放器</translation></message>
+  <message><source>Playback failed</source><translation>播放失败</translation></message>
+  <message><source>Off</source><translation>关闭</translation></message>
+  <message><source>Track %1</source><translation>轨道 %1</translation></message>
+  <message><source>libVLC encountered a playback error</source><translation>libVLC 播放出错</translation></message>
 </context>
 </TS>

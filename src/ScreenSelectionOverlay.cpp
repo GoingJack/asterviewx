@@ -142,12 +142,12 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   cancelButton_ = new QPushButton(toolbar_);
   cancelButton_->setIcon(QIcon(":/player-icons/screenshot-close.svg"));
   cancelButton_->setIconSize(QSize(18, 18));
-  cancelButton_->setToolTip(tr("取消 (Esc)"));
+  cancelButton_->setToolTip(tr("Cancel (Esc)"));
   cancelButton_->setFixedSize(30, 30);
   durationLabel_ = new QLabel("00:00 / 30:00", toolbar_);
   actionButton_ = new QPushButton(toolbar_);
   actionButton_->setObjectName("captureAction");
-  pauseButton_ = new QPushButton(tr("暂停"), toolbar_);
+  pauseButton_ = new QPushButton(tr("Pause"), toolbar_);
   pauseButton_->setObjectName("pauseRecording");
   connect(pauseButton_, &QPushButton::clicked, this, [this] { emit pauseRequested(!paused_); });
   layout->addWidget(cancelButton_);
@@ -456,7 +456,7 @@ void ScreenSelectionOverlay::setPaused(bool paused) {
   else
     duration_.restart();
   paused_ = paused;
-  pauseButton_->setText(paused ? tr("继续") : tr("暂停"));
+  pauseButton_->setText(paused ? tr("Resume") : tr("Pause"));
   updateToolbar();
 }
 
@@ -941,17 +941,18 @@ void ScreenSelectionOverlay::completeCountdown() {
     const bool canPause = pauseShortcut_->setSequence(QKeySequence("Ctrl+Alt+Shift+P"));
     const bool canStop = stopShortcut_->setSequence(QKeySequence("Ctrl+Alt+Shift+X"));
     if (hideToolbar_ && !(canPause && canStop)) {
-      QMessageBox::information(this, tr("录屏快捷键"),
-                               tr("录屏快捷键已被占用。请释放 Ctrl+Alt+Shift+P 和 "
-                                  "Ctrl+Alt+Shift+X，或缩小录制区域以显示控制栏。"));
+      QMessageBox::information(this, tr("Recording shortcuts"),
+                               tr("Recording shortcuts are in use. Free Ctrl+Alt+Shift+P and "
+                                  "Ctrl+Alt+Shift+X or select a smaller area to keep the toolbar visible."));
       cancel();
       return;
     }
 #ifdef Q_OS_WIN
     if (hideToolbar_) {
       const auto choice = QMessageBox::information(
-          this, tr("录屏快捷键"),
-          tr("当前系统需要隐藏控制栏。用 Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。"),
+          this, tr("Recording shortcuts"),
+          tr("The recording toolbar will be hidden. Press Ctrl+Alt+Shift+P to "
+             "pause or resume and Ctrl+Alt+Shift+X to stop."),
           QMessageBox::Ok | QMessageBox::Cancel);
       if (choice != QMessageBox::Ok) {
         cancel();

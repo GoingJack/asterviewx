@@ -332,6 +332,28 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   font-size: 13px;
 }
 #appSettings QFrame#rule { background: #363d50; }
+#appSettings QFrame#languageChoices {
+  background: #121622;
+  border: 1px solid #353e54;
+  border-radius: 11px;
+}
+#appSettings #languageChoices QPushButton {
+  color: #c4cde2;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  min-height: 34px;
+  padding: 0 8px;
+}
+#appSettings #languageChoices QPushButton:hover { color: white; background: #252d42; }
+#appSettings #languageChoices QPushButton:checked {
+  color: white;
+  background: #364b9d;
+  border-color: #728aff;
+}
+#appSettings #languageChoices QPushButton:checked:hover { background: #4057b1; }
+#appSettings #languageChoices QPushButton:focus { border-color: #b8c6ff; }
+#appSettings #languageChoices QPushButton:disabled { color: #79859e; }
 #appSettings QPushButton[choice="true"] { padding: 0; }
 #appSettings QPushButton[choice="true"]:checked {
   background: #354a9b;
@@ -340,7 +362,7 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
 }
 #appSettings QPushButton[choice="true"]:checked:hover { background: #435ab3; }
 #appSettings QCheckBox:disabled { color: #9299ac; }
-#appSettings QPushButton#resetSettings { color: #bdcaff; background: transparent; border-color: transparent; }
+#appSettings QPushButton#resetSettings { color: #bdcaff; background: transparent; border-color: transparent; padding: 0 6px; }
 #appSettings QPushButton#resetSettings:hover { background: #2b344c; }
 #appSettings QPushButton#resetSettings:focus { border-color: #95a8ff; }
 QFrame#settingsPanel { background: #252b3b; border: 1px solid #49536a; border-radius: 11px; }

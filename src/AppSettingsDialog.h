@@ -4,8 +4,10 @@
 
 #include <QDialog>
 
+class QButtonGroup;
 class QCheckBox;
 class QLabel;
+class QPushButton;
 class ShortcutEdit;
 
 class AppSettingsDialog final : public QDialog {
@@ -13,6 +15,7 @@ class AppSettingsDialog final : public QDialog {
 
  public:
   AppSettingsDialog(AppSettings* settings, bool trayAvailable, QWidget* parent = nullptr);
+  bool restartRequested() const { return restartRequested_; }
 
 #ifdef Q_OS_WIN
  protected:
@@ -27,6 +30,8 @@ class AppSettingsDialog final : public QDialog {
   AppSettings::Preferences editedValues() const;
   void fill(const AppSettings::Preferences& values);
   void captureRegisteredKey(const QKeySequence& key);
+  void updateRestartOption();
+  void saveSettings(bool restart);
   void check();
 
   AppSettings* settings_;
@@ -34,4 +39,8 @@ class AppSettingsDialog final : public QDialog {
   ShortcutEdit* recording_ = nullptr;
   QCheckBox* closeToTray_;
   QLabel* warning_;
+  QButtonGroup* languages_;
+  QLabel* restartHint_;
+  QPushButton* restart_;
+  bool restartRequested_ = false;
 };

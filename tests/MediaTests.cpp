@@ -1,5 +1,6 @@
 #include "AppStartup.h"
 #include "AppSettings.h"
+#include "AppSettingsDialog.h"
 #include <QShortcut>
 #include "GifEncoder.h"
 #include "RecordingWriter.h"
@@ -37,6 +38,7 @@ extern "C" {
 #include <QLineEdit>
 #include <QListView>
 #include <QPushButton>
+#include <QProcess>
 #include <QSettings>
 #include <QSlider>
 #include <QTimer>
@@ -935,6 +937,94 @@ class MediaTests final : public QObject {
     QVERIFY(upgraded.values().screenshot != upgraded.values().recording);
   }
 
+  void languagePreferences() {
+    using Language = AppSettings::Language;
+    QCOMPARE(AppSettings::savedLanguage(), Language::System);
+    QSettings().setValue("application/language", "unknown");
+    QCOMPARE(AppSettings::savedLanguage(), Language::System);
+    QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+F7");
+    QSettings().setValue("screenRecord/key", "Ctrl+Alt+Shift+F8");
+    QWidget owner;
+    AppSettings settings(&owner);
+    const auto initial = AppSettings::activeLanguage();
+    if (AppSettings::resolveLanguage(Language::SimplifiedChinese) == Language::English)
+      QSKIP("No Chinese catalog in this build");
+    auto values = settings.values();
+    for (auto language : {Language::English, Language::SimplifiedChinese}) {
+      values.language = language;
+      QCOMPARE(settings.save(values), QString());
+      QCOMPARE(AppSettings::savedLanguage(), language);
+      QCOMPARE(AppSettings::activeLanguage(), initial);
+      QProcess nextLaunch;
+      nextLaunch.start(QCoreApplication::applicationFilePath(), {"--language-probe", profile_.path()});
+      QVERIFY(nextLaunch.waitForFinished(15000));
+      QCOMPARE(nextLaunch.exitCode(), 0);
+      QCOMPARE(nextLaunch.readAllStandardOutput().trimmed(),
+               language == Language::English ? QByteArray("Open files|Selected area|Language")
+                                             : QStringLiteral("打开文件|选区录制|界面语言").toUtf8());
+    }
+    values.language = Language::System;
+    values.recording = values.screenshot;
+    QVERIFY(!settings.save(values).isEmpty());
+    QCOMPARE(AppSettings::savedLanguage(), Language::SimplifiedChinese);
+    values.recording = settings.values().recording;
+    QCOMPARE(settings.save(values), QString());
+    QCOMPARE(AppSettings::savedLanguage(), Language::System);
+  }
+
+  void languageButtons() {
+    using Language = AppSettings::Language;
+    if (AppSettings::resolveLanguage(Language::SimplifiedChinese) == Language::English)
+      QSKIP("No Chinese catalog in this build");
+    QSettings().setValue("screenshot/key", "Ctrl+Alt+Shift+F7");
+    QSettings().setValue("screenRecord/key", "Ctrl+Alt+Shift+F8");
+    QWidget owner;
+    AppSettings settings(&owner);
+    const bool chinese = AppSettings::activeLanguage() == Language::SimplifiedChinese;
+    const auto target = chinese ? Language::English : Language::SimplifiedChinese;
+    for (const auto* action : {"cancel", "confirm", "saveAndRestart"}) {
+      AppSettingsDialog dialog(&settings, true);
+      auto button = [&](const char* name) { return dialog.findChild<QPushButton*>(name); };
+      auto* other = button(chinese ? "languageEnglish" : "languageChinese");
+      auto* restart = button("saveAndRestart");
+      auto* system = button("languageSystem");
+      QVERIFY(other && restart && system && button("resetSettings") && button("confirm"));
+      dialog.setAttribute(Qt::WA_DontShowOnScreen);
+      dialog.setAttribute(Qt::WA_ShowWithoutActivating);
+      dialog.show();
+      QApplication::processEvents();
+      const auto row = system->geometry();
+      for (const auto* name : {"languageSystem", "languageChinese", "languageEnglish"}) {
+        const auto* option = button(name);
+        QVERIFY(option);
+        QVERIFY(qAbs(option->width() - row.width()) <= 1);
+        QCOMPARE(option->y(), row.y());
+        const int label = option->fontMetrics().horizontalAdvance(option->text());
+        QVERIFY2(option->width() >= label + option->iconSize().width() + 4 + 2 * 16, name);
+      }
+      QCOMPARE(restart->isHidden(), settings.values().language != target);
+      other->click();
+      QApplication::processEvents();
+      QCOMPARE(system->geometry(), row);
+      QVERIFY(other->isChecked() && !other->icon().isNull());
+      QVERIFY(!system->isChecked() && system->icon().isNull());
+      QVERIFY(!restart->isHidden());
+      if (QByteArray(action) == "cancel") {
+        button("resetSettings")->click();
+        QVERIFY(system->isChecked() && !system->icon().isNull());
+        QVERIFY(restart->isHidden());
+        other->click();
+        dialog.reject();
+        QCOMPARE(AppSettings::savedLanguage(), Language::System);
+      } else {
+        button(action)->click();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QCOMPARE(AppSettings::savedLanguage(), target);
+      }
+      QCOMPARE(dialog.restartRequested(), QByteArray(action) == "saveAndRestart");
+    }
+  }
+
 #ifdef Q_OS_WIN
   void globalShortcutTransaction() {
     const QKeySequence a("Ctrl+Alt+Shift+F5"), b("Ctrl+Alt+Shift+F6");
@@ -985,6 +1075,15 @@ class MediaTests final : public QObject {
     QVERIFY(!settings.registered(b));
     for (const auto* local : window.findChildren<QShortcut*>())
       QCOMPARE(local->isEnabled(), local->key() == b);
+    // An unchanged, temporarily unavailable shortcut must not block a language change.
+    auto languageOnly = settings.values();
+    languageOnly.language = AppSettings::Language::English;
+    QCOMPARE(settings.save(languageOnly), QString());
+    QCOMPARE(AppSettings::savedLanguage(), AppSettings::Language::English);
+    QVERIFY(!settings.registered(b));
+    QVERIFY(!settings.startupWarning().isEmpty());
+    languageOnly.recording = languageOnly.screenshot;
+    QVERIFY(!settings.save(languageOnly).isEmpty());
     QVERIFY(occupied.setSequence({}));
     QCOMPARE(settings.save(settings.values()), QString());
     QVERIFY(settings.registered(b));
@@ -1217,6 +1316,19 @@ class MediaTests final : public QObject {
 int main(int argc, char** argv) {
   configureDesktop();
   QApplication app(argc, argv);
+  if (app.arguments().value(1) == "--language-probe") {
+    QCoreApplication::setApplicationName("MediaTests");
+    QCoreApplication::setOrganizationName("AsterViewXTests");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, app.arguments().value(2));
+    configureInterface();
+    const auto text = MainWindow::tr("Open files") + "|" + ScreenRecordSetupDialog::tr("Selected area") +
+                      "|" + AppSettingsDialog::tr("Language");
+    QFile output;
+    if (!output.open(stdout, QIODevice::WriteOnly)) return 1;
+    output.write(text.toUtf8());
+    return 0;
+  }
   configureInterface();
   MediaTests tests;
   return QTest::qExec(&tests, argc, argv);

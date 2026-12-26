@@ -13,10 +13,16 @@ class AppSettings final : public QObject {
   Q_OBJECT
 
  public:
+  enum class Language { System, SimplifiedChinese, English };
+  static Language savedLanguage();
+  static Language resolveLanguage(Language preference);
+  static Language activeLanguage();
+
   struct Preferences {
     QKeySequence screenshot{QStringLiteral("Ctrl+Shift+A")};
     QKeySequence recording{QStringLiteral("Ctrl+Shift+R")};
     bool closeToTray = true;
+    Language language = Language::System;
   };
 
   explicit AppSettings(QWidget* window);

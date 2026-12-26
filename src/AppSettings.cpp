@@ -2,12 +2,23 @@
 
 #include "GlobalShortcut.h"
 
+#include <QLocale>
 #include <QSettings>
 #include <QShortcut>
 #include <QStringList>
 #include <QWidget>
 
 namespace {
+constexpr auto languageKey = "application/language";
+
+QString languageCode(AppSettings::Language language) {
+  switch (language) {
+    case AppSettings::Language::SimplifiedChinese: return QStringLiteral("zh_CN");
+    case AppSettings::Language::English: return QStringLiteral("en");
+    default: return QStringLiteral("system");
+  }
+}
+
 bool reserved(const QKeySequence& key) {
   for (const auto standard : {QKeySequence::New, QKeySequence::Open, QKeySequence::Find, QKeySequence::Save,
                               QKeySequence::SaveAs, QKeySequence::Copy, QKeySequence::Cut,
@@ -28,6 +39,29 @@ QString displayKey(const QKeySequence& key) {
 }
 }  // namespace
 
+AppSettings::Language AppSettings::savedLanguage() {
+  const auto code = QSettings().value(languageKey).toString();
+  for (const auto language : {Language::English, Language::SimplifiedChinese})
+    if (code == languageCode(language)) return language;
+  return Language::System;
+}
+
+AppSettings::Language AppSettings::resolveLanguage(Language preference) {
+#ifdef ASTER_TRANSLATIONS
+  if (preference != Language::System) return preference;
+  if (QLocale::system().language() == QLocale::Chinese) return Language::SimplifiedChinese;
+#else
+  Q_UNUSED(preference)
+#endif
+  return Language::English;
+}
+
+AppSettings::Language AppSettings::activeLanguage() {
+  // Read once at startup. Saving a preference never partially retranslates live widgets.
+  static const auto language = resolveLanguage(savedLanguage());
+  return language;
+}
+
 AppSettings::AppSettings(QWidget* window)
     : QObject(window), screenshot_(new QShortcut(window)), recording_(new QShortcut(window)) {
   for (auto* local : {screenshot_, recording_}) {
@@ -47,6 +81,7 @@ AppSettings::AppSettings(QWidget* window)
   load("screenshot/key", saved.screenshot);
   load("screenRecord/key", saved.recording);
   saved.closeToTray = settings.value("application/closeToTray", saved.closeToTray).toBool();
+  saved.language = savedLanguage();
   startupWarning_ = configure(saved, Mode::Startup);
 }
 
@@ -84,6 +119,12 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   // Stage both keys together. Reusing by key also allows a direct swap. A failed
   // attempt or a live check drops only newly acquired registrations.
   decltype(registrations_) next;
+  // A startup conflict may have left a saved shortcut local-only. An unchanged
+  // pair must not prevent saving a language preference or restarting.
+  const bool keepLocalFallback = mode == Mode::Save && values.screenshot == values_.screenshot &&
+                                 values.recording == values_.recording &&
+                                 (values.language != values_.language ||
+                                  resolveLanguage(values.language) != activeLanguage());
   for (const auto* binding : {&values.screenshot, &values.recording}) {
     const QString name = binding == &values.screenshot ? tr("Screenshot") : tr("Recording");
     const auto& key = *binding;
@@ -100,7 +141,7 @@ QString AppSettings::configure(Preferences values, Mode mode) {
         const auto reason = (occupied ? tr("%1 shortcut %2 is already in use.")
                                       : tr("The system cannot register %1 shortcut %2."))
                                 .arg(name, displayKey(key));
-        if (mode != Mode::Startup)
+        if (mode != Mode::Startup && !keepLocalFallback)
           return reason + " " + tr("Choose another shortcut or release it in the other app.");
         warnings << reason + " " + tr("It works in AsterViewX only.");
         continue;
@@ -117,10 +158,11 @@ QString AppSettings::configure(Preferences values, Mode mode) {
     settings.remove("screenshot/global");
     settings.remove("screenRecord/global");
     settings.setValue("application/closeToTray", values.closeToTray);
+    settings.setValue(languageKey, languageCode(values.language));
     settings.sync();
     if (settings.status() != QSettings::NoError)
       return tr("Could not save settings. Check your profile permissions.");
-    startupWarning_.clear();
+    startupWarning_ = warnings.join('\n');
   }
   values_ = values;
   registrations_.swap(next);
@@ -128,5 +170,5 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   screenshot_->setEnabled(!registered(values.screenshot));
   recording_->setKey(values.recording);
   recording_->setEnabled(!registered(values.recording));
-  return warnings.join('\n');
+  return mode == Mode::Startup ? warnings.join('\n') : QString();
 }

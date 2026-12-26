@@ -225,7 +225,7 @@ void MainWindow::buildWelcomePage() {
   brand->setObjectName("brand");
   welcome->addWidget(brand, 0, Qt::AlignHCenter);
   welcome->addSpacing(6);
-  welcome->addWidget(new QLabel(tr("将视频、图片或文件夹拖到这里"), emptyMediaWidget_),
+  welcome->addWidget(new QLabel(tr("Drop videos, images or folders here"), emptyMediaWidget_),
                      0, Qt::AlignHCenter);
   welcome->addSpacing(30);
   auto* actions = new QHBoxLayout;
@@ -240,13 +240,13 @@ void MainWindow::buildWelcomePage() {
     actions->addWidget(button);
     return button;
   };
-  auto* open = addActionButton(tr("打开文件"), "folder", &MainWindow::openFiles);
+  auto* open = addActionButton(tr("Open files"), "folder", &MainWindow::openFiles);
   open->setObjectName("openMedia");
   open->setToolTip(QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText));
-  homeRecordButton_ = addActionButton(tr("录屏"), "record", &MainWindow::recordScreenArea);
-  addActionButton(tr("截图"), "capture", &MainWindow::takeScreenShot);
-  auto* library = addActionButton(tr("媒体库"), "playlist", &MainWindow::togglePlaylistPanel);
-  library->setToolTip(tr("搜索媒体库 (%1)").arg(
+  homeRecordButton_ = addActionButton(tr("Record screen"), "record", &MainWindow::recordScreenArea);
+  addActionButton(tr("Screenshot"), "capture", &MainWindow::takeScreenShot);
+  auto* library = addActionButton(tr("Library"), "playlist", &MainWindow::togglePlaylistPanel);
+  library->setToolTip(tr("Search library (%1)").arg(
       QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText)));
   actions->addStretch();
   welcome->addLayout(actions);
@@ -376,7 +376,7 @@ void MainWindow::buildUi() {
   playbackRateButton_->setFixedSize(54, 32);
   playbackRateButton_->setFocusPolicy(Qt::TabFocus);
   playbackRateButton_->setCursor(Qt::PointingHandCursor);
-  playbackRateButton_->setToolTip(tr("播放速度"));
+  playbackRateButton_->setToolTip(tr("Playback speed"));
   playbackRateMenu_ = new AppMenu(this);
   playbackRateMenu_->setObjectName("rateMenu");
   auto* rates = new QActionGroup(playbackRateMenu_);
@@ -558,7 +558,7 @@ void MainWindow::connectRecordingSignals() {
   connect(recordButton_, &QPushButton::clicked, this, &MainWindow::recordScreenArea);
   connect(&screenRecorder_, &ScreenRecorderService::recordingStarted, this, [this] {
     if (screenSelectionOverlay_) screenSelectionOverlay_->setRecording(true);
-    homeRecordButton_->setText(tr("停止录屏"));
+    homeRecordButton_->setText(tr("Stop screen recording"));
     recordButton_->setIcon(QIcon(":/player-icons/stop.svg"));
     setControlHint(recordButton_, tr("Stop screen recording"));
   });
@@ -1707,7 +1707,7 @@ void MainWindow::loadSubtitle(const QString& file) {
 void MainWindow::updatePlaybackRateControls() {
   const float rate = engine_.playbackRate();
   playbackRateButton_->setText(tr("%1×").arg(rate));
-  playbackRateButton_->setAccessibleName(tr("播放速度 %1×").arg(rate));
+  playbackRateButton_->setAccessibleName(tr("Playback speed %1×").arg(rate));
   playbackRateMenu_->setTitle(tr("Playback speed · %1×").arg(rate));
   for (auto* action : playbackRateMenu_->actions())
     action->setChecked(qFuzzyCompare(action->data().toFloat(), rate));
@@ -1776,9 +1776,14 @@ void MainWindow::recordScreenArea() {
 
 void MainWindow::openAppSettings() {
   if (QApplication::activeModalWidget() || screenshotStarting_ || screenSelectionOverlay_ ||
-      quitting_ || closeWhenSaved_) return;
+      screenRecorder_.isActive() || quitting_ || closeWhenSaved_) return;
   AppSettingsDialog dialog(settings_, trayAvailable(), isVisible() && !isMinimized() ? this : nullptr);
-  if (dialog.exec() == QDialog::Accepted) updateTray();
+  if (dialog.exec() != QDialog::Accepted) return;
+  updateTray();
+  if (!dialog.restartRequested()) return;
+  restartRequested_ = true;
+  quitting_ = true;  // Bypass close-to-tray and save the current playback position.
+  close();
 }
 
 void MainWindow::takeScreenShot() {
@@ -1863,7 +1868,7 @@ void MainWindow::stopScreenRecording() {
 void MainWindow::restoreRecordingControls() {
   destroyScreenSelectionOverlay();
   homeRecordButton_->setEnabled(true);
-  homeRecordButton_->setText(tr("录屏"));
+  homeRecordButton_->setText(tr("Record screen"));
   recordButton_->setEnabled(true);
   recordButton_->setIcon(QIcon(":/player-icons/record.svg"));
   setControlHint(recordButton_, tr("Record screen"));
