@@ -198,7 +198,16 @@ list_bad_dependencies() {
   find "$output_app/Contents/MacOS" "$frameworks_dir" "$plugins_dir" -type f | \
   while IFS= read -r binary; do
     is_macho "$binary" || continue
-    otool -L "$binary" | awk '/^[[:space:]]/{print $1}' | while IFS= read -r dependency; do
+    # otool -L also lists the file's own install ID (often .libs/... for
+    # VLC modules). Only load commands refer to files needed at runtime.
+    otool -l "$binary" | awk '
+      $1 == "cmd" { load = $2 ~ /^LC_(LOAD|LOAD_WEAK|REEXPORT|LOAD_UPWARD|LAZY_LOAD)_DYLIB$/ }
+      load && $1 == "name" {
+        sub(/^[[:space:]]*name /, "")
+        sub(/ \(offset [0-9]+\)$/, "")
+        print
+      }
+    ' | while IFS= read -r dependency; do
       case "$dependency" in
         /System/*|/usr/lib/*) continue ;;
         @rpath/*) target="$frameworks_dir/${dependency#@rpath/}" ;;
