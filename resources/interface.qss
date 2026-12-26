@@ -236,6 +236,7 @@ QWidget#welcome QPushButton:focus { border-color: #a2b7ff; }
   min-height: 32px;
 }
 #playlistPanel QScrollBar::handle:vertical:hover { background: #626c86; }
+#playlistPanel QScrollBar::handle:vertical:disabled { background: transparent; }
 #playlistPanel QScrollBar::add-line:vertical, #playlistPanel QScrollBar::sub-line:vertical {
   height: 0;
 }

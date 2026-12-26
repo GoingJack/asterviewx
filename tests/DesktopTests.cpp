@@ -22,6 +22,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QSlider>
+#include <QScrollBar>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QClipboard>
@@ -40,6 +41,8 @@
 #include <QStorageInfo>
 #include <QMessageBox>
 #include <QTimer>
+#include <QToolButton>
+#include <QTreeView>
 #include <QMimeData>
 #include <QUrl>
 #include "ScreenCaptureSource.h"
@@ -233,6 +236,108 @@ class DesktopTests final : public QObject {
     restored.show();
     QTRY_VERIFY(restored.playlistPanel_->isVisible());
     QVERIFY(restored.videoStack_->width() >= restored.collapsedMinimumWidth_);
+  }
+
+  void librarySearchWidth_data() {
+    QTest::addColumn<bool>("images");
+    QTest::addColumn<bool>("folders");
+    QTest::newRow("images") << true << false;
+    QTest::newRow("videos") << false << false;
+    QTest::newRow("folders") << true << true;
+  }
+
+  void librarySearchWidth() {
+    QFETCH(bool, images);
+    QFETCH(bool, folders);
+    const QString source = images ? QStringLiteral(":/player-icons/app-mark.png")
+        : QDir(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA")).filePath("蓝色.mp4");
+    if (!images && !QFileInfo::exists(source)) QSKIP("Requires video fixtures");
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const auto suffix = QFileInfo(source).suffix();
+    QStringList files;
+    for (int i = 0; i < 24; ++i) {
+      const auto path = folder.filePath(QString("sample-%1.%2").arg(i).arg(suffix));
+      QVERIFY(QFile::copy(source, path));
+      files << path;
+    }
+
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.togglePlaylistPanel();
+    auto* panel = window.playlistPanel_;
+    auto* search = panel->findChild<QLineEdit*>("mediaSearch");
+    auto* sort = panel->findChild<QComboBox*>("mediaSort");
+    auto* empty = panel->findChild<QLabel*>("emptyLibrary");
+    QVERIFY(search && sort && empty);
+    auto* model = images ? window.imageModel_ : window.playlistModel_;
+    model->addFiles(files, false, images);
+    window.activateList(images);
+    QAbstractItemView* view = panel->view();
+    if (folders) {
+      for (auto* tab : panel->findChildren<QPushButton*>("browseTab")) {
+        if (tab->text() == PlaylistPanel::tr("Folders")) tab->click();
+      }
+      view = panel->findChild<QTreeView*>();
+    }
+    QVERIFY(view && view->isVisible());
+    auto* bar = view->verticalScrollBar();
+    QTRY_COMPARE(panel->browseCount(), 24);
+    const auto geometry = [&] {
+      return QList<QRect>{panel->geometry(), window.videoStack_->geometry(), search->geometry(),
+                          sort->geometry(), view->viewport()->geometry()};
+    };
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    for (int width : {1220, window.minimumWidth()}) {
+      window.resize(width, 660);
+      panel->focusSearch();
+      QTRY_VERIFY(bar->isEnabled() && bar->maximum() > 0);
+      QTest::qWait(100);
+      const auto initial = geometry();
+      QTest::keyClicks(search, "sample");
+      QTest::qWait(200);  // Allow the clear button to appear and the layout to settle.
+      QCOMPARE(panel->browseCount(), 24);
+      QCOMPARE(geometry(), initial);
+      if (images && !folders && width == 1220 && !screenshots.isEmpty())
+        QVERIFY(panel->grab().save(QDir(screenshots).filePath("search-many.png")));
+
+      QTest::keyClicks(search, "-0");
+      QTRY_COMPARE(panel->browseCount(), 1);
+      QTRY_VERIFY(!bar->isEnabled());
+      QCOMPARE(geometry(), initial);
+      if (images && !folders && width == 1220 && !screenshots.isEmpty())
+        QVERIFY(panel->grab().save(QDir(screenshots).filePath("search-one.png")));
+
+      QTest::keyClicks(search, "zzz");
+      QTRY_VERIFY(empty->isVisible());
+      QCOMPARE(geometry(), initial);
+      QToolButton* clear = nullptr;
+      for (auto* button : search->findChildren<QToolButton*>()) {
+        if (button->isVisible() && button->geometry().center().x() > search->width() / 2)
+          clear = button;
+      }
+      QVERIFY(clear);
+      QTest::mouseClick(clear, Qt::LeftButton);
+      QTRY_VERIFY(search->text().isEmpty());
+      QTRY_VERIFY(view->isVisible() && bar->isEnabled());
+      QTest::qWait(200);
+      QCOMPARE(panel->browseCount(), 24);
+      QCOMPARE(geometry(), initial);
+      QTest::keyClick(search, Qt::Key_S);
+      QCoreApplication::processEvents();
+      QCOMPARE(geometry(), initial);
+      QTest::keyClick(search, Qt::Key_Backspace);
+      QVERIFY(search->text().isEmpty());
+      QCoreApplication::processEvents();
+      QCOMPARE(geometry(), initial);
+      search->setText("未匹配");
+      QTRY_VERIFY(empty->isVisible());
+      QTest::keyClick(search, Qt::Key_Escape);
+      QTRY_VERIFY(view->isVisible() && bar->isEnabled());
+      QCOMPARE(geometry(), initial);
+    }
   }
 
   void recordingLayout() {

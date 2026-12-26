@@ -65,6 +65,7 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 可在下面的倍速测试命令中追加界面用例名。这些用例均使用临时配置。
 
 - `libraryLayout` 检查拖放提示、长文件名、搜索空状态和侧栏恢复。
+- `librarySearchWidth` 在常规和最窄窗口下检查图片、视频和文件夹搜索。输入、筛选到一条或零条结果、点击清除、按退格或 Esc 时，侧栏、播放区、搜索框、排序框和列表内容区的位置与大小都应保持不变。
 - `captureShortcutSettings` 检查快捷键、保留键、应用内回退与重启恢复，也检查关闭到托盘默认启用、手动禁用后重启仍生效。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖旧版未勾选全局的配置自动注册、两组快捷键互换、保存失败回退、启动冲突和重试。
 - `settingsLayout` 检查设置入口、键盘与鼠标选键、错误提示、恢复默认和取消操作。`systemTray` 检查默认关闭到托盘、还原窗口、从托盘打开设置、暂停继续，以及退出前完成合成录屏并解码。桌面没有系统托盘时后者会跳过。
 - Windows 交互测试 `globalShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并单独运行。待独立测试窗口出现后，依次按 `Ctrl+Shift+A`、`Ctrl+Shift+R`，等设置页自动关闭并开始合成录屏后再按一次 `Ctrl+Shift+R`。检查后台已进入截图流程、录屏设置可用、停止后 MP4 可解码。该测试不读取桌面或声音设备。

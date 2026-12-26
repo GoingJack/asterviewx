@@ -353,6 +353,12 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
 
 }  // namespace
 
+QSize PlaylistPanel::sizeHint() const {
+  // QLineEdit adds its clear button to its preferred width while typing.
+  // Keep the divider in place, but still accommodate wider translated controls.
+  return {qMax(310, minimumSizeHint().width()), QWidget::sizeHint().height()};
+}
+
 PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
     : QWidget(parent), model_(model) {
   setObjectName("playlistPanel");
@@ -450,6 +456,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setContextMenuPolicy(Qt::CustomContextMenu);
   view_->setMouseTracking(true);
   view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  view_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
   view_->setWrapping(false);
   view_->setUniformItemSizes(true);
   view_->setLayoutMode(QListView::Batched);
@@ -466,6 +473,13 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   folderTree_->setAnimated(false);
   folderTree_->setContextMenuPolicy(Qt::CustomContextMenu);
   folderTree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  folderTree_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+  // Keep row text and favorites aligned as filtering removes the need to scroll.
+  for (auto* bar : {view_->verticalScrollBar(), folderTree_->verticalScrollBar()}) {
+    const auto sync = [bar](int low, int high) { bar->setEnabled(low < high); };
+    connect(bar, &QScrollBar::rangeChanged, bar, sync);
+    sync(bar->minimum(), bar->maximum());
+  }
   browserStack_ = new QStackedWidget(this);
   browserStack_->addWidget(view_);
   browserStack_->addWidget(folderTree_);

@@ -24,6 +24,7 @@ class PlaylistPanel final : public QWidget {
 
  public:
   explicit PlaylistPanel(PlaylistModel* model, QWidget* parent = nullptr);
+  QSize sizeHint() const override;
   QListView* view() const;
   void setModel(PlaylistModel* model);
   void setImageListActive(bool active);
