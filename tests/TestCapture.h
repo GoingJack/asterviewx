@@ -10,7 +10,7 @@
 class TestCapture final : public ScreenCaptureSource {
  public:
   enum Mode { Static, Motion, Stall, Sync, Fail };
-  explicit TestCapture(Mode mode) : mode_(mode) {}
+  explicit TestCapture(Mode mode, QSize size = {320, 180}) : mode_(mode), size_(size) {}
 
   QString open() override {
     start_ = captureTimeUs();
@@ -23,11 +23,11 @@ class TestCapture final : public ScreenCaptureSource {
     if (mode_ == Fail && time > 300000) return QStringLiteral("Simulated device failure");
     if (mode_ == Static && sent_) return {};
     sent_ = true;
-    image = QImage(320, 180, QImage::Format_RGB32);
+    image = QImage(size_, QImage::Format_RGB32);
     image.fill(mode_ == Static ? Qt::green : Qt::black);
     if (mode_ == Motion || mode_ == Stall) {
-      const int x = int(time / 6000) % 320;
-      for (int y = 20; y < 160; ++y) image.setPixel(x, y, qRgb(245, 210, 50));
+      const int x = int(time / 6000) % size_.width();
+      for (int y = 20; y < size_.height() - 20; ++y) image.setPixel(x, y, qRgb(245, 210, 50));
     }
     if (mode_ == Sync) {
       const qint64 index = time % 5000000;
@@ -57,6 +57,7 @@ class TestCapture final : public ScreenCaptureSource {
 
  private:
   Mode mode_;
+  QSize size_;
   qint64 start_ = 0, mic_ = 0, system_ = 0;
   bool sent_ = false;
   int polls_ = 0;

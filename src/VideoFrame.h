@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QByteArray>
 #include <QMetaType>
 #include <QImage>
 #include <QSize>
@@ -11,25 +10,18 @@
 #include <memory>
 
 struct VideoFrame {
+  struct PlaneDeleter {
+    void operator()(std::uint8_t* data) const;
+  };
   std::uint64_t generation = 0;
   qint64 presentationUs = -1;
   QSize size;
   QImage toImage() const;
-  std::array<QByteArray, 3> planes;
+  std::array<std::unique_ptr<std::uint8_t[], PlaneDeleter>, 3> planes;
   std::array<unsigned, 3> pitches{};
   std::array<unsigned, 3> lines{};
 
-  void allocate(unsigned width,
-                unsigned height,
-                const unsigned* sourcePitches,
-                const unsigned* sourceLines) {
-    size = QSize(static_cast<int>(width), static_cast<int>(height));
-    for (int i = 0; i < 3; ++i) {
-      pitches[i] = sourcePitches[i];
-      lines[i] = sourceLines[i];
-      planes[i].resize(static_cast<int>(pitches[i] * lines[i]));
-    }
-  }
+  bool allocate(unsigned width, unsigned height);
 };
 
 using VideoFramePtr = std::shared_ptr<const VideoFrame>;

@@ -36,10 +36,6 @@ qint64 monotonicMs() {
       std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-unsigned alignTo(unsigned value, unsigned alignment) {
-  return (value + alignment - 1) & ~(alignment - 1);
-}
-
 const char* const kVlcArguments[] = {
     "-I", "dummy", "--no-osd", "--no-stats", "--ignore-config",
     "--no-video-title-show", "--no-snapshot-preview", "--disable-screensaver",
@@ -375,15 +371,15 @@ void* VideoEngine::lockFrame(void** planes) {
     if (framePool_.empty()) return nullptr;
     auto frame = std::make_shared<VideoFrame>();
     frame->generation = frameGeneration_;
-    frame->allocate(framePool_.front()->size.width(), framePool_.front()->size.height(),
-                    framePool_.front()->pitches.data(), framePool_.front()->lines.data());
+    const QSize size = framePool_.front()->size;
+    if (!frame->allocate(size.width(), size.height())) return nullptr;
     framePool_.push_back(frame);
     iterator = std::prev(framePool_.end());
   }
 
   VideoFrame* frame = iterator->get();
   inFlightFrames_.insert(frame);
-  for (int i = 0; i < 3; ++i) planes[i] = frame->planes[i].data();
+  for (int i = 0; i < 3; ++i) planes[i] = frame->planes[i].get();
   return frame;
 }
 
@@ -473,22 +469,21 @@ unsigned VideoEngine::configureFormat(char* chroma,
   // one pixel rather than allowing the U/V plane to be one row or column short.
   *width += *width & 1U;
   *height += *height & 1U;
-  pitches[0] = alignTo(*width, 8);
-  pitches[1] = alignTo(*width / 2, 8);
-  pitches[2] = pitches[1];
-  lines[0] = *height;
-  lines[1] = *height / 2;
-  lines[2] = lines[1];
-
   std::lock_guard<std::mutex> lock(frameMutex_);
   framePool_.clear();
   inFlightFrames_.clear();
   for (int i = 0; i < 3; ++i) {
     auto frame = std::make_shared<VideoFrame>();
     frame->generation = frameGeneration_;
-    frame->allocate(*width, *height, pitches, lines);
+    if (!frame->allocate(*width, *height)) {
+      framePool_.clear();
+      return 0;
+    }
     framePool_.push_back(std::move(frame));
   }
+  const auto& layout = *framePool_.front();
+  std::copy(layout.pitches.begin(), layout.pitches.end(), pitches);
+  std::copy(layout.lines.begin(), layout.lines.end(), lines);
   return 3;
 }
 

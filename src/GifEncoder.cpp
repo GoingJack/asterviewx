@@ -155,8 +155,8 @@ bool GifEncoder::appendBgraFrame(const unsigned char* data, int bytesPerLine, qi
     impl_->setError(QObject::tr("Unable to update a GIF frame: %1").arg(ffmpegError(result)));
     return false;
   }
-  const uint8_t* input[] = {data};
-  const int stride[] = {bytesPerLine};
+  const uint8_t* input[4] = {data};
+  const int stride[4] = {bytesPerLine};
   if (sws_scale(impl_->scaler, input, stride, 0, impl_->codec->height, impl_->frame->data,
                 impl_->frame->linesize) != impl_->codec->height) {
     impl_->setError(QObject::tr("Unable to convert a GIF frame."));

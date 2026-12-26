@@ -40,10 +40,8 @@ int displayQuarterTurnsClockwise(const AVStream* stream) {
   return 0;
 }
 
-void rotatePlane(const QByteArray& source, int sourceStride, int sourceWidth, int sourceHeight,
-                 QByteArray* destination, int destinationStride, int turnsClockwise) {
-  const auto* input = reinterpret_cast<const unsigned char*>(source.constData());
-  auto* output = reinterpret_cast<unsigned char*>(destination->data());
+void rotatePlane(const uint8_t* input, int sourceStride, int sourceWidth, int sourceHeight,
+                 uint8_t* output, int destinationStride, int turnsClockwise) {
   for (int y = 0; y < sourceHeight; ++y) {
     for (int x = 0; x < sourceWidth; ++x) {
       int destinationX = x;
@@ -68,18 +66,14 @@ VideoFramePtr rotateFrame(const std::shared_ptr<VideoFrame>& source, int turnsCl
   const bool swapsDimensions = turnsClockwise % 2 != 0;
   const int width = swapsDimensions ? source->size.height() : source->size.width();
   const int height = swapsDimensions ? source->size.width() : source->size.height();
-  const unsigned pitches[] = {static_cast<unsigned>(width), static_cast<unsigned>(width / 2),
-                              static_cast<unsigned>(width / 2)};
-  const unsigned lines[] = {static_cast<unsigned>(height), static_cast<unsigned>(height / 2),
-                            static_cast<unsigned>(height / 2)};
   auto destination = std::make_shared<VideoFrame>();
-  destination->allocate(width, height, pitches, lines);
+  if (!destination->allocate(width, height)) return {};
   destination->presentationUs = source->presentationUs;
   for (int plane = 0; plane < 3; ++plane) {
     const int divisor = plane == 0 ? 1 : 2;
-    rotatePlane(source->planes[plane], static_cast<int>(source->pitches[plane]),
+    rotatePlane(source->planes[plane].get(), static_cast<int>(source->pitches[plane]),
                 source->size.width() / divisor, source->size.height() / divisor,
-                &destination->planes[plane], static_cast<int>(destination->pitches[plane]),
+                destination->planes[plane].get(), static_cast<int>(destination->pitches[plane]),
                 turnsClockwise);
   }
   return std::const_pointer_cast<const VideoFrame>(destination);
@@ -225,17 +219,17 @@ VideoFramePtr VideoPreviewLoader::decode(const QString& path, qint64 timeUs, int
                        width, height, AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!scaler) return {};
     auto frame = std::make_shared<VideoFrame>();
-    const unsigned pitches[] = {static_cast<unsigned>(width), static_cast<unsigned>(width / 2),
-                                static_cast<unsigned>(width / 2)};
-    const unsigned lines[] = {static_cast<unsigned>(height), static_cast<unsigned>(height / 2),
-                              static_cast<unsigned>(height / 2)};
-    frame->allocate(width, height, pitches, lines);
+    if (!frame->allocate(width, height)) return {};
     frame->presentationUs = std::max<qint64>(0, timestampUs(source));
-    uint8_t* output[] = {reinterpret_cast<uint8_t*>(frame->planes[0].data()),
-                         reinterpret_cast<uint8_t*>(frame->planes[1].data()),
-                         reinterpret_cast<uint8_t*>(frame->planes[2].data())};
-    const int outputLines[] = {width, width / 2, width / 2};
-    sws_scale(scaler, source->data, source->linesize, 0, source->height, output, outputLines);
+    uint8_t* output[4]{};
+    int outputLines[4]{};
+    for (int i = 0; i < 3; ++i) {
+      output[i] = frame->planes[i].get();
+      outputLines[i] = int(frame->pitches[i]);
+    }
+    if (sws_scale(scaler, source->data, source->linesize, 0, source->height, output, outputLines) !=
+        height)
+      return {};
     return rotateFrame(frame, quarterTurnsClockwise);
   };
 

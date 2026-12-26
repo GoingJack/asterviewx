@@ -205,7 +205,7 @@ void YuvOpenGLWidget::uploadPlane(int index, const VideoFrame& frame) {
   const int rowBytes = size.width();
   const int sourceStride = static_cast<int>(frame.pitches[index]);
   const int rows = size.height();
-  const char* pixels = frame.planes[index].constData();
+  const auto* pixels = reinterpret_cast<const char*>(frame.planes[index].get());
   // I420 planes are allowed to have padding at the end of every row.  Using
   // GL_UNPACK_ROW_LENGTH works on most drivers, but a few macOS/Intel paths
   // still sample that padding at the bottom edge, which appears as a coloured

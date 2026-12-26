@@ -201,8 +201,8 @@ struct RecordingWriter::Impl {
     }
     AVFrame* frame = video.frame;
     if (av_frame_make_writable(frame) < 0) return fail(QObject::tr("Video buffer unavailable."));
-    const uint8_t* planes[] = {image.constBits()};
-    const int strides[] = {static_cast<int>(image.bytesPerLine())};
+    const uint8_t* planes[4] = {image.constBits()};
+    const int strides[4] = {static_cast<int>(image.bytesPerLine())};
     if (sws_scale(scaler, planes, strides, 0, size.height(), frame->data, frame->linesize) !=
         size.height())
       return fail(QObject::tr("Unable to convert the screen frame."));

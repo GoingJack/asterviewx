@@ -2,6 +2,7 @@
 #include "GifEncoder.h"
 #include "RecordingWriter.h"
 #include "TestCapture.h"
+#include "ThumbnailLoader.h"
 #include "ScreenshotEditor.h"
 #include "ScreenRecordSetupDialog.h"
 #include "ScreenRecordRadioButton.h"
@@ -916,6 +917,43 @@ class MediaTests final : public QObject {
     QVERIFY(!recorder.isActive());
     const int count = QImageReader(path).imageCount();
     QVERIFY2(count >= 5 && count <= 9, qPrintable(QString::number(count)));
+  }
+
+  void recordingPreviewAfterStop() {
+    QTemporaryDir directory;
+    const QSize size(1394, 952);
+    const auto path = directory.filePath("crop.mp4");
+    QSettings().setValue("player/autoPlay", true);
+    MainWindow window;
+    QSignalSpy ready(&window.engine_, &VideoEngine::firstFrame);
+    auto& recorder = window.screenRecorder_;
+    QSignalSpy started(&recorder, &ScreenRecorderService::recordingStarted);
+    QSignalSpy finished(&recorder, &ScreenRecorderService::recordingFinished);
+    ScreenRecordOptions options;
+    options.systemAudio = options.microphone = true;
+    QVERIFY(recorder.startSource(std::make_unique<TestCapture>(TestCapture::Sync, size), path,
+                                 options));
+    QTRY_COMPARE_WITH_TIMEOUT(started.count(), 1, 5000);
+    QTest::qWait(480);
+    recorder.stop();
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 6000);
+    QCOMPARE(window.playlistModel_->files(), QStringList{path});
+
+    // This crop produces a 122-pixel thumbnail. A tightly packed RGB32
+    // target allowed swscale to write 24 bytes past its last scanline.
+    ThumbnailLoader loader;
+    QSignalSpy thumbnails(&loader, &ThumbnailLoader::thumbnailReady);
+    loader.request(path);
+    QTRY_COMPARE_WITH_TIMEOUT(thumbnails.count(), 1, 5000);
+    const auto image = thumbnails.first().at(1).value<QImage>();
+    QCOMPARE(image.size(), QSize(122, 84));
+    QVERIFY(image.bytesPerLine() >= 128 * 4);
+    QVERIFY(image.pixelColor(121, 83).red() < 25);
+    QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 5000);
+    const auto frame = VideoPreviewLoader::decode(path, 0, 0, {}, nullptr);
+    QVERIFY(frame);
+    QCOMPARE(frame->size, size);
+    QCOMPARE(frame->toImage().size(), size);
   }
 
   void recordingDimensions_data() {
