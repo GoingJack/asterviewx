@@ -16,7 +16,7 @@ class AppSettings final : public QObject {
   struct Preferences {
     QKeySequence screenshot{QStringLiteral("Ctrl+Shift+A")};
     QKeySequence recording{QStringLiteral("Ctrl+Shift+R")};
-    bool closeToTray = false;
+    bool closeToTray = true;
   };
 
   explicit AppSettings(QWidget* window);

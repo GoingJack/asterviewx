@@ -46,7 +46,7 @@ AppSettings::AppSettings(QWidget* window)
   };
   load("screenshot/key", saved.screenshot);
   load("screenRecord/key", saved.recording);
-  saved.closeToTray = settings.value("application/closeToTray", false).toBool();
+  saved.closeToTray = settings.value("application/closeToTray", saved.closeToTray).toBool();
   startupWarning_ = configure(saved, Mode::Startup);
 }
 

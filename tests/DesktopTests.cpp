@@ -301,6 +301,7 @@ class DesktopTests final : public QObject {
     auto* save = dialog.findChild<QPushButton*>("confirm");
     auto* reset = dialog.findChild<QPushButton*>("resetSettings");
     QVERIFY(shot && record && close && message && save && reset);
+    QVERIFY(close->isChecked());
     QVERIFY(!message->isVisible());
     QVERIFY(dialog.width() <= 600 && dialog.height() <= 500);
     QCOMPARE(shot->width(), record->width());
@@ -315,7 +316,10 @@ class DesktopTests final : public QObject {
     QTest::keyClick(record, Qt::Key_F, Qt::ControlModifier);
     QVERIFY(message->isVisible());
     QCOMPARE(window.settings_->values().recording, QKeySequence("Ctrl+Shift+R"));
+    close->click();
+    QVERIFY(!close->isChecked());
     reset->click();
+    QVERIFY(close->isChecked());
     QTRY_VERIFY(!message->isVisible());
     auto* choose = record->findChild<QAction*>("chooseKeys");
     QVERIFY(choose);
@@ -342,7 +346,6 @@ class DesktopTests final : public QObject {
     GlobalShortcut owner;
     QVERIFY(owner.setSequence(QKeySequence("Ctrl+Shift+Alt+F3")));
     QTest::keyClick(record, Qt::Key_F3, Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier);
-    close->click();
     QTRY_VERIFY(message->isVisible());
     QVERIFY(message->text().contains("F3"));
     save->click();
@@ -442,9 +445,8 @@ class DesktopTests final : public QObject {
     QVERIFY(!window.tray_->icon().isNull());
     auto* menu = window.tray_->contextMenu();
     QVERIFY(menu);
-    auto preferences = window.settings_->values();
-    preferences.closeToTray = true;
-    QVERIFY(window.settings_->save(preferences).isEmpty());
+    QVERIFY(!QSettings().contains("application/closeToTray"));
+    QVERIFY(window.settings_->values().closeToTray);
     QSignalSpy exit(&window, &MainWindow::exitRequested);
     QVERIFY(!window.close());
     QVERIFY(!window.isVisible() && window.trayAvailable());

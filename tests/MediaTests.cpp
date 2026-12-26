@@ -876,7 +876,7 @@ class MediaTests final : public QObject {
     auto values = settings.values();
     QCOMPARE(values.screenshot, QKeySequence("Ctrl+Shift+A"));
     QCOMPARE(values.recording, QKeySequence("Ctrl+Shift+R"));
-    QVERIFY(!values.closeToTray);
+    QVERIFY(values.closeToTray);
     for (const char* invalid : {"Ctrl+Shift+A", "Ctrl+T", "Ctrl+Alt+Shift+P", "Ctrl+Alt+Shift+X",
                                 "Ctrl+O", "Ctrl+F", "Ctrl+C", "F11", "Alt+F4", "A",
                                 "Ctrl+A,Ctrl+B", ""}) {
@@ -887,13 +887,13 @@ class MediaTests final : public QObject {
     QVERIFY(!QSettings().contains("screenRecord/key"));
     values.screenshot = QKeySequence("Ctrl+Alt+Shift+F7");
     values.recording = QKeySequence("Ctrl+Alt+Shift+F8");
-    values.closeToTray = true;
+    values.closeToTray = false;
     QCOMPARE(settings.save(values), QString());
     // Another instance owns the keys. An unregistered action still has a local fallback.
     QWidget second;
     AppSettings restored(&second);
     QCOMPARE(restored.values().recording, values.recording);
-    QVERIFY(restored.values().closeToTray);
+    QVERIFY(!restored.values().closeToTray);
     QSignalSpy recording(&restored, &AppSettings::recordingRequested);
     for (auto* shortcut : second.findChildren<QShortcut*>()) {
       if (shortcut->key() == values.recording && shortcut->isEnabled()) emit shortcut->activated();
