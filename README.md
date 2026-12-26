@@ -2,29 +2,62 @@
 
 # AsterViewX
 
-跨平台桌面媒体播放器，集本地视频播放、图片浏览、截图标注和录屏于一体。基于 C++17、Qt、libVLC 和 FFmpeg 构建。
+**简体中文** · [English](README.en.md)
 
-[下载最新版本](https://github.com/GoingJack/asterviewx/releases/latest) · [使用指南](docs/USAGE.md) · [构建与发布](docs/BUILD.md) · [测试记录](TESTING.md) · [开发计划](ROADMAP.md)
+[![最新版本](https://img.shields.io/github/v/release/GoingJack/asterviewx?label=release&color=5262ea)](https://github.com/GoingJack/asterviewx/releases/latest)
+[![构建状态](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml/badge.svg)](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml)
 
-## 主要功能
+AsterViewX 是一款适用于 Windows、macOS 和 Linux 的本地媒体播放器。你可以逐帧查看视频，在多个窗口中对比画面，或直接截图标注、录制屏幕。
 
-- **播放与浏览**　支持逐帧定位、倍速播放、音轨与字幕切换，可在多个独立窗口中对比视频或图片。
-- **媒体库**　拖入文件或文件夹即可导入，支持搜索、收藏、分组和断点续播。
-- **截图**　自动识别窗口和控件，也可手动框选。支持标注、马赛克、取色和置顶贴图。
-- **录屏**　录制全屏或选区，导出 MP4 或 GIF。MP4 支持系统声音与麦克风混音。
+[下载安装](#下载安装) · [常用快捷键](#常用快捷键) · [使用指南](docs/USAGE.md) · [从源码构建](docs/BUILD.md) · [反馈问题](https://github.com/GoingJack/asterviewx/issues)
 
-## 安装
+![AsterViewX 暂停在视频的 01:23，右侧媒体库显示缩略图、时长和收藏状态](docs/images/player-zh.png)
 
-从 [Releases](https://github.com/GoingJack/asterviewx/releases) 下载对应平台的文件。
+## 下载安装
 
-| 平台 | 安装方式 |
-| --- | --- |
-| Windows x64 | 解压 [AsterViewX-windows-x64.zip](https://github.com/GoingJack/asterviewx/releases/latest/download/AsterViewX-windows-x64.zip)，保留完整目录，运行 `asterviewx.exe`。 |
-| macOS 13+ · Apple Silicon | 解压 [AsterViewX-macos-arm64.zip](https://github.com/GoingJack/asterviewx/releases/latest/download/AsterViewX-macos-arm64.zip)，将 `AsterViewX.app` 移入“应用程序”。当前版本仅本地签名，未经 Apple 公证。 |
-| Ubuntu 24.04 · x86_64 | 下载 [DEB 包](https://github.com/GoingJack/asterviewx/releases/latest/download/AsterViewX-linux-amd64.deb)，执行 `sudo apt install ./AsterViewX-linux-amd64.deb`。截图、录屏和全局快捷键请使用 X11 会话。 |
+| 平台 | 下载 | 安装与使用 |
+| --- | --- | --- |
+| Windows x64 | [ZIP 压缩包][windows] | 完整解压后运行 `asterviewx.exe`。录屏需要 Windows 10 1903 或更高版本。 |
+| macOS 13+ · Apple Silicon | [应用包][macos] | 解压后将 `AsterViewX.app` 移入“应用程序”。应用采用本地签名，未经 Apple 公证。首次录屏或使用麦克风时请授予相应权限。 |
+| Ubuntu 24.04 · x86_64 | [DEB 安装包][linux] | 在下载目录运行 `sudo apt install ./AsterViewX-linux-amd64.deb`。截图、录屏和全局快捷键请使用 X11 会话。 |
+
+[SHA-256 校验值][checksums] · [查看所有版本](https://github.com/GoingJack/asterviewx/releases)
 
 ## 快速上手
 
-将视频或图片拖入窗口，按 `Ctrl+N` 在独立窗口打开。播放时按 `Space` 暂停或继续，按 `D` / `F` 查看上一帧或下一帧。
+- **浏览媒体**　拖入文件或文件夹。单击视频预览，双击播放。可按名称搜索、收藏、分组和断点续播。从媒体库移除条目会保留磁盘上的原文件。
+- **对比画面**　按 `Ctrl+N` 将当前视频或图片放进独立窗口。同一文件可以多次打开，分别控制进度或缩放。视频支持逐帧查看、变速、切换音轨和加载外挂字幕。
+- **截图标注**　悬停预选窗口或控件，单击确认，也可拖动框选。用箭头、文字或马赛克标注，按 `Enter` 保存 PNG 并复制，或按 `Ctrl+T` 将选区贴到屏幕上。
+- **录制屏幕**　选择全屏或选区。MP4 支持 30 / 60 fps，最长 30 分钟，可混录系统声音和麦克风。GIF 为 10 fps、无声，最长 3 分钟。
 
-默认全局快捷键为 `Ctrl+Shift+A` 截图、`Ctrl+Shift+R` 打开录屏设置或停止录制。可在应用设置中修改，macOS 以菜单显示为准。
+<p>
+  <img src="docs/images/annotation-zh.png" width="58%" alt="用截图工具的箭头和矩形标出独立窗口按钮">
+  <img src="docs/images/record-zh.png" width="40%" alt="录屏设置中的区域、格式、音源与保存位置">
+</p>
+
+## 常用快捷键
+
+| 操作 | Windows / Linux | macOS |
+| --- | --- | --- |
+| 打开文件 / 搜索媒体库 | `Ctrl+O` / `Ctrl+F` | `⌘O` / `⌘F` |
+| 在独立窗口打开 | `Ctrl+N` | `⌘N` |
+| 播放 / 暂停 | `Space` | `Space` |
+| 上一帧 / 下一帧 | `D` / `F` | `D` / `F` |
+| 截图 | `Ctrl+Shift+A` | `⌘⇧A` |
+| 打开录屏设置 / 停止并保存 | `Ctrl+Shift+R` | `⌘⇧R` |
+| 应用设置 | `Ctrl+,` | `⌘,` |
+
+截图和录屏快捷键默认全局生效，可在**应用设置**中修改。若按键被其他应用拦截，可点击输入框右侧的小键盘检查占用。默认关闭主窗口后应用会留在托盘或菜单栏，选择“退出 AsterViewX”即可完全退出。
+
+**界面语言**　从 v1.1.0 起，可在应用设置中选择“跟随系统”“简体中文”或“English”。点击“保存并重启”立即切换，或点击“保存”在下次启动时生效。
+
+## 开发与反馈
+
+AsterViewX 使用 C++17、Qt、libVLC 和 FFmpeg 构建。参阅[构建与发布](docs/BUILD.md)、[测试记录](TESTING.md)、[开发计划](ROADMAP.md)和[第三方组件说明](docs/THIRD_PARTY.md)。
+
+[提交问题](https://github.com/GoingJack/asterviewx/issues/new)时，请附上应用版本、操作系统、复现步骤和实际结果。分享截图或日志前请遮盖个人信息。
+
+[windows]: https://github.com/GoingJack/asterviewx/releases/latest/download/AsterViewX-windows-x64.zip
+[macos]: https://github.com/GoingJack/asterviewx/releases/latest/download/AsterViewX-macos-arm64.zip
+[linux]: https://github.com/GoingJack/asterviewx/releases/latest/download/AsterViewX-linux-amd64.deb
+[checksums]: https://github.com/GoingJack/asterviewx/releases/latest/download/SHA256SUMS

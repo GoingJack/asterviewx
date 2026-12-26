@@ -2,7 +2,9 @@
 
 [返回首页](../README.md) · [使用指南](USAGE.md) · [测试记录](../TESTING.md)
 
-中文系统下，媒体库、菜单和工具提示使用中文。自行构建时可安装对应 Qt 版本的 LinguistTools，CMake 会自动将中文翻译编入程序。缺少该组件时保留源码中的原文。
+构建中英文双语版本时，请安装与 Qt 版本匹配的 LinguistTools。CMake 使用 `lrelease` 编译[简体中文翻译](../resources/asterviewx_zh_CN.ts)，并将译文嵌入程序。英语使用源码原文。缺少该组件时仍可构建英文版，设置中的简体中文选项不可用。
+
+默认语言跟随系统。可在“应用设置”中切换语言，重启后生效。维护译文时，请同时扫描 `src` 目录和 macOS 的 `.mm` 文件，保留消息中的参数占位符和快捷键。
 
 需要 CMake 3.21+、C++17、Qt Widgets、OpenGL 和 Network、libVLC 3.x SDK 及插件、FFmpeg SDK。已验证 Qt 5.15 和 6.5、FFmpeg 5.1 和 7.1 的组合见[测试记录](../TESTING.md)。FFmpeg 需提供 `avcodec`、`avformat`、`avutil` 和 `swscale`，录制还需要 GIF、AAC 及适用的 H.264 编码器。AV1 预览建议使用带 dav1d 的 FFmpeg。
 
