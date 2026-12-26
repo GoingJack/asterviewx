@@ -83,6 +83,7 @@ bool solid(const QImage& image, int channel) {
 }
 
 QWidget* toolbar(const ScreenSelectionOverlay& overlay) {
+  if (auto* embedded = overlay.findChild<QWidget*>("captureToolbar")) return embedded;
   for (auto* widget : QApplication::topLevelWidgets())
     if (widget->internalWinId() == overlay.toolbarId()) return widget;
   return nullptr;
@@ -726,6 +727,39 @@ class DesktopTests final : public QObject {
     QCOMPARE(clean, surface.copy(300, 300, 412, 292));
     QTest::keyClick(&overlay, Qt::Key_Escape);
     QVERIFY(!overlay.isVisible() && !window->isVisible());
+  }
+
+  void screenshotToolbarStacking() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size(), QImage::Format_RGB32);
+    surface.fill(QColor("#e2e8f2"));
+    ScreenSelectionOverlay overlay;
+    overlay.beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    drag(&overlay, {60, 60}, {overlay.width() - 120, overlay.height() - 136});
+    auto* bar = toolbar(overlay);
+    QVERIFY(bar && bar->isVisible());
+    QPushButton* mosaic = nullptr;
+    for (auto* button : bar->findChildren<QPushButton*>())
+      if (button->text() == "马赛克") mosaic = button;
+    QVERIFY(mosaic);
+    auto* copy = bar->findChild<QPushButton*>("captureAction");
+    QVERIFY(copy);
+    const auto hit = [](QPushButton* button) {
+      return QApplication::widgetAt(button->mapToGlobal(button->rect().center()));
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hit(mosaic) == mosaic, 1000);
+    // Simulate activation by a native mouse click, then return to the drawing canvas.
+    bar->window()->activateWindow();
+    QTest::mouseClick(mosaic, Qt::LeftButton);
+    QVERIFY(mosaic->isChecked());
+    overlay.raise();
+    QCoreApplication::processEvents();
+    QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
+    drag(&overlay, {110, 100}, {250, 180});
+    QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
+    QTest::keyClick(&overlay, Qt::Key_Escape);
   }
 
 #ifdef Q_OS_WIN

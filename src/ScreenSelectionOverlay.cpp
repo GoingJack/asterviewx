@@ -32,6 +32,11 @@
 void setScreenRecordingOverlayClickThrough(WId windowId, bool enabled);
 #endif
 
+namespace {
+const Qt::WindowFlags recordingToolFlags =
+    Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint;
+}  // namespace
+
 ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent) {
 #if defined(ASTER_X11) || defined(Q_OS_WIN)
   pauseShortcut_ = new GlobalShortcut(this);
@@ -55,13 +60,11 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   sizeLabel_->setAttribute(Qt::WA_TransparentForMouseEvents);
   sizeLabel_->setObjectName("selectionSize");
   sizeLabel_->hide();
-  // Keep the toolbar in an independent auxiliary window.
-  // This lets the full-screen mask be click-through while the toolbar stays
-  // clickable during recording.
-  toolbarWindow_ =
-      new QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+  // Recording needs a separate native window when the mask is click-through.
+  toolbarWindow_ = new QWidget(nullptr, recordingToolFlags);
   toolbarWindow_->setAttribute(Qt::WA_TranslucentBackground);
   toolbarWindow_->setAttribute(Qt::WA_ShowWithoutActivating);
+  toolbarWindow_->setAttribute(Qt::WA_NoMousePropagation);
   toolbar_ = new QWidget(toolbarWindow_);
   toolbar_->setObjectName("captureToolbar");
   toolbar_->setAttribute(Qt::WA_StyledBackground);
@@ -83,19 +86,18 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   auto* toolsLayout = new QHBoxLayout(tools_);
   toolsLayout->setContentsMargins(0, 0, 0, 0);
   toolsLayout->setSpacing(2);
-  auto* group = new QButtonGroup(tools_);
+  toolGroup_ = new QButtonGroup(tools_);
   const auto tool = [&](const QString& label, ScreenshotEditor::Tool type) {
     auto* button = new QPushButton(label, tools_);
     button->setCursor(Qt::PointingHandCursor);
     button->setCheckable(true);
     button->setChecked(type == ScreenshotEditor::Select);
-    group->addButton(button);
+    toolGroup_->addButton(button, type);
     toolsLayout->addWidget(button);
     connect(button, &QPushButton::clicked, this, [this, type] {
       stroke_.tool = type;
       drawing_ = false;
-      activateWindow();
-      setFocus();
+      setFocus(Qt::MouseFocusReason);
     });
   };
   tool(tr("选区"), ScreenshotEditor::Select);
@@ -157,6 +159,7 @@ ScreenSelectionOverlay::~ScreenSelectionOverlay() {
 
 void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   mode_ = Mode::Recording;
+  if (!toolbarWindow_->isWindow()) toolbarWindow_->setParent(nullptr, recordingToolFlags);
   options_ = options;
   recording_ = false;
   starting_ = false;
@@ -189,7 +192,17 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
 
 void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source) {
   mode_ = Mode::Screenshot;
+  // A second topmost window can be covered as soon as the canvas regains
+  // focus. Screenshot controls belong to the canvas, never the desktop stack.
+  toolbarWindow_->setParent(this, Qt::Widget);
+  toolbarWindow_->setCursor(Qt::ArrowCursor);
+  for (auto* button : toolbar_->findChildren<QPushButton*>())
+    button->setFocusPolicy(Qt::NoFocus);
   stroke_.tool = ScreenshotEditor::Select;
+  drawing_ = selecting_ = false;
+  dragMode_ = DragMode::None;
+  undoButton_->setEnabled(false);
+  toolGroup_->button(ScreenshotEditor::Select)->setChecked(true);
   recording_ = false;
   starting_ = false;
   countdownValue_ = 0;
@@ -208,8 +221,7 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   targetScreen_ = target;
   setGeometry(target->geometry());
   editor_.reset(source, target->geometry().size());
-  selection_ = {};
-  updateToolbar();
+  updateSelection({});
   show();
   raise();
   activateWindow();
@@ -571,7 +583,8 @@ void ScreenSelectionOverlay::updateToolbar() {
   if (y + toolbar_->height() + 8 > height()) y = selection_.top() - toolbar_->height() - 12;
   if (y < 8) y = height() - toolbar_->height() - 8;
   toolbar_->move(0, 0);
-  toolbarWindow_->move(mapToGlobal(QPoint(x, y)));
+  const QPoint position(x, y);
+  toolbarWindow_->move(screenshot ? position : mapToGlobal(position));
   if (ready) toolbarWindow_->raise();
 }
 void ScreenSelectionOverlay::startCountdown() {

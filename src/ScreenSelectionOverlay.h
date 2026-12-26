@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class GlobalShortcut;
+class QButtonGroup;
 class QLabel;
 class QPushButton;
 class QScreen;
@@ -84,6 +85,7 @@ class ScreenSelectionOverlay final : public QWidget {
   bool paused_ = false;
   qint64 elapsedMs_ = 0;
   QWidget* tools_ = nullptr;
+  QButtonGroup* toolGroup_ = nullptr;
   QPushButton* pauseButton_ = nullptr;
   QPushButton* undoButton_ = nullptr;
   QRect selection_;
