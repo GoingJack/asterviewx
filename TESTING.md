@@ -1,8 +1,22 @@
 # AsterViewX 自测记录
 
+## v1.0.0 发布验证
+
+[发布工作流](.github/workflows/release.yml) 在独立环境中构建，解压或安装成品后启动程序，再次启动并检查主窗口是否响应。各平台的具体结果见 [Actions 运行记录](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml)。
+
+| 环境 | 检查内容 |
+| --- | --- |
+| Windows x64 · Qt 6.8.3 | 生成测试视频与字幕，运行媒体回归，解压 ZIP 并在仅保留 Windows 系统路径的环境中启动。 |
+| macOS 15 · Apple Silicon · Qt 6.8.3 | 原生编译，核对 ARM64、动态库、VLC 插件和本地签名，文件保护、截图标注、音频混合与 GIF 相关的 7 项测试均通过。 |
+| Ubuntu 24.04 · x86_64 · Qt 5 | 生成媒体样本，在 Xvfb 中运行回归，验证桌面入口，使用 APT 安装 DEB 后启动。 |
+
+本地使用 Qt 6.5.10、VLC 3.0.23 和发布所用的 Windows FFmpeg 7.1.1 共享库，解压精简后的 ZIP 并运行 Qt Test，39 项通过，0 失败，0 跳过。
+
+## 本地与虚拟机测试
+
 本轮于 2026-12-26 完成。测试用临时媒体、临时配置和独立输出目录。Qt Test 的统计包括 `initTestCase` 和 `cleanupTestCase`，同一用例的不同输入按行计数。不同构建运行的是同一批用例。
 
-## 结果
+### 结果
 
 | 环境 | 媒体回归 | 桌面集成 |
 | --- | --- | --- |
@@ -130,6 +144,6 @@ python tests/check_soak.py --timing-only build/timing
 
 ## 适用范围与待验证项
 
-- Windows 使用 Qt 5 生成本地发布包。Qt 6.5.10 的本机许可证工具报告账户未登录，编译和测试仍完成。未更改系统授权配置。
+- 此前的 Windows 本地发布包使用 Qt 5，GitHub Release 使用 Qt 6。
 - 快速切换或释放播放器过程中，libVLC / FFmpeg 偶有视频转换、解码缓冲及 D3D 缩略图诊断。无窗口管理器的 Xvfb 偶有焦点提示。首尾像素、播放状态和位置断言均通过。磁盘写满测试预期出现写入错误。
-- 当前未在 Mac 上构建或运行。已校验打包脚本语法、权限 plist 和带最小接口声明的 Objective-C++ 语法。仍需用实际 Apple SDK 检查接口、签名、权限、多屏和录制。Linux 原生 Wayland 录屏与全局热键尚未支持。
+- macOS 的自动化检查未覆盖真实屏幕、麦克风授权、多显示器和录制设备。Linux 原生 Wayland 录屏与全局热键尚未支持。

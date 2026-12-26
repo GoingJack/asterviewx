@@ -16,6 +16,8 @@
 | VLC SDK 和运行库 | `third_party\vlc-3.0.23`，含 `sdk`、`plugins` 和两个 VLC DLL |
 | FFmpeg MSVC x64 共享库 | `third_party\ffmpeg-7.1.1-msvc-x64`，含 `include`、`lib` 和 `bin` |
 
+Windows 的 VLC SDK 请使用 [VideoLAN 的 7z 包](https://download.videolan.org/pub/videolan/vlc/3.0.23/win64/vlc-3.0.23-win64.7z)。同版本 ZIP 缺少编译所需的 `sdk` 目录。
+
 在项目根目录运行 PowerShell。
 
 ```powershell
