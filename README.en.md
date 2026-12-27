@@ -7,9 +7,9 @@
 [![Latest release](https://img.shields.io/github/v/release/GoingJack/asterviewx?label=release&color=5262ea)](https://github.com/GoingJack/asterviewx/releases/latest)
 [![Build status](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml/badge.svg)](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml)
 
-AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through a video frame by frame, compare local files in separate windows, annotate screenshots, and record your screen.
+AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through a video frame by frame, compare files in separate windows, copy text from images, annotate screenshots, and record your screen.
 
-[Download](#download-and-install) · [Keyboard shortcuts](#keyboard-shortcuts) · [User guide (中文)](docs/USAGE.md) · [Build guide (中文)](docs/BUILD.md) · [Issues](https://github.com/GoingJack/asterviewx/issues)
+[Download](#download-and-install) · [Image OCR](#copy-text-from-images) · [Keyboard shortcuts](#keyboard-shortcuts) · [User guide (中文)](docs/USAGE.md) · [Build guide (中文)](docs/BUILD.md) · [Issues](https://github.com/GoingJack/asterviewx/issues)
 
 ![AsterViewX paused at 01:23 with thumbnails, durations, and favorites in the library](docs/images/player-en.png)
 
@@ -27,6 +27,7 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 
 - **Browse your library.** Drop files or folders into the window. Click a video to preview it or double-click to play. Search by filename, mark favorites, and resume playback. Removing an item from the library leaves the original file on disk.
 - **Compare frames.** Press `Ctrl+N` to open the current video or image in a separate window. Open the same file more than once to compare playback positions or zoom levels. You can also change speed, switch audio tracks, and load external subtitles.
+- **[Extract text](#copy-text-from-images).** Click **OCR** in the image viewer or press `E` after selecting a screenshot region. Copy a few words or save the full text as a TXT file.
 - **Annotate a screenshot.** Hover over a window or control and click to select it, or drag to select an area. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
 - **Record your screen.** Capture a region or the entire screen. MP4 supports 30 or 60 fps for up to 30 minutes, with optional system and microphone audio. Silent GIFs run at 10 fps for up to 3 minutes.
 
@@ -35,12 +36,27 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
   <img src="docs/images/record-en.png" width="40%" alt="Screen recording settings for capture area, format, audio, and destination">
 </p>
 
+## Copy text from images
+
+Press `Ctrl+T` in the image viewer to open **OCR**. For example, to find the meeting point on a poster, press `Ctrl+F` and search for “north gate”. The viewer highlights the match on the image and in the text panel. Drag across the address and press `Ctrl+C` to copy it, or double-click to select the whole line.
+
+![The image viewer highlights “north gate” on the poster and in the recognized text](docs/images/ocr-en.png)
+
+- **Read part of an image.** Click **Area** and draw a box. The viewer automatically scans long screenshots in sections and combines the results in one panel.
+- **Save the full text.** Click the pencil to edit a copy, then press `Ctrl+S` in the editor to save a UTF-8 text file. To keep the original result, click **Save TXT…** in the panel.
+- **Read another source.** Press `Ctrl+V` to paste a clipboard image into the main window or a separate image window. You can also right-click a pinned screenshot, or right-click a video and choose **Current video → Extract text from frame**.
+
+Recognition runs locally without uploading images. Windows uses the built-in OCR engine or an optional portable copy of Tesseract. macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline setup (中文)](docs/OCR.md#安装与语言). If your release has no OCR button, [build from the `main` branch (中文)](docs/BUILD.md).
+
 ## Keyboard shortcuts
 
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | Open files / Search library | `Ctrl+O` / `Ctrl+F` | `⌘O` / `⌘F` |
 | Open in a new window | `Ctrl+N` | `⌘N` |
+| Image OCR / Extract from a clipboard image | `Ctrl+T` / `Ctrl+V` | `⌘T` / `⌘V` |
+| Find / Copy / Save all text in OCR mode | `Ctrl+F` / `Ctrl+C` / `Ctrl+S` | `⌘F` / `⌘C` / `⌘S` |
+| Extract text from a screenshot selection | `E` | `E` |
 | Play / Pause | `Space` | `Space` |
 | Previous / Next frame | `D` / `F` | `D` / `F` |
 | Take a screenshot | `Ctrl+Shift+A` | `⌘⇧A` |
