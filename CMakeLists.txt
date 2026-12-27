@@ -33,6 +33,14 @@ add_library(asterviewx_core STATIC
   src/AppSettingsDialog.h
   src/AppStartup.cpp
   src/AppStartup.h
+  src/ClipboardHistory.cpp
+  src/ClipboardHistory.h
+  src/ClipboardDialog.cpp
+  src/ClipboardDialog.h
+  src/ClipboardOptions.h
+  src/ClipboardPlatform.h
+  src/ClipboardStore.cpp
+  src/ClipboardStore.h
   src/MediaFiles.cpp
   src/MediaFiles.h
   src/VideoFrame.cpp
@@ -125,7 +133,7 @@ endif()
 if(APPLE)
   enable_language(OBJCXX)
   set_target_properties(asterviewx_core PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-  set_source_files_properties(src/ScreenRecorderService_mac.mm src/OcrEngine_mac.mm
+  set_source_files_properties(src/ScreenRecorderService_mac.mm src/OcrEngine_mac.mm src/ClipboardPlatform_mac.mm
     PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   set(ASTER_VIEW_X_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.icns")
   set_source_files_properties("${ASTER_VIEW_X_APP_ICON}" PROPERTIES
@@ -133,6 +141,7 @@ if(APPLE)
   target_sources(asterviewx PRIVATE "${ASTER_VIEW_X_APP_ICON}")
   target_sources(asterviewx_core PRIVATE
     src/OcrEngine_mac.mm
+    src/ClipboardPlatform_mac.mm
     src/ScreenRecorderService_mac.mm
     src/ScreenSelectionOverlay_mac.mm
     src/ScreenshotPicker_mac.mm
@@ -161,6 +170,7 @@ elseif(WIN32)
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
     src/OcrEngine_win.cpp
+    src/ClipboardPlatform_win.cpp
     src/OcrEngine_win.h
     src/OcrTesseract.cpp
     src/OcrTesseract.h
@@ -187,6 +197,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes xcb-keysyms)
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
   target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp src/ScreenshotPicker_x11.cpp
+    src/ClipboardPlatform_x11.cpp
     src/OcrTesseract.cpp src/OcrTesseract.h)
   target_compile_definitions(asterviewx_core PRIVATE ASTER_X11)
   target_link_libraries(asterviewx_core PRIVATE PkgConfig::XCB PkgConfig::PULSE)
@@ -240,6 +251,19 @@ if(BUILD_TESTING)
   find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
   add_executable(asterviewx_tests tests/MediaTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_executable(asterviewx_clipboard_tests tests/ClipboardTests.cpp resources/player-icons.qrc)
+  target_link_libraries(asterviewx_clipboard_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME clipboard COMMAND asterviewx_clipboard_tests)
+  set_tests_properties(clipboard PROPERTIES TIMEOUT 60 ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+  if(WIN32)
+    set_property(TEST clipboard APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+    add_executable(asterviewx_clipboard_windows_tests tests/ClipboardWindowsTests.cpp)
+    target_link_libraries(asterviewx_clipboard_windows_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+    add_test(NAME clipboard_windows COMMAND asterviewx_clipboard_windows_tests)
+    set_tests_properties(clipboard_windows PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77
+      ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
+  endif()
   add_executable(asterviewx_ocr_layout_tests tests/OcrLayoutTests.cpp)
   target_link_libraries(asterviewx_ocr_layout_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   add_test(NAME ocr_layout COMMAND asterviewx_ocr_layout_tests)
@@ -261,7 +285,12 @@ if(BUILD_TESTING)
   endif()
   add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests
+    clipboardHistoryIntegration settingsPageTabs)
+  set_tests_properties(clipboard_integration PROPERTIES TIMEOUT 60 ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   if(WIN32)
+    set_property(TEST clipboard_integration APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)
   endif()
   add_executable(asterviewx_soak tests/RecorderSoak.cpp)

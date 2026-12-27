@@ -13,9 +13,13 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
+#include <QSpinBox>
+#include <QStackedWidget>
 #include <QStyleOptionFrame>
 #include <QStylePainter>
+#include <QTabBar>
 #include <QVBoxLayout>
 #ifdef Q_OS_WIN
 #include "OcrTesseract.h"
@@ -325,11 +329,32 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   setObjectName("appSettings");
   setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::CustomizeWindowHint |
                  Qt::WindowCloseButtonHint);
-  auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(24, 20, 24, 20);
-  root->setSpacing(10);
-  root->setSizeConstraint(QLayout::SetFixedSize);
-  root->addStrut(484);
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(24, 10, 24, 12);
+  layout->setSpacing(8);
+  layout->setSizeConstraint(QLayout::SetFixedSize);
+  layout->addStrut(484);
+  tabs_ = new QTabBar(this);
+  tabs_->setObjectName("settingsTabs");
+  tabs_->setExpanding(true);
+  tabs_->setUsesScrollButtons(false);
+  tabs_->setDrawBase(false);
+  tabs_->setCursor(Qt::PointingHandCursor);
+  tabs_->addTab(tr("General"));
+  tabs_->addTab(tr("Clipboard history"));
+  layout->addWidget(tabs_);
+  auto* pages = new QStackedWidget(this);
+  auto* general = new QWidget;
+  general->setObjectName("generalSettings");
+  auto* history = new QWidget;
+  history->setObjectName("historySettings");
+  pages->addWidget(general);
+  pages->addWidget(history);
+  connect(tabs_, &QTabBar::currentChanged, pages, &QStackedWidget::setCurrentIndex);
+  layout->addWidget(pages);
+  auto* root = new QVBoxLayout(general);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(5);
 
   auto label = [this](const QString& text, const char* name) {
     auto* result = new QLabel(text, this);
@@ -429,7 +454,7 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
 
   auto* grid = new QGridLayout;
   grid->setHorizontalSpacing(16);
-  grid->setVerticalSpacing(12);
+  grid->setVerticalSpacing(8);
   grid->setColumnStretch(2, 1);
   auto row = [&](int index, const QString& name, const QString& icon, const QString& prefix,
                  ShortcutEdit*& editor) {
@@ -449,24 +474,80 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   row(1, tr("Record screen"), "record", "recording", recording_);
   root->addLayout(grid);
   hint(tr("Use the recording shortcut to open setup or stop and save."));
-  warning_ = label({}, "settingsWarning");
-  warning_->setTextFormat(Qt::PlainText);
-  warning_->setWordWrap(true);
-  root->addWidget(warning_);
-
   separator();
+  auto* trayRow = new QHBoxLayout;
 #ifdef Q_OS_MACOS
-  root->addWidget(label(tr("Menu bar"), "sectionTitle"));
+  trayRow->addWidget(label(tr("Menu bar"), "sectionTitle"));
 #else
-  root->addWidget(label(tr("System tray"), "sectionTitle"));
+  trayRow->addWidget(label(tr("System tray"), "sectionTitle"));
 #endif
   closeToTray_ = new ScreenRecordCheckBox(tr("Keep running when the main window closes"), this);
   closeToTray_->setObjectName("closeToTray");
   closeToTray_->setEnabled(trayAvailable);
-  root->addWidget(closeToTray_);
+  trayRow->addStretch();
+  trayRow->addWidget(closeToTray_);
+  root->addLayout(trayRow);
   if (!trayAvailable) hint(tr("The system tray is unavailable on this desktop."));
+  root->addStretch();
 
+  root = new QVBoxLayout(history);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(7);
+  auto toggle = [&](const char* name, const QString& text) {
+    auto* box = new ScreenRecordCheckBox(text, history);
+    box->setObjectName(name);
+    root->addWidget(box);
+    return box;
+  };
+  enableHistory_ = toggle("enableHistory", tr("Record clipboard changes from all apps"));
+  hint(tr("Only new copies are recorded, including while running in the tray. Pause before copying secrets."));
+  grid = new QGridLayout;
+  grid->setHorizontalSpacing(16);
+  grid->setColumnStretch(2, 1);
+  row(0, tr("Global shortcut"), "clipboard", "clipboard", clipboardKey_);
+  root->addLayout(grid);
   separator();
+  deduplicate_ = toggle("clipboardDeduplicate", tr("Move duplicates to the top"));
+  directPaste_ = toggle("clipboardDirectPaste", tr("Show Paste for the previous window"));
+  hint(tr("Open history with the shortcut, then choose Paste. Double-click always copies."));
+  persistent_ = toggle("clipboardPersistent", tr("Keep history after quitting"));
+  hint(tr("Saved locally without encryption. Turning this off deletes saved copies, including pins."));
+  auto* limits = new QGridLayout;
+  limits->setHorizontalSpacing(12);
+  limits->setVerticalSpacing(4);
+  auto spin = [&](int col, const QString& caption, const char* name, int maximum) {
+    auto* field = new QSpinBox(history);
+    field->setRange(1, maximum);
+    field->setObjectName(name);
+    field->setAccessibleName(caption);
+    auto* title = label(caption, "hint");
+    title->setBuddy(field);
+    limits->addWidget(title, 0, col);
+    limits->addWidget(field, 1, col);
+    limits->setColumnStretch(col, 1);
+    return field;
+  };
+  limit_ = spin(0, tr("Record limit"), "clipboardLimit", 500);
+  imageMiB_ = spin(1, tr("Image cache (MB)"), "clipboardImageMiB", 512);
+  days_ = spin(2, tr("Keep for (days)"), "clipboardDays", 365);
+  root->addLayout(limits);
+  root->addStretch();
+  const auto availability = [this] {
+    const bool enabled = enableHistory_->isChecked();
+    for (auto* option : {deduplicate_, directPaste_, persistent_}) option->setEnabled(enabled);
+    limit_->setEnabled(enabled);
+    imageMiB_->setEnabled(enabled);
+    days_->setEnabled(enabled && persistent_->isChecked());
+  };
+  connect(enableHistory_, &QCheckBox::toggled, this, availability);
+  connect(persistent_, &QCheckBox::toggled, this, availability);
+  availability();
+
+  warning_ = label({}, "settingsWarning");
+  warning_->setTextFormat(Qt::PlainText);
+  warning_->setWordWrap(true);
+  layout->addWidget(warning_);
+
   auto* actions = new QDialogButtonBox(this);
   actions->layout()->setSpacing(8);
   auto* reset = new QPushButton(tr("Restore defaults"), actions);
@@ -481,7 +562,7 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   save->setObjectName("confirm");
   actions->addButton(save, QDialogButtonBox::AcceptRole);
   save->setDefault(true);
-  root->addWidget(actions);
+  layout->addWidget(actions);
 
   // Measure all four actions before fill() hides the restart button. On some
   // platforms the translated footer is wider than the language selector.
@@ -492,15 +573,22 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   connect(actions, &QDialogButtonBox::rejected, this, &QDialog::reject);
   connect(actions, &QDialogButtonBox::accepted, this, [this] { saveSettings(false); });
   connect(restart_, &QPushButton::clicked, this, [this] { saveSettings(true); });
-  for (auto* field : {screenshot_, recording_})
+  for (auto* field : {screenshot_, recording_, clipboardKey_})
     connect(field, &QLineEdit::textChanged, this, &AppSettingsDialog::check);
   // Native registrations can consume the key before the focused editor gets
-  // a key press. Forward just those two registered chords to the active field.
+  // a key press. Forward registered chords to the active field.
   connect(settings_, &AppSettings::screenshotRequested, this,
           [this] { captureRegisteredKey(settings_->values().screenshot); });
   connect(settings_, &AppSettings::recordingRequested, this,
           [this] { captureRegisteredKey(settings_->values().recording); });
+  connect(settings_, &AppSettings::clipboardRequested, this,
+          [this] { captureRegisteredKey(settings_->values().clipboardKey); });
   styleSettingsTitleBar(this);
+}
+
+void AppSettingsDialog::showClipboardSettings() {
+  tabs_->setCurrentIndex(1);
+  enableHistory_->setFocus();
 }
 
 #ifdef Q_OS_WIN
@@ -515,7 +603,7 @@ bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, long*
   if (msg) {
     const bool down = msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN;
     if ((down || msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP) && isActiveWindow()) {
-      for (auto* editor : {screenshot_, recording_}) {
+      for (auto* editor : {screenshot_, recording_, clipboardKey_}) {
         if (editor && editor->hasFocus()) editor->nativeKey(int(msg->wParam), down, settings_);
       }
     }
@@ -525,7 +613,7 @@ bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, long*
 #endif
 
 void AppSettingsDialog::captureRegisteredKey(const QKeySequence& key) {
-  for (auto* editor : {screenshot_, recording_}) {
+  for (auto* editor : {screenshot_, recording_, clipboardKey_}) {
     if (editor->hasFocus()) editor->setSequence(key);
   }
 }
@@ -534,6 +622,9 @@ AppSettings::Preferences AppSettingsDialog::editedValues() const {
   auto values = settings_->values();
   values.screenshot = screenshot_->sequence();
   values.recording = recording_->sequence();
+  values.clipboardKey = clipboardKey_->sequence();
+  values.clipboard = {enableHistory_->isChecked(), persistent_->isChecked(), directPaste_->isChecked(),
+                      deduplicate_->isChecked(), limit_->value(), imageMiB_->value(), days_->value()};
   values.closeToTray = closeToTray_->isChecked();
   values.language = static_cast<AppSettings::Language>(languages_->checkedId());
 #ifdef Q_OS_WIN
@@ -549,6 +640,15 @@ void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
 #endif
   screenshot_->setSequence(values.screenshot);
   recording_->setSequence(values.recording);
+  clipboardKey_->setSequence(values.clipboardKey);
+  const auto& history = values.clipboard;
+  enableHistory_->setChecked(history.enabled);
+  persistent_->setChecked(history.persistent);
+  directPaste_->setChecked(history.directPaste);
+  deduplicate_->setChecked(history.deduplicate);
+  limit_->setValue(history.limit);
+  imageMiB_->setValue(history.imageMiB);
+  days_->setValue(history.days);
   closeToTray_->setChecked(values.closeToTray);
   updateRestartOption();
   check();
@@ -563,7 +663,17 @@ void AppSettingsDialog::updateRestartOption() {
 }
 
 void AppSettingsDialog::saveSettings(bool restart) {
-  const QString error = settings_->save(editedValues());
+  const auto values = editedValues();
+  const auto& before = settings_->values().clipboard;
+  const bool disable = before.enabled && !values.clipboard.enabled;
+  if (disable || (before.persistent && !values.clipboard.persistent)) {
+    const auto message = disable
+        ? tr("Stop recording and delete all history, including pinned records?")
+        : tr("Delete all saved records? They will remain in memory until you quit.");
+    if (QMessageBox::question(this, tr("Clipboard history"), message, QMessageBox::Yes |
+                              QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+  }
+  const QString error = settings_->save(values);
   if (!error.isEmpty()) {
     warning_->setText(error);
     warning_->show();
@@ -574,7 +684,7 @@ void AppSettingsDialog::saveSettings(bool restart) {
 }
 
 void AppSettingsDialog::check() {
-  if (screenshot_->previewing() || recording_->previewing()) {
+  if (screenshot_->previewing() || recording_->previewing() || clipboardKey_->previewing()) {
     warning_->hide();
     return;
   }

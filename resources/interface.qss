@@ -388,6 +388,24 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   border-color: #95a8ff;
 }
 #appSettings QLabel#sectionTitle { color: #ffffff; font-size: 17px; font-weight: 600; }
+/* QTabBar measures the bar font before it paints each tab. */
+#settingsTabs { font-size: 15px; }
+#settingsTabs::tab {
+  color: #c4cde2; background: #121622; min-height: 34px; padding: 0 16px;
+  border: 1px solid #36415a; border-radius: 7px;
+}
+#settingsTabs::tab:first { margin-right: 4px; }
+#settingsTabs::tab:last { margin-left: 4px; }
+#settingsTabs::tab:hover { color: white; background: #252d42; }
+#settingsTabs::tab:selected { background: #364b9d; border-color: #728aff; color: white; }
+#historySettings QSpinBox {
+  background: #121622; color: #ecf1ff; border: 1px solid #414b62;
+  border-radius: 6px; padding: 5px 7px; font-size: 14px;
+}
+#historySettings QSpinBox::up-button, #historySettings QSpinBox::down-button { width: 22px; }
+#historySettings QSpinBox:focus { border-color: #849cff; }
+#historySettings QSpinBox:disabled { color: #8894ad; }
+#historySettings QSpinBox QLineEdit { background: transparent; padding: 0; border: none; min-height: 0; }
 #appSettings QLabel#hint { color: #afbad2; font-size: 13px; }
 #appSettings QLabel#settingsWarning {
   color: #ffcfad;
@@ -433,6 +451,43 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
 #appSettings QPushButton#resetSettings:focus { border-color: #95a8ff; }
 QFrame#settingsPanel { background: #252b3b; border: 1px solid #49536a; border-radius: 11px; }
 #frameRates { border-top: 1px solid #41495e; }
+
+/* Clipboard history */
+QDialog#clipboardHistory { background: #1b1f2b; }
+#clipboardHistory QLabel { color: #b9c5dd; font-size: 12px; background: transparent; }
+#clipboardHistory QLabel#historyTitle { color: #f5f7ff; font-weight: 600; font-size: 17px; }
+#clipboardHistory QLabel#historyWarning { color: #ffc390; }
+#clipboardHistory QPushButton {
+  color: #e6edff; background: transparent; border: 1px solid transparent;
+  padding: 0 7px; min-height: 30px; border-radius: 6px; font-size: 13px;
+}
+#clipboardHistory QPushButton:hover { background: #333b51; }
+#clipboardHistory QPushButton:checked { background: #324478; color: #e4ecff; }
+#clipboardHistory QPushButton:focus { border-color: #97aaff; }
+#clipboardHistory QPushButton:disabled { color: #8291af; }
+#clipboardHistory #historyFilter { padding: 0 12px; }
+#clipboardHistory #historyCopy, #clipboardHistory #historyEnable {
+  color: white; background: #4b5fdc; border: 1px solid #7485f2; padding: 0 14px; min-height: 32px;
+}
+#clipboardHistory #historyCopy:hover, #clipboardHistory #historyEnable:hover { background: #5b70f4; }
+#clipboardHistory #historyCopy:focus, #clipboardHistory #historyEnable:focus { border-color: #c4d0ff; }
+#historySearch {
+  color: #f3f6ff; background: #121621; border: 1px solid #36415a; border-radius: 7px;
+  font-size: 14px; padding: 7px 9px; selection-background-color: #465aa8;
+}
+#historySearch:focus { border-color: #8298ff; }
+#historyList { background: #1b1f2b; border: none; outline: none; }
+#historyDetails { background: #121622; border: 1px solid #333c51; border-radius: 9px; }
+#historyText {
+  color: #eff4ff; background: transparent; border: none; font-size: 15px;
+  selection-color: white; selection-background-color: #465aa8;
+}
+#clipboardHistory QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }
+#clipboardHistory QScrollBar::handle:vertical { background: #4e5870; border-radius: 4px; min-height: 24px; }
+#clipboardHistory QScrollBar::add-line:vertical, #clipboardHistory QScrollBar::sub-line:vertical { height: 0; }
+#clipboardHistory QScrollBar::add-page:vertical, #clipboardHistory QScrollBar::sub-page:vertical {
+  background: transparent;
+}
 
 /* Screen selection */
 #selectionSize, #captureToolbar, #screenshotToolbar {

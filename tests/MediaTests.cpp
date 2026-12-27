@@ -1037,6 +1037,14 @@ class MediaTests final : public QObject {
   void globalShortcutTransaction() {
     const QKeySequence a("Ctrl+Alt+Shift+F5"), b("Ctrl+Alt+Shift+F6");
     const QKeySequence c("Ctrl+Alt+Shift+F7"), d("Ctrl+Alt+Shift+F9");
+    // A running player may own Ctrl+Alt+V. Use test chords for all three actions.
+    const QKeySequence history("Ctrl+Alt+Shift+F8");
+    QSettings().setValue("clipboard/key", history.toString());
+    auto preferences = [&](QKeySequence shot, QKeySequence record, bool tray) {
+      AppSettings::Preferences values{shot, record, tray};
+      values.clipboardKey = history;
+      return values;
+    };
     // Opt-out flags written by older versions must not disable global shortcuts.
     QSettings().setValue("screenshot/key", a.toString());
     QSettings().setValue("screenRecord/key", b.toString());
@@ -1048,11 +1056,12 @@ class MediaTests final : public QObject {
       QWidget window;
       AppSettings settings(&window);
       QVERIFY(settings.registered(a) && settings.registered(b));
-      AppSettings::Preferences original{a, b, false};
+      QVERIFY(settings.registered(history));
+      auto original = preferences(a, b, false);
       QCOMPARE(settings.save(original), QString());
       QVERIFY(!QSettings().contains("screenshot/global"));
       QVERIFY(!QSettings().contains("screenRecord/global"));
-      AppSettings::Preferences candidate{c, d, true};
+      auto candidate = preferences(c, d, true);
       QVERIFY(settings.check(candidate).contains(d.toString(QKeySequence::NativeText)));
       QVERIFY(settings.save(candidate).contains(d.toString(QKeySequence::NativeText)));
       QVERIFY(settings.registered(a) && settings.registered(b));
@@ -1102,7 +1111,7 @@ class MediaTests final : public QObject {
     QVERIFY(settings.registered(b));
     QVERIFY(settings.startupWarning().isEmpty());
     QVERIFY(!occupied.setSequence(b));
-    QCOMPARE(settings.save({a, c, false}), QString());
+    QCOMPARE(settings.save(preferences(a, c, false)), QString());
     QVERIFY(occupied.setSequence(b));
   }
 #endif

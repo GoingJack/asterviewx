@@ -4,6 +4,8 @@
 #include "AppMenu.h"
 #include "AppStartup.h"
 #include "AppSettingsDialog.h"
+#include "ClipboardDialog.h"
+#include "ClipboardHistory.h"
 #include "TestCapture.h"
 #include <QSystemTrayIcon>
 #include "MediaFiles.h"
@@ -27,6 +29,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QStackedWidget>
+#include <QTabBar>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDragEnterEvent>
@@ -39,6 +42,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QListView>
+#include <QListWidget>
 #include <QRadioButton>
 #include <QLabel>
 #include <QProcess>
@@ -433,7 +437,7 @@ class DesktopTests final : public QObject {
     QTest::mousePress(view->viewport(), Qt::LeftButton, {}, view->mapFromScene(30, 30));
     QTest::mouseRelease(view->viewport(), Qt::LeftButton, {}, view->mapFromScene(400, 145));
     QVERIFY(!pick->isChecked());
-    window.openOcrPreview(card, "OCR");
+    window.openSnapshot(card, "OCR");
     QCOMPARE(window.previews_.size(), 1);
     auto* preview = (*window.previews_.begin())->findChild<ImageViewerWindow*>();
     QVERIFY(preview);
@@ -898,6 +902,98 @@ class DesktopTests final : public QObject {
     QCOMPARE(QSettings().value("screenshot/key").toString(), QStringLiteral("Ctrl+Alt+Shift+F7"));
   }
 
+  void clipboardHistoryIntegration() {
+    if (QApplication::platformName() != "offscreen")
+      QSKIP("Clipboard integration requires an isolated clipboard");
+    MainWindow window;
+    window.enableSystemTray();
+    QVERIFY(window.trayClipboard_);
+    QVERIFY(!window.history_->options().enabled);
+    AppMenu menu;
+    window.populateVideoMenu(menu);
+    bool found = false;
+    for (auto* item : menu.actions())
+      if (item->text() == window.clipboardActionText()) found = true;
+    QVERIFY(found);
+
+    auto* clipboard = QApplication::clipboard();
+    clipboard->setText("already copied");
+    window.trayClipboard_->trigger();
+    QPointer<ClipboardDialog> dialog = window.historyDialog_;
+    QVERIFY(dialog && dialog->isVisible() && !window.isVisible());
+    dialog->findChild<QPushButton*>("historyEnable")->click();
+    QVERIFY(window.history_->options().enabled);
+    QVERIFY(!window.history_->options().persistent);
+    QVERIFY(window.history_->entries().isEmpty());
+    dialog->hide();
+    clipboard->setText("after enabling");
+    QCOMPARE(window.history_->entries().size(), 1);
+    emit window.settings_->clipboardRequested();
+    QVERIFY(dialog->isVisible() && window.historyDialog_ == dialog);
+    QCOMPARE(dialog->findChild<QListWidget*>("historyList")->count(), 1);
+    QImage picture(120, 80, QImage::Format_ARGB32);
+    picture.fill(Qt::red);
+    clipboard->setImage(picture);
+    emit dialog->previewRequested(picture, false);
+    QCOMPARE(window.previews_.size(), 1);
+    auto* viewer = (*window.previews_.begin())->findChild<ImageViewerWindow*>();
+    QVERIFY(viewer && !viewer->dismissOcr());
+    QCOMPARE(viewer->renderedImage().size(), picture.size());
+    dialog->hide();
+    emit viewer->historyRequested();
+    QVERIFY(dialog->isVisible() && !window.isVisible());
+    bool opened = false;
+    QTimer::singleShot(0, &window, [&] {
+      auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      if (!modal) return;
+      auto* page = modal->findChild<QWidget*>("historySettings");
+      opened = page && page->isVisible();
+      emit window.settings_->clipboardRequested();
+      modal->reject();
+    });
+    dialog->findChild<QPushButton*>("historyPreferences")->click();
+    QVERIFY(opened && dialog->isVisible());
+    dialog->findChild<QPushButton*>("historyPause")->click();
+    clipboard->setText("paused");
+    QCOMPARE(window.history_->entries().size(), 2);
+    window.trayQuit_->trigger();
+    QVERIFY(!dialog->isVisible());
+  }
+
+  void settingsPageTabs() {
+    QWidget owner;
+    AppSettings settings(&owner);
+    AppSettingsDialog dialog(&settings, true);
+    dialog.setAttribute(Qt::WA_DontShowOnScreen);
+    dialog.show();
+    // Native font and DPI changes can post a second layout request on show.
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+    auto* tabs = dialog.findChild<QTabBar*>("settingsTabs");
+    auto* pages = dialog.findChild<QStackedWidget*>();
+    QVERIFY(tabs && pages);
+    QCOMPARE(tabs->count(), 2);
+    const auto initial = dialog.size();
+    for (const int page : {0, 1, 0}) {
+      const auto tab = tabs->tabRect(page);
+      QTest::mouseClick(tabs, Qt::LeftButton, Qt::NoModifier, tab.center());
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+      QCOMPARE(tabs->currentIndex(), page);
+      QCOMPARE(pages->currentIndex(), page);
+      QCOMPARE(dialog.size(), initial);
+      if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI")) {
+        const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
+        QVERIFY(dialog.grab().save(images.filePath(page ? "tabs-history.png" : "tabs-general.png")));
+      }
+      // The bar can have sufficient height while its individual labels clip
+      // under the native Windows style. Check the clickable tab rectangles.
+      QVERIFY(tabs->rect().contains(tab));
+      QVERIFY(tab.height() >= 34);
+      QVERIFY(tab.height() >= tabs->fontMetrics().height() + 8);
+      QVERIFY(tab.width() >= tabs->fontMetrics().horizontalAdvance(tabs->tabText(page)) + 24);
+      QVERIFY(qAbs(tabs->tabRect(0).width() - tabs->tabRect(1).width()) <= 1);
+    }
+  }
+
   void settingsLayout() {
     const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
     MainWindow window;
@@ -922,7 +1018,10 @@ class DesktopTests final : public QObject {
     QVERIFY(QTest::qWaitForWindowExposed(&dialog));
     auto* shot = dialog.findChild<QLineEdit*>("screenshotKey");
     auto* record = dialog.findChild<QLineEdit*>("recordingKey");
-    QCOMPARE(dialog.findChildren<QCheckBox*>().size(), 1);  // Only close-to-tray remains.
+    auto* general = dialog.findChild<QWidget*>("generalSettings");
+    QVERIFY(general && general->isVisible());
+    QCOMPARE(general->findChildren<QCheckBox*>().size(), 1);
+    QVERIFY(dialog.findChild<QLineEdit*>("clipboardKey"));
     auto* close = dialog.findChild<QCheckBox*>("closeToTray");
     auto* message = dialog.findChild<QLabel*>("settingsWarning");
     auto* save = dialog.findChild<QPushButton*>("confirm");

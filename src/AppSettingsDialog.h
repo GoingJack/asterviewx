@@ -9,6 +9,8 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QSpinBox;
+class QTabBar;
 class ShortcutEdit;
 
 class AppSettingsDialog final : public QDialog {
@@ -17,6 +19,7 @@ class AppSettingsDialog final : public QDialog {
  public:
   AppSettingsDialog(AppSettings* settings, bool trayAvailable, QWidget* parent = nullptr);
   bool restartRequested() const { return restartRequested_; }
+  void showClipboardSettings();
 
 #ifdef Q_OS_WIN
  protected:
@@ -38,6 +41,15 @@ class AppSettingsDialog final : public QDialog {
   AppSettings* settings_;
   ShortcutEdit* screenshot_ = nullptr;
   ShortcutEdit* recording_ = nullptr;
+  QTabBar* tabs_;
+  ShortcutEdit* clipboardKey_ = nullptr;
+  QCheckBox* enableHistory_;
+  QCheckBox* persistent_;
+  QCheckBox* directPaste_;
+  QCheckBox* deduplicate_;
+  QSpinBox* limit_;
+  QSpinBox* imageMiB_;
+  QSpinBox* days_;
   QCheckBox* closeToTray_;
   QLabel* warning_;
   QButtonGroup* languages_;

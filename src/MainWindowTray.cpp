@@ -55,6 +55,9 @@ void MainWindow::enableSystemTray() {
   trayPause_ = menu->addAction(tr("Pause recording"), this, [this] {
     screenRecorder_.setPaused(screenRecorder_.state() == State::Recording);
   });
+  trayClipboard_ = menu->addAction(QIcon(":/player-icons/clipboard.svg"), clipboardActionText(),
+                                   this, &MainWindow::showClipboardHistory);
+  trayClipboard_->setObjectName("trayClipboard");
   menu->addSeparator();
   traySettings_ = menu->addAction(QIcon(":/player-icons/record-settings.svg"),
                                   tr("Application settings…"), this, &MainWindow::openAppSettings);
@@ -98,6 +101,8 @@ void MainWindow::updateTray() {
   trayScreenshot_->setText(tr("Take screenshot\t%1").arg(
       settings_->values().screenshot.toString(QKeySequence::NativeText)));
   trayScreenshot_->setEnabled(idle);
+  trayClipboard_->setText(clipboardActionText());
+  trayClipboard_->setEnabled(idle);
   trayRecording_->setText(state == State::Stopping ? tr("Saving recording…") : recordingActionText());
   trayRecording_->setIcon(QIcon(active ? ":/player-icons/stop.svg" : ":/player-icons/record.svg"));
   trayRecording_->setEnabled(idle || (ready && active && state != State::Stopping));

@@ -150,6 +150,8 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent, QAction* openPreview, Mode
     if (ocrAction_->isChecked()) ocr_->addActions(menu);
     menu.addAction(ocrAction_);
     menu.addAction(tr("Extract text from clipboard image"), this, &ImageViewerWindow::pasteImageRequested);
+    menu.addAction(QIcon(":/player-icons/clipboard.svg"), tr("Clipboard history"),
+                   this, &ImageViewerWindow::historyRequested);
     menu.addSeparator();
     menu.addAction(copyAction_);
     menu.addAction(saveAction_);
@@ -206,13 +208,13 @@ void ImageViewerWindow::showImage(const QString& path, int position, int count) 
   }
 }
 
-void ImageViewerWindow::showSnapshot(const QImage& image, const QString& label) {
+void ImageViewerWindow::showSnapshot(const QImage& image, const QString& label, bool withOcr) {
   clearImage();
   if (image.isNull()) return;
   snapshotLabel_ = label;
   updateFileLabel();
   setPixels(image);
-  extractText();
+  if (withOcr) extractText();
 }
 
 void ImageViewerWindow::extractText() {

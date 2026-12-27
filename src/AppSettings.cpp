@@ -79,8 +79,9 @@ AppSettings::Language AppSettings::activeLanguage() {
 }
 
 AppSettings::AppSettings(QWidget* window)
-    : QObject(window), screenshot_(new QShortcut(window)), recording_(new QShortcut(window)) {
-  for (auto* local : {screenshot_, recording_}) {
+    : QObject(window), screenshot_(new QShortcut(window)), recording_(new QShortcut(window)),
+      clipboard_(new QShortcut(window)) {
+  for (auto* local : {screenshot_, recording_, clipboard_}) {
     local->setContext(Qt::ApplicationShortcut);
     local->setAutoRepeat(false);
     connect(local, &QShortcut::activated, this, [this, local] { trigger(local->key()); });
@@ -96,6 +97,15 @@ AppSettings::AppSettings(QWidget* window)
   };
   load("screenshot/key", saved.screenshot);
   load("screenRecord/key", saved.recording);
+  load("clipboard/key", saved.clipboardKey);
+  auto& history = saved.clipboard;
+  history.enabled = settings.value("clipboard/enabled", false).toBool();
+  history.persistent = settings.value("clipboard/persistent", false).toBool();
+  history.directPaste = settings.value("clipboard/directPaste", false).toBool();
+  history.deduplicate = settings.value("clipboard/deduplicate", true).toBool();
+  history.limit = settings.value("clipboard/limit", history.limit).toInt();
+  history.imageMiB = settings.value("clipboard/imageMiB", history.imageMiB).toInt();
+  history.days = settings.value("clipboard/days", history.days).toInt();
   saved.closeToTray = settings.value("application/closeToTray", saved.closeToTray).toBool();
   saved.language = savedLanguage();
 #ifdef Q_OS_WIN
@@ -109,6 +119,8 @@ void AppSettings::trigger(const QKeySequence& key) {
     emit screenshotRequested();
   else if (key == values_.recording)
     emit recordingRequested();
+  else if (key == values_.clipboardKey)
+    emit clipboardRequested();
 }
 
 QString AppSettings::check(const Preferences& values) { return configure(values, Mode::Check); }
@@ -116,6 +128,11 @@ QString AppSettings::save(const Preferences& values) { return configure(values, 
 
 QString AppSettings::configure(Preferences values, Mode mode) {
   QStringList warnings;
+  auto& history = values.clipboard;
+  history.limit = qBound(1, history.limit, 500);
+  history.imageMiB = qBound(1, history.imageMiB, 512);
+  history.days = qBound(1, history.days, 365);
+  if (!history.enabled) history.persistent = history.directPaste = false;
   const auto invalid = [](const QKeySequence& key) {
     return !GlobalShortcut::supported(key) || reserved(key);
   };
@@ -131,23 +148,31 @@ QString AppSettings::configure(Preferences values, Mode mode) {
                                                                   : defaults.recording;
       warnings << tr("Recording shortcut set to %1.").arg(displayKey(values.recording));
     }
+    if (invalid(values.clipboardKey) || values.clipboardKey == values.screenshot ||
+        values.clipboardKey == values.recording) {
+      for (const auto& key : {defaults.clipboardKey, defaults.screenshot, defaults.recording}) {
+        if (key != values.screenshot && key != values.recording) {
+          values.clipboardKey = key;
+          break;
+        }
+      }
+      warnings << tr("Clipboard shortcut set to %1.").arg(displayKey(values.clipboardKey));
+    }
   }
   if (values.screenshot == values.recording)
     return tr("Choose different shortcuts for screenshots and recording.");
+  if (values.clipboardKey == values.screenshot || values.clipboardKey == values.recording)
+    return tr("Choose a different shortcut for clipboard history.");
 
-  // Stage both keys together. Reusing by key also allows a direct swap. A failed
+  // Stage all keys together. Reusing by key also allows a direct swap. A failed
   // attempt or a live check drops only newly acquired registrations.
   decltype(registrations_) next;
-  // A startup conflict may have left a saved shortcut local-only. An unchanged
-  // pair must not prevent saving OCR or language preferences.
   const bool engineChanged = values.ocrEngine != values_.ocrEngine;
-  const bool keepLocalFallback = mode == Mode::Save && values.screenshot == values_.screenshot &&
-                                 values.recording == values_.recording &&
-                                 (engineChanged || values.language != values_.language ||
-                                  resolveLanguage(values.language) != activeLanguage());
-  for (const auto* binding : {&values.screenshot, &values.recording}) {
-    const QString name = binding == &values.screenshot ? tr("Screenshot") : tr("Recording");
-    const auto& key = *binding;
+  struct Binding { QString name; QKeySequence key, previous; };
+  const Binding bindings[] = {{tr("Screenshot"), values.screenshot, values_.screenshot},
+                              {tr("Recording"), values.recording, values_.recording},
+                              {tr("Clipboard history"), values.clipboardKey, values_.clipboardKey}};
+  for (const auto& [name, key, previous] : bindings) {
     if (!GlobalShortcut::supported(key))
       return tr("%1 needs a function key or a modifier with a letter or number.").arg(name);
     if (reserved(key))
@@ -161,12 +186,15 @@ QString AppSettings::configure(Preferences values, Mode mode) {
         const auto reason = (occupied ? tr("%1 shortcut %2 is already in use.")
                                       : tr("The system cannot register %1 shortcut %2."))
                                 .arg(name, displayKey(key));
-        if (mode != Mode::Startup && !keepLocalFallback)
+        // A shortcut already using a local fallback must never prevent saving
+        // privacy preferences. Still reject a newly assigned occupied chord.
+        if (mode != Mode::Startup && key != previous)
           return reason + " " + tr("Choose another shortcut or release it in the other app.");
         warnings << reason + " " + tr("It works in AsterViewX only.");
         continue;
       }
-      connect(registration.data(), &GlobalShortcut::triggered, this, [this, key] { trigger(key); });
+      connect(registration.data(), &GlobalShortcut::triggered, this,
+              [this, chord = key] { trigger(chord); });
     }
     next.insert(key, registration);
   }
@@ -175,6 +203,14 @@ QString AppSettings::configure(Preferences values, Mode mode) {
     QSettings settings;
     settings.setValue("screenshot/key", values.screenshot.toString(QKeySequence::PortableText));
     settings.setValue("screenRecord/key", values.recording.toString(QKeySequence::PortableText));
+    settings.setValue("clipboard/key", values.clipboardKey.toString(QKeySequence::PortableText));
+    settings.setValue("clipboard/enabled", history.enabled);
+    settings.setValue("clipboard/persistent", history.persistent);
+    settings.setValue("clipboard/directPaste", history.directPaste);
+    settings.setValue("clipboard/deduplicate", history.deduplicate);
+    settings.setValue("clipboard/limit", history.limit);
+    settings.setValue("clipboard/imageMiB", history.imageMiB);
+    settings.setValue("clipboard/days", history.days);
     settings.remove("screenshot/global");
     settings.remove("screenRecord/global");
     settings.setValue("application/closeToTray", values.closeToTray);
@@ -193,6 +229,9 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   screenshot_->setEnabled(!registered(values.screenshot));
   recording_->setKey(values.recording);
   recording_->setEnabled(!registered(values.recording));
+  clipboard_->setKey(values.clipboardKey);
+  clipboard_->setEnabled(!registered(values.clipboardKey));
   if (mode == Mode::Save && engineChanged) emit ocrEngineChanged();
+  if (mode == Mode::Save) emit preferencesSaved();
   return mode == Mode::Startup ? warnings.join('\n') : QString();
 }

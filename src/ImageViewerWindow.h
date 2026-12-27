@@ -22,7 +22,7 @@ class ImageViewerWindow final : public QWidget {
                              Mode mode = Mode::Library);
 
   void showImage(const QString& path, int position, int count);
-  void showSnapshot(const QImage& image, const QString& label);
+  void showSnapshot(const QImage& image, const QString& label, bool withOcr = true);
   void extractText();
   void bindOcrSettings(AppSettings* settings);
   void clearImage();
@@ -54,6 +54,7 @@ class ImageViewerWindow final : public QWidget {
   void openImagesRequested(const QStringList& files);
   void mediaListRequested();
   void pasteImageRequested();
+  void historyRequested();
 
  private:
   void loadCurrentImage();

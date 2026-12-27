@@ -1,0 +1,58 @@
+#pragma once
+
+#include "ClipboardPlatform.h"
+
+#include <QDialog>
+
+class ClipboardHistory;
+class QBoxLayout;
+class QButtonGroup;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPlainTextEdit;
+class QPushButton;
+class ImagePreview;
+
+class ClipboardDialog final : public QDialog {
+  Q_OBJECT
+ public:
+  explicit ClipboardDialog(ClipboardHistory* history);
+  void present(std::unique_ptr<ClipboardPlatform::PasteTarget> target = {});
+
+ signals:
+  void enableRequested();
+  void settingsRequested();
+  void previewRequested(const QImage& image, bool extractText);
+  void pinImageRequested(const QImage& image);
+  void pasteFailed();
+
+ protected:
+  bool eventFilter(QObject* watched, QEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
+  void changeEvent(QEvent* event) override;
+
+ private:
+  void refresh(bool keepSelection = true);
+  void updatePreview();
+  void updateLayout();
+  void updateStatus();
+  QString currentId() const;
+  void copy(bool paste);
+  void imageMenu();
+
+  ClipboardHistory* history_;
+  std::unique_ptr<ClipboardPlatform::PasteTarget> target_;
+  quint64 presentation_ = 0;
+  QString previewId_;
+  bool compact_ = false;
+  QLineEdit* search_;
+  QButtonGroup* filters_;
+  QWidget *tabs_, *panel_, *empty_, *detail_, *preview_;
+  QBoxLayout* columns_;
+  QListWidget* list_;
+  QPlainTextEdit* text_;
+  ImagePreview* image_;
+  QLabel *metadata_, *stamp_, *status_, *hint_, *message_, *emptyTitle_, *description_;
+  QPushButton *layoutButton_, *pause_, *clear_, *enable_, *expand_, *pin_, *ocr_, *more_, *paste_;
+};

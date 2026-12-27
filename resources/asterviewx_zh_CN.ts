@@ -62,6 +62,7 @@
 </context>
 <context>
   <name>ImageViewerWindow</name>
+  <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
   <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Extract text from clipboard image</source><translation>识别剪贴板图片</translation></message>
   <message><source>Images (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>图片 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
@@ -110,6 +111,9 @@
 </context>
 <context>
   <name>MainWindow</name>
+  <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
+  <message><source>Clipboard history&#9;%1</source><translation>剪贴板历史&#9;%1</translation></message>
+  <message><source>Direct paste unavailable. Paste manually from the clipboard.</source><translation>未能直接粘贴，请手动粘贴。</translation></message>
   <message><source>Extract text from clipboard image</source><translation>识别剪贴板图片</translation></message>
   <message><source>Extract text from frame</source><translation>提取当前帧文字</translation></message>
   <message><source>Clipboard image</source><translation>剪贴板图片</translation></message>
@@ -384,6 +388,9 @@ The complete file is at %2</source><translation>无法保存录屏。%1
 </context>
 <context>
   <name>AppSettings</name>
+  <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
+  <message><source>Clipboard shortcut set to %1.</source><translation>剪贴板历史快捷键已调整为 %1。</translation></message>
+  <message><source>Choose a different shortcut for clipboard history.</source><translation>剪贴板历史不能与截图或录屏使用同一个快捷键。</translation></message>
   <message><source>Screenshot shortcut reset to %1.</source><translation>截图快捷键已恢复为 %1。</translation></message>
   <message><source>Recording shortcut set to %1.</source><translation>录屏快捷键已调整为 %1。</translation></message>
   <message><source>%1 shortcut %2 is already in use.</source><translation>%1快捷键 %2 已被占用。</translation></message>
@@ -399,6 +406,21 @@ The complete file is at %2</source><translation>无法保存录屏。%1
 </context>
 <context>
   <name>AppSettingsDialog</name>
+  <message><source>General</source><translation>常规</translation></message>
+  <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
+  <message><source>Record clipboard changes from all apps</source><translation>记录所有应用的剪贴板内容</translation></message>
+  <message><source>Only new copies are recorded, including while running in the tray. Pause before copying secrets.</source><translation>仅记录开启后复制的内容，托盘运行时也会记录。复制敏感信息前请暂停。</translation></message>
+  <message><source>Global shortcut</source><translation>全局快捷键</translation></message>
+  <message><source>Move duplicates to the top</source><translation>重复内容移至顶部，不新增记录</translation></message>
+  <message><source>Show Paste for the previous window</source><translation>显示「粘贴」按钮，直接粘贴到上一个窗口</translation></message>
+  <message><source>Open history with the shortcut, then choose Paste. Double-click always copies.</source><translation>在其他应用中用快捷键打开历史，再点击「粘贴」。双击始终只复制。</translation></message>
+  <message><source>Keep history after quitting</source><translation>退出后保留历史记录</translation></message>
+  <message><source>Saved locally without encryption. Turning this off deletes saved copies, including pins.</source><translation>历史以未加密的形式保存在本机。关闭此项会删除磁盘副本，包括已固定的记录。</translation></message>
+  <message><source>Record limit</source><translation>最大记录数</translation></message>
+  <message><source>Image cache (MB)</source><translation>图片缓存 (MB)</translation></message>
+  <message><source>Keep for (days)</source><translation>保留天数</translation></message>
+  <message><source>Stop recording and delete all history, including pinned records?</source><translation>停止记录并删除全部历史，包括已固定的内容？</translation></message>
+  <message><source>Delete all saved records? They will remain in memory until you quit.</source><translation>删除全部历史记录的磁盘副本？退出前仍可查看内存中的记录。</translation></message>
   <message><source>Choose keys with the mouse</source><translation>用鼠标选择快捷键</translation></message>
   <message><source>Choose shortcut</source><translation>选择快捷键</translation></message>
   <message><source>Select modifiers, then click a key.</source><translation>先选择修饰键，再点击下方按键。</translation></message>
@@ -522,5 +544,68 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Text files (*.txt)</source><translation>文本文件 (*.txt)</translation></message>
   <message><source>Edit a copy</source><translation>校对文字副本</translation></message>
   <message><source>Close</source><translation>关闭</translation></message>
+</context>
+<context>
+  <name>ClipboardHistory</name>
+  <message><source>Some saved records could not be read.</source><translation>部分历史记录无法读取。</translation></message>
+  <message><source>Could not remove saved history. Check folder permissions.</source><translation>无法删除已保存的历史记录，请检查文件夹权限。</translation></message>
+  <message><source>Image exceeds the cache limit.</source><translation>图片超过缓存上限，已跳过。</translation></message>
+  <message><source>Text or file list is too large.</source><translation>文字或文件列表过大，已跳过。</translation></message>
+  <message><source>History is full. Unpin records or increase the limits.</source><translation>历史记录已满，请取消部分固定或调高容量上限。</translation></message>
+  <message><source>Could not save history. Check free space and folder permissions.</source><translation>无法保存历史记录，请检查剩余空间及文件夹权限。</translation></message>
+</context>
+<context>
+  <name>ClipboardDialog</name>
+  <message><source>Clipboard image</source><translation>剪贴板图片</translation></message>
+  <message><source>Files (%1)</source><translation>文件 (%1)</translation></message>
+  <message><source>Link</source><translation>链接</translation></message>
+  <message><source>Text</source><translation>文字</translation></message>
+  <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
+  <message><source>Pause</source><translation>暂停记录</translation></message>
+  <message><source>Resume</source><translation>继续记录</translation></message>
+  <message><source>Clear unpinned history</source><translation>清空未固定的记录</translation></message>
+  <message><source>Clipboard settings</source><translation>剪贴板设置</translation></message>
+  <message><source>Clear history</source><translation>清空历史</translation></message>
+  <message><source>Delete all unpinned records? Pinned records and the system clipboard will be kept.</source><translation>清空未固定的记录？已固定的记录和系统剪贴板内容将保留。</translation></message>
+  <message><source>Search text, links or file names</source><translation>搜索文字、链接或文件名</translation></message>
+  <message><source>All</source><translation>全部</translation></message>
+  <message><source>Images</source><translation>图片</translation></message>
+  <message><source>Files</source><translation>文件</translation></message>
+  <message><source>Pinned</source><translation>已固定</translation></message>
+  <message><source>Enable history</source><translation>开启剪贴板历史</translation></message>
+  <message><source>Preview</source><translation>预览</translation></message>
+  <message><source>Pin</source><translation>固定</translation></message>
+  <message><source>Unpin</source><translation>取消固定</translation></message>
+  <message><source>Delete record</source><translation>删除此条记录</translation></message>
+  <message><source>Image actions</source><translation>图片操作</translation></message>
+  <message><source>OCR</source><translation>提取文字</translation></message>
+  <message><source>Paste</source><translation>粘贴</translation></message>
+  <message><source>Copy</source><translation>复制</translation></message>
+  <message><source>↑ ↓ Select   Enter Copy</source><translation>↑ ↓ 选择   Enter 复制</translation></message>
+  <message><source>Switch to split view</source><translation>切换到双栏预览</translation></message>
+  <message><source>Switch to compact list</source><translation>切换到紧凑列表</translation></message>
+  <message><source>Resume recording</source><translation>继续记录</translation></message>
+  <message><source>Pause recording</source><translation>暂停记录</translation></message>
+  <message><source>Clipboard history is off</source><translation>剪贴板历史尚未开启</translation></message>
+  <message><source>Record new text, images and file paths from all apps, even in the tray. By default, records are erased when you quit.</source><translation>开启后会记录各应用新复制的文字、图片和文件路径，托盘运行时也会记录。默认退出应用后清空。</translation></message>
+  <message><source>No matching records</source><translation>没有匹配的记录</translation></message>
+  <message><source>Change the filter or search for another term.</source><translation>请切换分类或更换搜索词。</translation></message>
+  <message><source>Recording paused</source><translation>已暂停记录</translation></message>
+  <message><source>No history yet</source><translation>暂无历史记录</translation></message>
+  <message><source>Resume to record new copies.</source><translation>点击「继续记录」后，将记录新复制的内容。</translation></message>
+  <message><source>Copy text, a picture or a file to see it here.</source><translation>复制一段文字、一张图片或一个文件，就能在这里看到。</translation></message>
+  <message><source>Paused</source><translation>已暂停</translation></message>
+  <message><source>Recording</source><translation>记录中</translation></message>
+  <message><source>Saved locally</source><translation>本地保存</translation></message>
+  <message><source>This session only</source><translation>仅本次运行</translation></message>
+  <message><source>%1 · %2 records · %3</source><translation>%1 · %2 条 · %3</translation></message>
+  <message><source>Not recording</source><translation>未开启记录</translation></message>
+  <message><source>Paste into the previous window (Ctrl+Enter)</source><translation>粘贴到上一个窗口 (Ctrl+Enter)</translation></message>
+  <message><source>Use the global shortcut from a supported app to paste.</source><translation>请从支持的应用中用全局快捷键打开历史以直接粘贴。</translation></message>
+  <message><source>%1 · %2 characters</source><translation>%1 · %2 个字符</translation></message>
+  <message><source>Open in new window</source><translation>在独立窗口打开</translation></message>
+  <message><source>Save image as…</source><translation>图片另存为…</translation></message>
+  <message><source>Pin image to screen</source><translation>贴到屏幕</translation></message>
+  <message><source>Could not copy. Please try again.</source><translation>复制失败，请重试。</translation></message>
 </context>
 </TS>

@@ -7,6 +7,8 @@
 #include "PinnedScreenshot.h"
 #include "AppSettings.h"
 #include "AppSettingsDialog.h"
+#include "ClipboardDialog.h"
+#include "ClipboardHistory.h"
 #include <QSystemTrayIcon>
 #include "VideoStill.h"
 #include "FolderScanner.h"
@@ -272,6 +274,14 @@ void MainWindow::buildLibraryControls() {
   connect(new QShortcut(QKeySequence::Paste, this), &QShortcut::activated,
           this, &MainWindow::pasteImageForOcr);
   settings_ = new AppSettings(this);
+  const auto data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+  history_ = new ClipboardHistory(data.isEmpty() ? QString() : QDir(data).filePath("clipboard"), this);
+  history_->configure(settings_->values().clipboard);
+  connect(settings_, &AppSettings::preferencesSaved, this, [this] {
+    history_->configure(settings_->values().clipboard);
+    updateTray();
+  });
+  connect(settings_, &AppSettings::clipboardRequested, this, [this] { presentClipboard(true); });
   imageViewer_->bindOcrSettings(settings_);
   connect(settings_, &AppSettings::screenshotRequested, this, &MainWindow::takeScreenShot);
   connect(settings_, &AppSettings::recordingRequested, this, &MainWindow::recordScreenArea);
@@ -631,6 +641,7 @@ void MainWindow::connectLibrarySignals() {
   connect(imageViewer_, &ImageViewerWindow::mediaListRequested,
           this, &MainWindow::togglePlaylistPanel);
   connect(imageViewer_, &ImageViewerWindow::pasteImageRequested, this, &MainWindow::pasteImageForOcr);
+  connect(imageViewer_, &ImageViewerWindow::historyRequested, this, &MainWindow::showClipboardHistory);
   connect(imageViewer_, &ImageViewerWindow::navigate, this, [this](int offset) {
     if (!showingImageList_) return;
     const int index = playlistPanel_->browsePosition(imageModel_->currentIndex());
@@ -1767,6 +1778,7 @@ void MainWindow::recordScreenArea() {
     return;
   }
   if (screenSelectionOverlay_ || screenshotStarting_) return;
+  if (historyDialog_) historyDialog_->hide();
   QString error;
   if (!screenRecorder_.requestScreenRecordingPermission(&error)) {
     QMessageBox::warning(this, tr("Screen recording"), error);
@@ -1782,9 +1794,16 @@ void MainWindow::recordScreenArea() {
 }
 
 void MainWindow::openAppSettings() {
+  showSettings(false);
+}
+
+void MainWindow::showSettings(bool clipboardPage) {
   if (QApplication::activeModalWidget() || screenshotStarting_ || screenSelectionOverlay_ ||
       screenRecorder_.isActive() || quitting_ || closeWhenSaved_) return;
-  AppSettingsDialog dialog(settings_, trayAvailable(), isVisible() && !isMinimized() ? this : nullptr);
+  QWidget* owner = isVisible() && !isMinimized() ? this : nullptr;
+  if (clipboardPage) owner = historyDialog_;
+  AppSettingsDialog dialog(settings_, trayAvailable(), owner);
+  if (clipboardPage) dialog.showClipboardSettings();
   if (dialog.exec() != QDialog::Accepted) return;
   updateTray();
   if (!dialog.restartRequested()) return;
@@ -1796,6 +1815,7 @@ void MainWindow::openAppSettings() {
 void MainWindow::takeScreenShot() {
   if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_) return;
   if (screenSelectionOverlay_ || screenshotStarting_ || screenRecorder_.isActive()) return;
+  if (historyDialog_) historyDialog_->hide();
 #ifdef Q_OS_MACOS
   QString error;
   if (!screenRecorder_.requestScreenRecordingPermission(&error)) {
@@ -1904,7 +1924,7 @@ void MainWindow::createScreenSelectionOverlay() {
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotOcrRequested, this,
           [this](const QImage& image) {
             finishScreenShot();
-            openOcrPreview(image, tr("Screenshot"));
+            openSnapshot(image, tr("Screenshot"));
           });
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::colorPicked, this,
           [this](const QString& hex) {
@@ -1923,20 +1943,23 @@ void MainWindow::createScreenSelectionOverlay() {
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotPinRequested, this,
           [this](const QImage& image, const QRect& globalRect) {
             finishScreenShot();
-            // Native owned windows disappear when the owner minimizes. A pin
-            // stays above other applications until it or the player closes.
-            auto* pin = new PinnedScreenshot(image, globalRect);
-            connect(pin, &PinnedScreenshot::extractTextRequested, this,
-                    [this, image, pin] { openOcrPreview(image, tr("Screenshot"), pin); });
-            connect(this, &QObject::destroyed, pin, &QWidget::close);
-            pin->show();
-            pin->raise();
-            pin->activateWindow();
+            pinImage(image, globalRect);
           });
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::cancelled, this, [this] {
     if (screenRecorder_.isActive()) screenRecorder_.stop();
     finishScreenShot();
   });
+}
+
+void MainWindow::pinImage(const QImage& image, const QRect& geometry) {
+  // Keep pins independent when the player minimizes or closes to the tray.
+  auto* pin = new PinnedScreenshot(image, geometry);
+  connect(pin, &PinnedScreenshot::extractTextRequested, this,
+          [this, image, pin] { openSnapshot(image, tr("Screenshot"), pin); });
+  connect(this, &QObject::destroyed, pin, &QWidget::close);
+  pin->show();
+  pin->raise();
+  pin->activateWindow();
 }
 
 void MainWindow::destroyScreenSelectionOverlay() {
@@ -2065,6 +2088,8 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
     menu.addAction(QIcon(":/player-icons/folder.svg"), tr("Open folder…"), this, &MainWindow::addFolder);
     menu.addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text from clipboard image"),
                    this, &MainWindow::pasteImageForOcr);
+    menu.addAction(QIcon(":/player-icons/clipboard.svg"), clipboardActionText(),
+                   this, &MainWindow::showClipboardHistory)->setEnabled(!screenRecorder_.isActive());
     menu.addAction(playlistButton_->icon(), tr("Media list"), this, &MainWindow::togglePlaylistPanel);
   }
   if (hasVideo) {
@@ -2077,7 +2102,7 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
     video->addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text from frame"), this, [this] {
       const auto image = currentVideoFrame();
       if (image.isNull()) return showRecordNotice(tr("Frame not ready"));
-      openOcrPreview(image, tr("Video frame"));
+      openSnapshot(image, tr("Video frame"));
     })->setEnabled(hasFrame);
     video->addSeparator();
     video->addAction(tr("Copy video file"), this, &MainWindow::copyCurrentFile);
@@ -2519,6 +2544,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   }
   quitting_ = true;
   screenshotStarting_ = false;
+  if (historyDialog_) historyDialog_->hide();
   if (tray_) tray_->hide();
   destroyScreenSelectionOverlay();
   for (FolderScanner* scanner : folderScanners_) scanner->requestInterruption();

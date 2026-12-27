@@ -15,6 +15,8 @@
 class VideoStill;
 class AppMenu;
 class AppSettings;
+class ClipboardDialog;
+class ClipboardHistory;
 class QAction;
 class QSystemTrayIcon;
 class QCheckBox;
@@ -99,6 +101,7 @@ class MainWindow final : public CommonWindow {
   void restoreRecordingControls();
   void takeScreenShot();
   void openAppSettings();
+  void showClipboardHistory();
 
  private:
   // A detached video uses the same playback pipeline and transport controls
@@ -108,8 +111,13 @@ class MainWindow final : public CommonWindow {
   void setVideoTitle(const QString& file);
   void openIndependentPreview(const QString& file);
   void openImagePreview(const QString& file, QWidget* source, bool extractText = false);
-  void openOcrPreview(const QImage& image, const QString& title, QWidget* source = nullptr);
+  void openSnapshot(const QImage& image, const QString& title, QWidget* source = nullptr,
+                    bool withOcr = true);
   void pasteImageForOcr();
+  void presentClipboard(bool fromShortcut);
+  void showSettings(bool clipboardPage);
+  void pinImage(const QImage& image, const QRect& geometry);
+  QString clipboardActionText() const;
   ImageViewerWindow* createImagePreview(CommonWindow* window, QAction* action, const QString& title);
   void showPreviewWindow(CommonWindow* window, QWidget* source);
   void buildWelcomePage();
@@ -196,10 +204,13 @@ class MainWindow final : public CommonWindow {
   Qt::WindowStates screenshotWindowState_;
   bool screenshotStarting_ = false;
   AppSettings* settings_ = nullptr;
+  ClipboardHistory* history_ = nullptr;
+  ClipboardDialog* historyDialog_ = nullptr;
   QSystemTrayIcon* tray_ = nullptr;
   QAction* trayScreenshot_ = nullptr;
   QAction* trayRecording_ = nullptr;
   QAction* trayPause_ = nullptr;
+  QAction* trayClipboard_ = nullptr;
   QAction* traySettings_ = nullptr;
   QAction* trayQuit_ = nullptr;
   bool quitting_ = false;

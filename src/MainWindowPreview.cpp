@@ -1,5 +1,8 @@
 #include "MainWindow.h"
 
+#include "AppSettings.h"
+#include "ClipboardDialog.h"
+#include "ClipboardHistory.h"
 #include "ImageViewerWindow.h"
 #include "PlaylistModel.h"
 
@@ -8,6 +11,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QFileInfo>
+#include <QMessageBox>
 #include <QScreen>
 #include <QShortcut>
 #include <QSlider>
@@ -20,6 +24,7 @@ MainWindow::~MainWindow() {
   // Top-level previews have no native owner, so minimizing the library never
   // hides them. Release them before QApplication (also on session shutdown).
   qApp->removeEventFilter(this);
+  delete historyDialog_;
   const auto windows = previews_;
   for (auto* window : windows) delete window;
 }
@@ -95,14 +100,15 @@ void MainWindow::openImagePreview(const QString& file, QWidget* source, bool ext
   if (extractText) viewer->extractText();
 }
 
-void MainWindow::openOcrPreview(const QImage& image, const QString& title, QWidget* source) {
+void MainWindow::openSnapshot(const QImage& image, const QString& title, QWidget* source,
+                              bool withOcr) {
   if (image.isNull()) return;
   auto* owner = previewOwner_ ? previewOwner_ : this;
   auto* window = new CommonWindow;
   window->setMinimumSize(560, 360);
   auto* viewer = owner->createImagePreview(window, nullptr, title);
   owner->showPreviewWindow(window, source ? source : this);
-  viewer->showSnapshot(image, title);
+  viewer->showSnapshot(image, title, withOcr);
 }
 
 void MainWindow::pasteImageForOcr() {
@@ -115,7 +121,54 @@ void MainWindow::pasteImageForOcr() {
     else showRecordNotice(message);
     return;
   }
-  openOcrPreview(image, tr("Clipboard image"), source);
+  openSnapshot(image, tr("Clipboard image"), source);
+}
+
+QString MainWindow::clipboardActionText() const {
+  return tr("Clipboard history\t%1").arg(
+      settings_->values().clipboardKey.toString(QKeySequence::NativeText));
+}
+
+void MainWindow::showClipboardHistory() { presentClipboard(false); }
+
+void MainWindow::presentClipboard(bool fromShortcut) {
+  if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_ || screenshotStarting_ ||
+      screenSelectionOverlay_ || screenRecorder_.isActive()) return;
+  if (!historyDialog_) {
+    // A parentless dialog can open from the tray without restoring the player.
+    historyDialog_ = new ClipboardDialog(history_);
+    connect(historyDialog_, &ClipboardDialog::settingsRequested, this, [this] { showSettings(true); });
+    connect(historyDialog_, &ClipboardDialog::enableRequested, this, [this] {
+      auto values = settings_->values();
+      values.clipboard.enabled = true;
+      const auto error = settings_->save(values);
+      if (!error.isEmpty()) QMessageBox::warning(historyDialog_, tr("Clipboard history"), error);
+    });
+    connect(historyDialog_, &ClipboardDialog::previewRequested, this,
+            [this](const QImage& image, bool ocr) {
+      openSnapshot(image, tr("Clipboard image"), historyDialog_, ocr);
+    });
+    connect(historyDialog_, &ClipboardDialog::pinImageRequested, this, [this](const QImage& image) {
+      auto* screen = QGuiApplication::screenAt(historyDialog_->frameGeometry().center());
+      if (!screen) screen = QGuiApplication::primaryScreen();
+      const auto area = screen->availableGeometry();
+      QSize size = image.size() / image.devicePixelRatio();
+      if (size.width() > area.width() || size.height() > area.height())
+        size.scale(area.size() * .8, Qt::KeepAspectRatio);
+      QRect rect(QPoint(), size);
+      rect.moveCenter(area.center());
+      pinImage(image, rect);
+    });
+    connect(historyDialog_, &ClipboardDialog::pasteFailed, this, [this] {
+      showRecordNotice(tr("Direct paste unavailable. Paste manually from the clipboard."));
+    });
+  }
+  if (fromShortcut && historyDialog_->isActiveWindow() && historyDialog_->isVisible()) {
+    historyDialog_->hide();
+    return;
+  }
+  const bool allowPaste = fromShortcut && history_->options().directPaste;
+  historyDialog_->present(allowPaste ? ClipboardPlatform::previousWindow() : nullptr);
 }
 
 ImageViewerWindow* MainWindow::createImagePreview(CommonWindow* window, QAction* action,
@@ -125,6 +178,7 @@ ImageViewerWindow* MainWindow::createImagePreview(CommonWindow* window, QAction*
   window->setWindowContent(viewer);
   window->setWindowTitle(tr("%1 — AsterViewX Preview").arg(title));
   connect(viewer, &ImageViewerWindow::pasteImageRequested, this, &MainWindow::pasteImageForOcr);
+  connect(viewer, &ImageViewerWindow::historyRequested, this, &MainWindow::showClipboardHistory);
   connect(new QShortcut(QKeySequence::Paste, window), &QShortcut::activated,
           this, &MainWindow::pasteImageForOcr);
   connect(new QShortcut(QKeySequence(Qt::Key_Escape), window), &QShortcut::activated,

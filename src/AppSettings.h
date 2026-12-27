@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ClipboardOptions.h"
 #include "OcrEngine.h"
 
 #include <QHash>
@@ -27,6 +28,8 @@ class AppSettings final : public QObject {
     bool closeToTray = true;
     Language language = Language::System;
     Ocr::Engine ocrEngine = Ocr::Engine::Automatic;
+    QKeySequence clipboardKey{QStringLiteral("Ctrl+Alt+V")};
+    ClipboardOptions clipboard;
   };
 
   explicit AppSettings(QWidget* window);
@@ -39,6 +42,8 @@ class AppSettings final : public QObject {
  signals:
   void screenshotRequested();
   void recordingRequested();
+  void clipboardRequested();
+  void preferencesSaved();
   void ocrEngineChanged();
 
  private:
@@ -50,5 +55,6 @@ class AppSettings final : public QObject {
   QString startupWarning_;
   QShortcut* screenshot_;
   QShortcut* recording_;
+  QShortcut* clipboard_;
   QHash<QKeySequence, QSharedPointer<GlobalShortcut>> registrations_;
 };
