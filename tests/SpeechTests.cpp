@@ -2,10 +2,12 @@
 #include "MainWindow.h"
 #include "PlaylistPanel.h"
 #include "SpeechDialog.h"
+#include "SpeechFocus.h"
 #include "SpeechJob.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDir>
@@ -18,6 +20,9 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <algorithm>
+#include <cmath>
 
 class SpeechTests final : public QObject {
   Q_OBJECT
@@ -126,6 +131,62 @@ class SpeechTests final : public QObject {
     }
   }
 
+  void suppressBackground() {
+    std::atomic_bool cancel{false};
+    std::vector<float> signal(32007), output;
+    for (int i = 0; i < int(signal.size()); ++i)
+      signal[i] = 0.4f * std::sin(2 * 3.14159265f * i / 32);
+    signal[14913] += 1;
+    QVERIFY(SpeechFocus::enhance(signal, output, cancel));
+    QCOMPARE(output.size(), signal.size());
+    double power = 0;
+    for (auto x : output) power += x * x;
+    QVERIFY(power < 0.04 * signal.size());
+    QCOMPARE(int(std::max_element(output.begin(), output.end()) - output.begin()), 14913);
+    for (int count : {0, 1, 255, 256, 257, 8192}) {
+      QVERIFY(SpeechFocus::enhance(std::vector<float>(count), output, cancel));
+      QCOMPARE(int(output.size()), count);
+      for (auto x : output) QCOMPARE(x, 0.0f);
+    }
+    cancel = true;
+    QVERIFY(!SpeechFocus::enhance(signal, output, cancel));
+    QVERIFY(SpeechFocus::hasLoop(QStringLiteral("再说，").repeated(15)));
+    QVERIFY(SpeechFocus::hasLoop(QStringLiteral("Welcome! ").repeated(7)));
+    QVERIFY(!SpeechFocus::hasLoop(QStringLiteral("好好好，我们下周三开会，再见，再见。")));
+    QVERIFY(!SpeechFocus::hasLoop(QStringLiteral("The first stop is on the right. The next is on the left.")));
+  }
+
+  void chooseVoiceTrack() {
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    const auto path = media.filePath("voice-track.mka");
+    if (!QFile::exists(path)) QSKIP("Run tests/make_media.py for media fixtures");
+    SpeechDialog dialog(path);
+    dialog.show();
+    dialog.setSource(media.filePath("tracks.mkv"));
+    dialog.setSource(path);
+    QTRY_COMPARE_WITH_TIMEOUT(dialog.track_->count(), 3, 5000);
+    QVERIFY(dialog.track_->isVisible());
+    QCOMPARE(dialog.track_->currentData().toInt(), -1);
+    QVERIFY(dialog.track_->itemText(2).contains("Speech"));
+    dialog.track_->setCurrentIndex(2);
+    QCOMPARE(dialog.track_->currentData().toInt(), 1);
+    dialog.language_->setCurrentIndex(dialog.language_->findData("en"));
+    QVERIFY(!dialog.focus_->isChecked());
+    dialog.focus_->click();
+    dialog.start_->click();
+    QVERIFY(!dialog.focus_->isEnabled() && !dialog.track_->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(), 30000);
+    const QString text = dialog.transcript(false);
+    QVERIFY2(text.contains("country", Qt::CaseInsensitive), qPrintable(text + dialog.status_->text()));
+    QVERIFY(dialog.focus_->isEnabled() && dialog.track_->isEnabled());
+    SpeechDialog next(SPEECH_SAMPLE);
+    QVERIFY(next.focus_->isChecked());
+    QCOMPARE(next.track_->currentData().toInt(), -1);
+    next.focus_->click();
+    dialog.setSource(SPEECH_SAMPLE);
+    QVERIFY(dialog.track_->isHidden());
+  }
+
   void playerEntryPoints() {
     MainWindow window;
     auto* action = window.findChild<QAction*>("transcribeMedia");
@@ -156,6 +217,15 @@ class SpeechTests final : public QObject {
     dialog.appendSegment(6000, 8000, "discard");
     dialog.appendSegment(90000000, 90003040, "Hello!");
     dialog.table_->item(0, 1)->setText("校对🎧");
+    for (int i = 0; i < 3; ++i) dialog.table_->item(i, 0)->setCheckState(Qt::Unchecked);
+    QVERIFY(dialog.transcript(false).isEmpty());
+    QVERIFY(!dialog.copy_->isEnabled() && !dialog.txt_->isEnabled() && !dialog.srt_->isEnabled());
+    dialog.table_->item(0, 0)->setCheckState(Qt::Checked);
+    dialog.table_->item(2, 0)->setCheckState(Qt::Checked);
+    QVERIFY(dialog.copy_->isEnabled() && dialog.txt_->isEnabled() && dialog.srt_->isEnabled());
+    QVERIFY(!dialog.transcript(true).contains("discard"));
+    dialog.table_->item(1, 0)->setCheckState(Qt::Checked);
+    QVERIFY(dialog.transcript(false).contains("discard"));
     dialog.table_->item(1, 1)->setText("  ");
     const QString text = QStringLiteral("校对🎧\nHello!");
     const QString srt = QStringLiteral("1\n00:00:00,020 --> 00:00:05,330\n校对🎧\n\n"
@@ -185,6 +255,9 @@ class SpeechTests final : public QObject {
     QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(), 5000);
     QVERIFY(dialog.browse_->isEnabled());
     if (qgetenv("ASTERVIEWX_SPEECH_LANG") == "zh") dialog.language_->setCurrentIndex(1);
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_SPEECH_FOCUS")) dialog.focus_->setChecked(true);
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_SPEECH_BASE") && dialog.model_->count() > 1)
+      dialog.model_->setCurrentIndex(1);
     dialog.start_->click();
     QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(), 30000);
     QVERIFY2(dialog.table_->rowCount() > 0, qPrintable(dialog.status_->text()));
@@ -205,7 +278,8 @@ class SpeechTests final : public QObject {
     const auto path = qEnvironmentVariable("ASTERVIEWX_SPEECH_FILE");
     if (path.isEmpty()) QSKIP("Set ASTERVIEWX_SPEECH_FILE for a local measurement");
     SpeechJob job(path, qgetenv("ASTERVIEWX_SPEECH_LANG"),
-                  qEnvironmentVariableIsSet("ASTERVIEWX_SPEECH_BASE"), nullptr, SPEECH_MODELS);
+                  qEnvironmentVariableIsSet("ASTERVIEWX_SPEECH_BASE"), nullptr, SPEECH_MODELS,
+                  qEnvironmentVariableIsSet("ASTERVIEWX_SPEECH_FOCUS"));
     QSignalSpy results(&job, &SpeechJob::segment);
     QSignalSpy done(&job, &SpeechJob::completed);
     QElapsedTimer timer;

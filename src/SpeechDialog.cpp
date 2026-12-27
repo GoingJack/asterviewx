@@ -3,10 +3,12 @@
 #include "AppStartup.h"
 #include "MediaFiles.h"
 #include "PlaylistModel.h"
+#include "SpeechAudio.h"
 #include "SpeechJob.h"
 
 #include <QApplication>
 #include <QBuffer>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDir>
@@ -19,6 +21,7 @@
 #include <QMimeData>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -81,6 +84,14 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
     if (!path.isEmpty() && path != source_ && canReplace()) setSource(path);
   });
 
+  track_ = new QComboBox(this);
+  track_->setObjectName("speechTrack");
+  track_->setAccessibleName(tr("Audio track"));
+  track_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  track_->setMinimumContentsLength(15);
+  layout->addWidget(track_);
+
+  options_ = new QBoxLayout(QBoxLayout::TopToBottom);
   auto* options = new QHBoxLayout;
   auto* label = new QLabel(tr("Spoken language"), this);
   options->addWidget(label);
@@ -94,18 +105,45 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
   language_->addItem(tr("Korean"), "ko");
   options->addWidget(language_);
   model_ = new QComboBox(this);
+  model_->setObjectName("speechModel");
   model_->setAccessibleName(tr("Local model"));
-  model_->addItem("Whisper Tiny");
-  if (SpeechJob::hasBaseModel()) model_->addItem("Whisper Base");
+  model_->addItem("Whisper Tiny", "tiny");
+  if (SpeechJob::hasBaseModel()) model_->addItem("Whisper Base", "base");
   model_->setVisible(model_->count() > 1);
   options->addWidget(model_);
   options->addStretch();
+  options_->addLayout(options);
+  auto* actions = new QHBoxLayout;
+  focus_ = new QCheckBox(tr("Enhance speech"), this);
+  focus_->setObjectName("speechFocus");
+  focus_->setToolTip(tr("Reduces interference from steady background music. Transcription takes "
+                        "longer and may miss quiet speech. Singing and other speakers on the "
+                        "same track cannot be fully separated."));
+  actions->addWidget(focus_);
+  actions->addStretch();
   start_ = new QPushButton(tr("Start transcription"), this);
   start_->setObjectName("speechStart");
   start_->ensurePolished();
   start_->setMinimumWidth(start_->sizeHint().width());
-  options->addWidget(start_);
-  layout->addLayout(options);
+  actions->addWidget(start_);
+  options_->addLayout(actions);
+  layout->addLayout(options_);
+
+  // Only user actions update preferences. In particular, temporarily missing
+  // the optional Base model must not erase a saved choice.
+  const auto remember = [this](QComboBox* box, const QString& key) {
+    const int index = box->findData(QSettings().value(key));
+    if (index >= 0) box->setCurrentIndex(index);
+    connect(box, qOverload<int>(&QComboBox::activated), this, [box, key](int index) {
+      QSettings().setValue(key, box->itemData(index));
+    });
+  };
+  remember(language_, "speech/language");
+  remember(model_, "speech/model");
+  focus_->setChecked(QSettings().value("speech/focus", false).toBool());
+  connect(focus_, &QCheckBox::clicked, this, [](bool checked) {
+    QSettings().setValue("speech/focus", checked);
+  });
   connect(start_, &QPushButton::clicked, this, [this] {
     if (!job_) return start();
     job_->cancel();
@@ -119,19 +157,24 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
   layout->addWidget(progress_);
   table_ = new QTableWidget(0, 2, this);
   table_->setObjectName("speechResults");
-  table_->setHorizontalHeaderLabels({tr("Start"), tr("Transcript · Double-click to edit")});
+  table_->setHorizontalHeaderLabels({tr("Include · Start"), tr("Transcript · Double-click to edit")});
+  table_->horizontalHeaderItem(0)->setToolTip(
+      tr("Only checked rows are copied or saved. Check a skipped row to include it again."));
   table_->verticalHeader()->hide();
   table_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
   table_->verticalHeader()->setMinimumSectionSize(38);
   table_->horizontalHeader()->setStretchLastSection(true);
   table_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
   table_->horizontalHeader()->setSectionsClickable(false);
-  table_->setColumnWidth(0, 100);
+  table_->setColumnWidth(0, qMax(130, table_->horizontalHeader()->sectionSizeHint(0)));
   table_->setShowGrid(false);
   table_->setAlternatingRowColors(true);
   table_->setSelectionBehavior(QAbstractItemView::SelectRows);
   table_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-  connect(table_, &QTableWidget::cellChanged, this, [this] { edited_ = true; });
+  connect(table_, &QTableWidget::cellChanged, this, [this] {
+    edited_ = true;
+    updateExportControls(true);
+  });
   layout->addWidget(table_, 1);
   placeholder_ = new QLabel(this);
   placeholder_->setObjectName("speechPlaceholder");
@@ -145,7 +188,7 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
   status_->setObjectName("speechStatus");
   layout->addWidget(status_);
   auto* footer = new QHBoxLayout;
-  copy_ = new QPushButton(tr("Copy all"), this);
+  copy_ = new QPushButton(tr("Copy checked"), this);
   txt_ = new QPushButton(tr("Save TXT…"), this);
   srt_ = new QPushButton(tr("Save SRT…"), this);
   footer->addWidget(copy_);
@@ -155,7 +198,7 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
   layout->addLayout(footer);
   connect(copy_, &QPushButton::clicked, this, [this] {
     const QString text = transcript(false);
-    if (text.isEmpty()) return;
+    if (text.isEmpty()) return updateExportControls();
     QApplication::clipboard()->setText(text);
     status_->setText(tr("Copied to clipboard."));
   });
@@ -163,6 +206,20 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
   connect(srt_, &QPushButton::clicked, this, [this] { save(true); });
   for (auto* button : findChildren<QPushButton*>()) button->setAutoDefault(false);
   setSource(path);
+}
+
+SpeechDialog::~SpeechDialog() {
+  if (probeCancel_) *probeCancel_ = true;
+}
+
+void SpeechDialog::resizeEvent(QResizeEvent* event) {
+  QDialog::resizeEvent(event);
+  if (!options_) return;
+  const int needed = options_->itemAt(0)->minimumSize().width() +
+                     options_->itemAt(1)->minimumSize().width() + options_->spacing();
+  const auto margins = layout()->contentsMargins();
+  options_->setDirection(width() - margins.left() - margins.right() >= needed + 20
+                             ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
 }
 
 void SpeechDialog::dragEnterEvent(QDragEnterEvent* event) {
@@ -178,6 +235,7 @@ void SpeechDialog::dropEvent(QDropEvent* event) {
 
 void SpeechDialog::reject() {
   if (!canReplace()) return;
+  if (probeCancel_) *probeCancel_ = true;
   if (job_) job_->cancel();
   QDialog::reject();
 }
@@ -197,20 +255,73 @@ void SpeechDialog::setSource(const QString& path) {
   table_->setRowCount(0);
   placeholder_->setText(path.isEmpty() ? tr("Drop an audio or video file here")
                                        : tr("Start transcription to see time-coded text here."));
-  status_->setText(tr("Uses the default audio track. All processing stays on this device."));
+  status_->setText(tr("All processing stays on this device. Choose the spoken language for better accuracy."));
   setBusy(false);
+  probeTracks();
+}
+
+void SpeechDialog::probeTracks() {
+  if (probeCancel_) *probeCancel_ = true;
+  track_->hide();
+  track_->clear();
+  track_->addItem(tr("Audio track · Automatic"), -1);
+  if (source_.isEmpty()) return;
+
+  // The probe owns its inputs and can finish safely after a file switch or
+  // dialog close. Only the GUI thread reads the results, after finished().
+  const auto cancel = probeCancel_ = std::make_shared<std::atomic_bool>(false);
+  const auto tracks = std::make_shared<QVector<SpeechAudio::Track>>();
+  auto* thread = QThread::create([path = source_, cancel, tracks] {
+    *tracks = SpeechAudio::tracks(path, *cancel);
+  });
+  connect(thread, &QThread::finished, this, [this, cancel, tracks] {
+    if (*cancel) return;
+    probeCancel_.reset();
+    if (tracks->size() < 2) return;
+    int number = 0;
+    for (const auto& track : *tracks) {
+      QStringList details{tr("Track %1").arg(++number)};
+      if (!track.language.isEmpty()) details << track.language;
+      details << tr("%1 ch").arg(track.channels);
+      if (!track.title.isEmpty()) details << track.title;
+      track_->addItem(details.join(" · "), track.index);
+    }
+    track_->show();
+  });
+  connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+  thread->start(QThread::LowPriority);
 }
 
 void SpeechDialog::setBusy(bool running) {
   browse_->setEnabled(!running);
   language_->setEnabled(!running);
   model_->setEnabled(!running);
+  focus_->setEnabled(!running);
+  track_->setEnabled(!running);
   start_->setText(running ? tr("Cancel") : tr("Start transcription"));
   start_->setEnabled(!source_.isEmpty());
   progress_->setVisible(running);
   table_->setVisible(table_->rowCount() > 0);
   placeholder_->setVisible(!table_->rowCount());
-  for (auto* button : {copy_, txt_, srt_}) button->setEnabled(!running && table_->rowCount());
+  updateExportControls();
+}
+
+void SpeechDialog::updateExportControls(bool showCount) {
+  int count = 0;
+  if (!busy()) {
+    for (int row = 0; row < table_->rowCount(); ++row) {
+      if (table_->item(row, 0)->checkState() == Qt::Checked &&
+          !table_->item(row, 1)->text().trimmed().isEmpty())
+        ++count;
+    }
+  }
+  for (auto* button : {copy_, txt_, srt_}) button->setEnabled(count > 0);
+  if (busy() || !table_->rowCount()) return;
+  if (!count)
+    status_->setText(tr("Check at least one row with text to copy or save."));
+  else if (showCount)
+    status_->setText(tr("%1 of %2 segments included for copying and saving.")
+                         .arg(count).arg(table_->rowCount()));
 }
 
 void SpeechDialog::start() {
@@ -220,8 +331,11 @@ void SpeechDialog::start() {
   placeholder_->setText(tr("Listening for speech…"));
   status_->setText(tr("Loading local model…"));
   progress_->setRange(0, 0);
+  job_ = new SpeechJob(source_, language_->currentData().toByteArray(),
+                       model_->currentData().toString() == "base", this,
+                       SpeechJob::modelDirectory(), focus_->isChecked(),
+                       track_->currentData().toInt());
   setBusy(true);
-  job_ = new SpeechJob(source_, language_->currentData().toByteArray(), model_->currentIndex() == 1, this);
   connect(job_, &SpeechJob::progress, this, [this](qint64 time, qint64 total) {
     if (!start_->isEnabled()) return;
     QString detail = timestamp(time);
@@ -235,11 +349,11 @@ void SpeechDialog::start() {
   connect(job_, &SpeechJob::segment, this, &SpeechDialog::appendSegment);
   connect(job_, &SpeechJob::completed, this, [this](const QString& error, bool cancelled) {
     job_ = nullptr;
-    setBusy(false);
     if (!table_->rowCount()) placeholder_->setText(tr("No transcript available."));
     if (cancelled) status_->setText(tr("Cancelled. Completed segments are still available."));
     else if (!error.isEmpty()) status_->setText(error);
     else status_->setText(tr("Done · %1 segments. Check the text before exporting.").arg(table_->rowCount()));
+    setBusy(false);
   });
   connect(job_, &QThread::finished, job_, &QObject::deleteLater);
   job_->start(QThread::LowPriority);
@@ -251,7 +365,8 @@ void SpeechDialog::appendSegment(qint64 startMs, qint64 endMs, const QString& te
   table_->insertRow(row);
   auto* time = new QTableWidgetItem(timestamp(startMs));
   time->setTextAlignment(Qt::AlignCenter);
-  time->setFlags(time->flags() & ~Qt::ItemIsEditable);
+  time->setFlags((time->flags() & ~Qt::ItemIsEditable) | Qt::ItemIsUserCheckable);
+  time->setCheckState(Qt::Checked);
   time->setForeground(QColor("#aebfff"));
   time->setData(Qt::UserRole, startMs);
   time->setData(Qt::UserRole + 1, endMs);
@@ -261,16 +376,18 @@ void SpeechDialog::appendSegment(qint64 startMs, qint64 endMs, const QString& te
     placeholder_->hide();
     table_->show();
   }
+  if (!busy()) updateExportControls();
 }
 
 QString SpeechDialog::transcript(bool subtitles) const {
   QStringList lines;
   int number = 0;
   for (int row = 0; row < table_->rowCount(); ++row) {
+    const auto* time = table_->item(row, 0);
+    if (time->checkState() != Qt::Checked) continue;
     const QString text = table_->item(row, 1)->text().trimmed();
     if (text.isEmpty()) continue;
     if (subtitles) {
-      const auto* time = table_->item(row, 0);
       lines << QString::number(++number)
             << timestamp(time->data(Qt::UserRole).toLongLong(), true) + " --> " +
                timestamp(time->data(Qt::UserRole + 1).toLongLong(), true);

@@ -35,6 +35,13 @@ def generate(folder, ffmpeg):
             "-ac", "2", str(folder / "语音.mp4"))
         run("-i", str(audio), "-af", "apad=whole_dur=32,aloop=loop=1:size=512000",
             "-t", "44", "-c:a", "flac", str(folder / "two-clips.flac"))
+        # A silent default track and a non-default speech track with interference.
+        run(*source("anullsrc=r=16000:cl=mono:d=12"), "-i", str(audio),
+            *source("sine=frequency=260:sample_rate=16000:duration=12"),
+            "-filter_complex", "[1:a][2:a]amix=inputs=2:duration=first:weights=1 0.25[voice]",
+            "-map", "0:a", "-map", "[voice]", "-disposition:a:0", "default",
+            "-disposition:a:1", "0", "-metadata:s:a:1", "title=Speech",
+            "-c:a", "flac", str(folder / "voice-track.mka"))
     pattern("numbered.mp4", 60, "purple", 4, [marker])
     pattern("vfr.mp4", 60, "green", 2, [r"select=not(mod(n\,4))+eq(mod(n\,4)\,1)", marker])
     # A long timeline without requiring a large or non-redistributable film.

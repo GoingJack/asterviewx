@@ -677,6 +677,7 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
 <context>
   <name>SpeechAudio</name>
   <message><source>Choose a local audio or video file.</source><translation>请选择本机上的音频或视频文件。</translation></message>
+  <message><source>The selected audio track is unavailable.</source><translation>所选音轨不可用，请选择其他音轨。</translation></message>
   <message><source>This file has no audio track.</source><translation>文件中没有音轨。</translation></message>
   <message><source>Could not read the audio (%1).</source><translation>无法读取音频（%1）。</translation></message>
 </context>
@@ -686,6 +687,7 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Missing or damaged model. Restore %1 in the speech folder.</source><translation>离线模型缺失或已损坏。请从安装包中恢复 speech 文件夹里的 %1。</translation></message>
   <message><source>Could not run the local speech model.</source><translation>无法运行本地语音模型。</translation></message>
   <message><source>No speech detected.</source><translation>未检测到人声。</translation></message>
+  <message><source>Could not transcribe the voices clearly. Try a different audio track or turn off Enhance speech.</source><translation>检测到人声，但未能可靠转写。请尝试切换音轨或关闭「人声增强」。</translation></message>
 </context>
 <context>
   <name>SpeechDialog</name>
@@ -694,6 +696,10 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Choose file…</source><translation>选择文件…</translation></message>
   <message><source>Audio and video (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;All files (*)</source><translation>音视频文件 (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;所有文件 (*)</translation></message>
   <message><source>Discard your unsaved transcript edits?</source><translation>要放弃尚未保存的校对内容吗？</translation></message>
+  <message><source>Audio track</source><translation>音轨</translation></message>
+  <message><source>Audio track · Automatic</source><translation>音轨 · 自动选择</translation></message>
+  <message><source>Track %1</source><translation>音轨 %1</translation></message>
+  <message><source>%1 ch</source><translation>%1 声道</translation></message>
   <message><source>Spoken language</source><translation>语音语言</translation></message>
   <message><source>Auto-detect</source><translation>自动检测</translation></message>
   <message><source>Chinese</source><translation>中文</translation></message>
@@ -701,17 +707,22 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Japanese</source><translation>日语</translation></message>
   <message><source>Korean</source><translation>韩语</translation></message>
   <message><source>Local model</source><translation>本地模型</translation></message>
+  <message><source>Enhance speech</source><translation>人声增强</translation></message>
+  <message><source>Reduces interference from steady background music. Transcription takes longer and may miss quiet speech. Singing and other speakers on the same track cannot be fully separated.</source><translation>减轻持续伴奏的干扰。转写会变慢，可能漏掉轻声说话的内容，也无法完全分离同一音轨中的歌声和旁人说话声。</translation></message>
   <message><source>Cancelling…</source><translation>正在取消…</translation></message>
-  <message><source>Start</source><translation>起始时间</translation></message>
+  <message><source>Include · Start</source><translation>勾选 · 起始时间</translation></message>
+  <message><source>Only checked rows are copied or saved. Check a skipped row to include it again.</source><translation>只复制和保存已勾选的段落。取消勾选可跳过该段，重新勾选即可恢复。</translation></message>
   <message><source>Transcript · Double-click to edit</source><translation>转写内容 · 双击可校对</translation></message>
-  <message><source>Copy all</source><translation>复制全文</translation></message>
+  <message><source>Copy checked</source><translation>复制勾选内容</translation></message>
+  <message><source>Check at least one row with text to copy or save.</source><translation>请至少勾选一段有文字的内容，才能复制或保存。</translation></message>
+  <message><source>%1 of %2 segments included for copying and saving.</source><translation>已勾选 %1 段，共 %2 段。只复制和保存勾选的内容。</translation></message>
   <message><source>Save TXT…</source><translation>保存 TXT…</translation></message>
   <message><source>Save SRT…</source><translation>保存字幕 SRT…</translation></message>
   <message><source>Copied to clipboard.</source><translation>已复制到剪贴板。</translation></message>
   <message><source>Audio or video</source><translation>音频或视频文件</translation></message>
   <message><source>Drop an audio or video file here</source><translation>拖入一个音频或视频文件，或点击右上角选择文件</translation></message>
   <message><source>Start transcription to see time-coded text here.</source><translation>点击「开始转写」，这里会逐段显示带时间的文字。</translation></message>
-  <message><source>Uses the default audio track. All processing stays on this device.</source><translation>转写文件的默认音轨。全程在本机处理，不上传文件。</translation></message>
+  <message><source>All processing stays on this device. Choose the spoken language for better accuracy.</source><translation>全程在本机处理，不上传文件。手动选择语音语言有助于提高准确率。</translation></message>
   <message><source>Cancel</source><translation>取消</translation></message>
   <message><source>Start transcription</source><translation>开始转写</translation></message>
   <message><source>Listening for speech…</source><translation>正在识别人声…</translation></message>

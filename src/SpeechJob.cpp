@@ -1,6 +1,7 @@
 #include "SpeechJob.h"
 
 #include "SpeechAudio.h"
+#include "SpeechFocus.h"
 #include "SpeechModels.h"
 
 #include <QBuffer>
@@ -114,9 +115,9 @@ bool SpeechJob::hasBaseModel() {
 }
 
 SpeechJob::SpeechJob(QString path, QByteArray language, bool useBase, QObject* parent,
-                     QString directory)
+                     QString directory, bool focus, int streamIndex)
     : QThread(parent), path_(std::move(path)), language_(std::move(language)),
-      useBase_(useBase), directory_(std::move(directory)) {}
+      useBase_(useBase), directory_(std::move(directory)), focus_(focus), streamIndex_(streamIndex) {}
 
 SpeechJob::~SpeechJob() {
   cancel();
@@ -159,6 +160,11 @@ QString SpeechJob::transcribe() {
   vad.min_silence_duration_ms = 320;
   vad.speech_pad_ms = 140;
   auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+  if (focus_) {
+    params.suppress_nst = true;
+    params.no_speech_thold = 0.45f;
+    params.logprob_thold = -0.7f;
+  }
   params.n_threads = std::clamp(QThread::idealThreadCount() / 2, 1, 6);
   params.print_realtime = params.print_progress = params.print_timestamps = false;
   params.greedy.best_of = 1;
@@ -171,11 +177,24 @@ QString SpeechJob::transcribe() {
 
   std::vector<float> pending;
   pending.reserve(window);
+  std::vector<float> enhanced;
+  bool detectedSpeech = false;
   qint64 origin = 0;
   qint64 lastEnd = 0;
-  auto recognize = [&](int first, int end) {
+  auto recognize = [&](auto& self, const float* samples, int first, int end, bool retry) -> bool {
     auto* ctx = context.get();
-    if (whisper_full(ctx, params, pending.data() + first, end - first) != 0) return false;
+    if (cancelled_) return false;
+    if (whisper_full(ctx, params, samples + first, end - first) != 0) return false;
+    if (focus_ && retry && end - first >= 4 * rate) {
+      // Retry only a failed window, before emitting any of its subtitles.
+      // Splitting bounds the cost and clears the repetitive decoder state.
+      for (int i = 0; i < whisper_full_n_segments(ctx); ++i) {
+        if (!SpeechFocus::hasLoop(QString::fromUtf8(whisper_full_get_segment_text(ctx, i)))) continue;
+        const int middle = ((first + end) / (2 * perMs)) * perMs;
+        return self(self, samples, first, middle, false) &&
+               self(self, samples, middle, end, false);
+      }
+    }
     const qint64 offset = origin + first / perMs;
     const qint64 limit = origin + end / perMs;
     for (int i = 0; i < whisper_full_n_segments(ctx) && !cancelled_; ++i) {
@@ -183,6 +202,7 @@ QString SpeechJob::transcribe() {
       const qint64 start = std::max<qint64>(lastEnd, offset + 10 * whisper_full_get_segment_t0(ctx, i));
       const qint64 stop = std::min<qint64>(limit, offset + 10 * whisper_full_get_segment_t1(ctx, i));
       if (text.isEmpty() || start >= stop) continue;
+      if (focus_ && SpeechFocus::hasLoop(text)) continue;
       emit segment(start, stop, text);
       lastEnd = stop;
     }
@@ -191,11 +211,14 @@ QString SpeechJob::transcribe() {
   auto flush = [&](bool final) {
     const int count = int(pending.size());
     if (count == 0) return true;
+    if (focus_ && !SpeechFocus::enhance(pending, enhanced, cancelled_)) return false;
+    const float* samples = focus_ ? enhanced.data() : pending.data();
     std::unique_ptr<whisper_vad_segments, decltype(&whisper_vad_free_segments)> voices(
-        whisper_vad_segments_from_samples(detector.get(), vad, pending.data(), count),
+        whisper_vad_segments_from_samples(detector.get(), vad, samples, count),
         whisper_vad_free_segments);
     if (!voices) return false;
     const int n = whisper_vad_segments_n_segments(voices.get());
+    if (n) detectedSpeech = true;
     // Keep a second of lookahead even if VAD missed a syllable at the edge.
     int cut = final ? count : count - rate;
     if (n > 0 && !cancelled_) {
@@ -207,15 +230,16 @@ QString SpeechJob::transcribe() {
       const auto endAt = [&](int i) {
         return int(whisper_vad_segments_get_segment_t1(voices.get(), i) * perCs);
       };
-      if (!final && endAt(n - 1) > cut) cut = splitPoint(pending.data(), voices.get());
+      if (!final && endAt(n - 1) > cut) cut = splitPoint(samples, voices.get());
       // A long pause may mark a change of speaker or language. Re-detect it
       // separately instead of letting the first language mask the rest.
+      const int gap = (focus_ ? 900 : 1500) * perMs;
       for (int i = 0; i < n && startAt(i) < cut; ++i) {
         const int first = startAt(i);
-        while (i + 1 < n && startAt(i + 1) < cut && startAt(i + 1) - endAt(i) < 1500 * perMs)
+        while (i + 1 < n && startAt(i + 1) < cut && startAt(i + 1) - endAt(i) < gap)
           ++i;
         const int end = std::min(endAt(i), cut);
-        if (end > first && !recognize(first, end)) return false;
+        if (end > first && !recognize(recognize, samples, first, end, true)) return false;
       }
     }
     origin += cut / perMs;
@@ -241,8 +265,11 @@ QString SpeechJob::transcribe() {
     }
     return !cancelled_;
   };
-  const auto error = SpeechAudio::decode(path_, cancelled_, consume);
+  const auto error = SpeechAudio::decode(path_, cancelled_, consume, streamIndex_);
   if (cancelled_ || !error.isEmpty()) return error;
   if (!ok || !flush(true)) return tr("Could not run the local speech model.");
-  return lastEnd > 0 ? QString() : tr("No speech detected.");
+  if (lastEnd > 0) return {};
+  if (focus_ && detectedSpeech)
+    return tr("Could not transcribe the voices clearly. Try a different audio track or turn off Enhance speech.");
+  return tr("No speech detected.");
 }

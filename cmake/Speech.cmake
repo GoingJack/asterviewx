@@ -42,6 +42,7 @@ foreach(kind tiny vad)
 endforeach()
 configure_file(cmake/SpeechModels.h.in SpeechModels.h @ONLY)
 target_sources(asterviewx_core PRIVATE src/SpeechAudio.cpp src/SpeechAudio.h
+  src/SpeechFocus.cpp src/SpeechFocus.h
   src/SpeechJob.cpp src/SpeechJob.h src/SpeechDialog.cpp src/SpeechDialog.h)
 target_compile_definitions(asterviewx_core PUBLIC ASTER_SPEECH)
 target_link_libraries(asterviewx_core PRIVATE whisper FFmpeg::swresample)

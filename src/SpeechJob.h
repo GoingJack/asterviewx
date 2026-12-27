@@ -13,7 +13,7 @@ class SpeechJob final : public QThread {
   static QString modelDirectory();
   static bool hasBaseModel();
   SpeechJob(QString path, QByteArray language, bool useBase, QObject* parent = nullptr,
-            QString directory = modelDirectory());
+            QString directory = modelDirectory(), bool focus = false, int streamIndex = -1);
   ~SpeechJob() override;
   void cancel() { cancelled_ = true; }
 
@@ -29,5 +29,7 @@ class SpeechJob final : public QThread {
   const QByteArray language_;
   const bool useBase_;
   const QString directory_;
+  const bool focus_;
+  const int streamIndex_;
   std::atomic_bool cancelled_{false};
 };

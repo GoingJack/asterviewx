@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDataStream>
+#include <QDir>
 #include <QFile>
 #include <QNetworkProxy>
 #include <QTcpServer>
@@ -12,6 +13,7 @@
 
 #include <chrono>
 #include <future>
+#include <utility>
 
 class SpeechAudioTests final : public QObject {
   Q_OBJECT
@@ -58,6 +60,54 @@ class SpeechAudioTests final : public QObject {
     QVERIFY(output[12000] < -0.2f && output[12000] > -0.4f);
   }
 
+  void explicitAudioStream() {
+    std::atomic_bool cancel{false};
+    const auto tracks = SpeechAudio::tracks(wav_, cancel);
+    QCOMPARE(tracks.size(), 1);
+    QCOMPARE(tracks.first().index, 0);
+    QCOMPARE(tracks.first().channels, 2);
+    QVERIFY(tracks.first().language.isEmpty());
+    QVERIFY(tracks.first().title.isEmpty());
+    int calls = 0;
+    const auto callback = [&](const float*, int, qint64, qint64) {
+      ++calls;
+      return false;
+    };
+    QVERIFY(SpeechAudio::decode(wav_, cancel, callback, 0).isEmpty());
+    QCOMPARE(calls, 1);
+    for (int index : {-2, 1, 99})
+      QVERIFY(!SpeechAudio::decode(wav_, cancel, callback, index).isEmpty());
+    QCOMPARE(calls, 1);
+    cancel = true;
+    QVERIFY(SpeechAudio::tracks(wav_, cancel).isEmpty());
+  }
+
+  void multiTrackVideo() {
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    const auto path = media.filePath("tracks.mkv");
+    if (!QFile::exists(path)) QSKIP("Run tests/make_media.py for media fixtures");
+    std::atomic_bool cancel{false};
+    const auto tracks = SpeechAudio::tracks(path, cancel);
+    QCOMPARE(tracks.size(), 2);
+    QCOMPARE(tracks[0].index, 1);
+    QCOMPARE(tracks[0].language, QStringLiteral("eng"));
+    QCOMPARE(tracks[1].index, 2);
+    QCOMPARE(tracks[1].language, QStringLiteral("fra"));
+    int calls = 0;
+    const auto callback = [&](const float*, int, qint64, qint64) {
+      ++calls;
+      return false;
+    };
+    for (const auto& track : tracks) {
+      QCOMPARE(track.channels, 2);
+      QVERIFY(SpeechAudio::decode(path, cancel, callback, track.index).isEmpty());
+    }
+    // A video or subtitle index must not fall back to the default soundtrack.
+    for (int index : {0, 3})
+      QVERIFY(!SpeechAudio::decode(path, cancel, callback, index).isEmpty());
+    QCOMPARE(calls, 2);
+  }
+
   void cancellationAndEarlyStop() {
     std::atomic_bool cancel{true};
     int calls = 0;
@@ -90,6 +140,7 @@ class SpeechAudioTests final : public QObject {
     QVERIFY(file.open(QIODevice::WriteOnly));
     QCOMPARE(file.write("bad audio"), qint64(9));
     file.close();
+    QVERIFY(SpeechAudio::tracks(file.fileName(), cancel).isEmpty());
     QVERIFY(!SpeechAudio::decode(file.fileName(), cancel, consume).isEmpty());
     QVERIFY(!called);
   }
@@ -116,15 +167,19 @@ class SpeechAudioTests final : public QObject {
     });
     for (const QString& path : {url, list.fileName()}) {
       auto result = std::async(std::launch::async, [&] {
-        return SpeechAudio::decode(path, cancel, [](const float*, int, qint64, qint64) {
+        auto tracks = SpeechAudio::tracks(path, cancel);
+        auto error = SpeechAudio::decode(path, cancel, [](const float*, int, qint64, qint64) {
           return false;
         });
+        return std::make_pair(tracks, error);
       });
       while (result.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
         QCoreApplication::processEvents();
       QCoreApplication::processEvents();
       QVERIFY(!connected);
-      QVERIFY(!result.get().isEmpty());
+      const auto outcome = result.get();
+      QVERIFY(outcome.first.isEmpty());
+      QVERIFY(!outcome.second.isEmpty());
     }
   }
 };

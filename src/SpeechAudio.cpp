@@ -11,6 +11,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/common.h>
+#include <libavutil/dict.h>
 #include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
@@ -33,27 +34,12 @@ bool localFile(const QString& path) {
   return QFileInfo(path).isFile();
 }
 
-struct Reader {
+struct Input {
   const std::atomic_bool& cancel;
-  const Consumer& consume;
   AVIOContext* file = nullptr;
   AVFormatContext* format = nullptr;
-  AVCodecContext* codec = nullptr;
-  AVPacket* packet = nullptr;
-  AVFrame* frame = nullptr;
-  AVFrame* output = nullptr;
-  SwrContext* resampler = nullptr;
-  qint64 durationMs = 0;
-  qint64 origin = 0;
-  qint64 nextSample = 0;
-  bool producedAudio = false;
 
-  ~Reader() {
-    swr_free(&resampler);
-    av_frame_free(&output);
-    av_frame_free(&frame);
-    av_packet_free(&packet);
-    avcodec_free_context(&codec);
+  ~Input() {
     avformat_close_input(&format);
     avio_closep(&file);
   }
@@ -62,7 +48,7 @@ struct Reader {
     format = avformat_alloc_context();
     if (!format) return AVERROR(ENOMEM);
     format->interrupt_callback.callback = [](void* opaque) -> int {
-      return static_cast<Reader*>(opaque)->cancel.load();
+      return static_cast<Input*>(opaque)->cancel.load();
     };
     format->interrupt_callback.opaque = this;
 
@@ -83,10 +69,40 @@ struct Reader {
     };
     rc = avformat_open_input(&format, name.constData(), nullptr, nullptr);
     if (rc < 0) return rc;
-    rc = avformat_find_stream_info(format, nullptr);
+    return avformat_find_stream_info(format, nullptr);
+  }
+};
+
+struct Reader : Input {
+  const Consumer& consume;
+  AVCodecContext* codec = nullptr;
+  AVPacket* packet = nullptr;
+  AVFrame* frame = nullptr;
+  AVFrame* output = nullptr;
+  SwrContext* resampler = nullptr;
+  qint64 durationMs = 0;
+  qint64 origin = 0;
+  qint64 nextSample = 0;
+  bool producedAudio = false;
+
+  Reader(const std::atomic_bool& flag, const Consumer& callback)
+      : Input{flag}, consume(callback) {}
+
+  ~Reader() {
+    swr_free(&resampler);
+    av_frame_free(&output);
+    av_frame_free(&frame);
+    av_packet_free(&packet);
+    avcodec_free_context(&codec);
+  }
+
+  int openAudio(const QString& path, int streamIndex) {
+    if (streamIndex < -1) return AVERROR_STREAM_NOT_FOUND;
+    int rc = open(path);
     if (rc < 0) return rc;
+    if (cancel) return AVERROR_EXIT;
     const AVCodec* decoder = nullptr;
-    const int index = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
+    const int index = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, streamIndex, -1, &decoder, 0);
     if (index < 0) return index;
     for (unsigned i = 0; i < format->nb_streams; ++i)
       if (int(i) != index) format->streams[i]->discard = AVDISCARD_ALL;
@@ -172,8 +188,8 @@ struct Reader {
     return rc;
   }
 
-  int run(const QString& path) {
-    const int index = open(path);
+  int run(const QString& path, int streamIndex) {
+    const int index = openAudio(path, streamIndex);
     if (index < 0) return index;
     while (!cancel) {
       int rc = av_read_frame(format, packet);
@@ -204,13 +220,44 @@ struct Reader {
 
 }  // namespace
 
-QString decode(const QString& path, const std::atomic_bool& cancel, const Consumer& consume) {
+QVector<Track> tracks(const QString& path, const std::atomic_bool& cancel) {
+  if (cancel || !localFile(path)) return {};
+  Input input{cancel};
+  if (input.open(path) < 0) return {};
+  QVector<Track> result;
+  for (unsigned i = 0; i < input.format->nb_streams; ++i) {
+    if (cancel) return {};
+    const auto* stream = input.format->streams[i];
+    const auto* params = stream->codecpar;
+    if (params->codec_type != AVMEDIA_TYPE_AUDIO || params->ch_layout.nb_channels <= 0 ||
+        params->sample_rate <= 0 || !avcodec_find_decoder(params->codec_id))
+      continue;
+    const auto tag = [stream](const char* key) {
+      const auto* entry = av_dict_get(stream->metadata, key, nullptr, 0);
+      return entry ? QString::fromUtf8(entry->value).simplified() : QString();
+    };
+    QString title = tag("title");
+    if (title.isEmpty()) {
+      title = tag("handler_name");
+      if (title == "SoundHandler") title.clear();
+    }
+    QString language = tag("language");
+    if (language == "und") language.clear();
+    result.append(Track{stream->index, title, language, params->ch_layout.nb_channels});
+  }
+  return result;
+}
+
+QString decode(const QString& path, const std::atomic_bool& cancel, const Consumer& consume,
+               int streamIndex) {
   if (cancel) return {};
   if (!localFile(path))
     return QCoreApplication::translate("SpeechAudio", "Choose a local audio or video file.");
   Reader reader{cancel, consume};
-  const int rc = reader.run(path);
+  const int rc = reader.run(path, streamIndex);
   if (cancel || rc >= 0 || rc == AVERROR_EXIT) return {};
+  if (rc == AVERROR_STREAM_NOT_FOUND && streamIndex != -1)
+    return QCoreApplication::translate("SpeechAudio", "The selected audio track is unavailable.");
   if (rc == AVERROR_STREAM_NOT_FOUND)
     return QCoreApplication::translate("SpeechAudio", "This file has no audio track.");
   char message[AV_ERROR_MAX_STRING_SIZE] = {};

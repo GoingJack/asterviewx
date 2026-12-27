@@ -366,7 +366,7 @@ QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3
 QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
 #recordSetup QLabel, #appSettings QLabel, #settingsPanel QLabel,
 #recordSetup QRadioButton, #settingsPanel QRadioButton,
-#recordSetup QCheckBox, #settingsPanel QCheckBox, #appSettings QCheckBox {
+#speechDialog QCheckBox, #recordSetup QCheckBox, #settingsPanel QCheckBox, #appSettings QCheckBox {
   color: #eef2fc;
   font-size: 14px;
 }
@@ -399,13 +399,14 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
 #recordSetup QPushButton#confirm:hover, #appSettings QPushButton#confirm:hover { background: #576ce9; }
 #recordSetup QPushButton#confirm:pressed, #appSettings QPushButton#confirm:pressed { background: #3b4ec4; }
 #recordSetup QPushButton:focus, #appSettings QPushButton:focus { border-color: #b8c6ff; }
-#recordSetup QCheckBox, #settingsPanel QCheckBox, #appSettings QCheckBox {
+#speechDialog QCheckBox, #recordSetup QCheckBox, #settingsPanel QCheckBox, #appSettings QCheckBox {
   spacing: 8px;
   min-height: 28px;
   padding: 0 2px;
   border: 1px solid transparent;
   border-radius: 5px;
 }
+#speechDialog QCheckBox::indicator, #speechResults::indicator,
 #recordSetup QCheckBox::indicator, #settingsPanel QCheckBox::indicator, #appSettings QCheckBox::indicator {
   width: 14px;
   height: 14px;
@@ -413,15 +414,17 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   border: 1px solid #8994af;
   border-radius: 4px;
 }
+#speechDialog QCheckBox::indicator:hover, #speechResults::indicator:hover,
 #recordSetup QCheckBox::indicator:hover, #settingsPanel QCheckBox::indicator:hover,
 #appSettings QCheckBox::indicator:hover { border-color: #c9d3ff; }
+#speechDialog QCheckBox::indicator:checked, #speechResults::indicator:checked,
 #recordSetup QCheckBox::indicator:checked, #settingsPanel QCheckBox::indicator:checked,
 #appSettings QCheckBox::indicator:checked {
   background: #576fe9;
   border-color: #758cff;
   image: url(:/player-icons/check.svg);
 }
-#recordSetup QCheckBox:focus, #settingsPanel QCheckBox:focus, #appSettings QCheckBox:focus {
+#speechDialog QCheckBox:focus, #recordSetup QCheckBox:focus, #settingsPanel QCheckBox:focus, #appSettings QCheckBox:focus {
   border-color: #95a8ff;
 }
 #appSettings QLabel#sectionTitle { color: #ffffff; font-size: 17px; font-weight: 600; }
