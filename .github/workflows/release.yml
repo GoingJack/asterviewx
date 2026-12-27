@@ -98,10 +98,25 @@ jobs:
             dpkg-dev desktop-file-utils xvfb xauth ffmpeg
           bash .github/scripts/linux.sh
 
+      - name: Package optional offline Base model
+        if: runner.os == 'Linux'
+        run: |
+          for attempt in 1 2 3; do
+            if cmake -DWITH_BASE=ON -P scripts/prepare-speech.cmake; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 5
+          done
+          mkdir -p build/addon/speech
+          cp third_party/speech/ggml-base-q5_1.bin resources/LICENSE-whisper.txt build/addon/speech/
+          cd build/addon
+          cmake -E tar cf ../../packages/AsterViewX-Speech-Base-Q5_1.zip --format=zip speech
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.platform }}
-          path: packages/AsterViewX-${{ matrix.platform }}.*
+          path: |
+            packages/AsterViewX-${{ matrix.platform }}.*
+            packages/AsterViewX-Speech-Base-Q5_1.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
@@ -127,7 +142,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          files=(AsterViewX-windows-x64.zip AsterViewX-macos-arm64.zip AsterViewX-linux-amd64.deb)
+          files=(AsterViewX-windows-x64.zip AsterViewX-macos-arm64.zip AsterViewX-linux-amd64.deb AsterViewX-Speech-Base-Q5_1.zip)
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           gh release upload "$RELEASE_TAG" "${files[@]}" SHA256SUMS --clobber

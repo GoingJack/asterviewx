@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(AsterViewX VERSION 1.2.0 LANGUAGES CXX)
+project(AsterViewX VERSION 1.2.1 LANGUAGES CXX)
 
 option(BUILD_TESTING "Build the Qt regression tests" OFF)
 include(CTest)

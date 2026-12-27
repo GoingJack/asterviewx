@@ -108,7 +108,8 @@ open build/mac/asterviewx.app
 | `AsterViewX-windows-x64.zip` | Windows x64 程序、Qt、VLC 插件、FFmpeg、VC++ 运行库、Tesseract 及中英文模型 |
 | `AsterViewX-macos-arm64.zip` | macOS 13+ Apple Silicon 应用包，本地签名，未经 Apple 公证 |
 | `AsterViewX-linux-amd64.deb` | Ubuntu 24.04 x86_64 安装包，使用 X11 桌面会话 |
-| `SHA256SUMS` | 三个文件的 SHA-256 校验值 |
+| `AsterViewX-Speech-Base-Q5_1.zip` | 可选的多语言离线模型包。三种系统可共用，不影响主安装包体积。参见[安装位置](SPEECH.md#离线部署) |
+| `SHA256SUMS` | 三个程序包和可选模型包的 SHA-256 校验值 |
 
 校验下载时可使用 Windows 的 `Get-FileHash`、macOS 的 `shasum -a 256` 或 Linux 的 `sha256sum`，核对对应文件的散列值。[第三方组件说明](THIRD_PARTY.md)列出了依赖来源。
 
