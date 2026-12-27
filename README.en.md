@@ -7,9 +7,9 @@
 [![Latest release](https://img.shields.io/github/v/release/GoingJack/asterviewx?label=release&color=5262ea)](https://github.com/GoingJack/asterviewx/releases/latest)
 [![Build status](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml/badge.svg)](https://github.com/GoingJack/asterviewx/actions/workflows/release.yml)
 
-AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through a video frame by frame, compare files in separate windows, copy text from images, annotate screenshots, and record your screen.
+AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through a video frame by frame, compare files in separate windows, annotate screenshots, and record your screen. You can also extract text from images and find earlier copies in clipboard history.
 
-[Download](#download-and-install) · [Image OCR](#copy-text-from-images) · [Keyboard shortcuts](#keyboard-shortcuts) · [User guide (中文)](docs/USAGE.md) · [Build guide (中文)](docs/BUILD.md) · [Issues](https://github.com/GoingJack/asterviewx/issues)
+[Download](#download-and-install) · [Clipboard history](#clipboard-history) · [Image OCR](#copy-text-from-images) · [Keyboard shortcuts](#keyboard-shortcuts) · [User guide (中文)](docs/USAGE.md) · [Build guide (中文)](docs/BUILD.md) · [Issues](https://github.com/GoingJack/asterviewx/issues)
 
 ![AsterViewX paused at 01:23 with thumbnails, durations, and favorites in the library](docs/images/player-en.png)
 
@@ -23,11 +23,14 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 
 [SHA-256 checksums][checksums] · [All releases](https://github.com/GoingJack/asterviewx/releases)
 
+**Upgrading** — Choose **Quit AsterViewX** from the system tray or menu bar before starting the new version. On Windows, extract the full archive into a new folder and keep the `ocr` directory with both offline language models.
+
 ## Quick start
 
 - **Browse your library.** Drop files or folders into the window. Click a video to preview it or double-click to play. Search by filename, mark favorites, and resume playback. Removing an item from the library leaves the original file on disk.
 - **Compare frames.** Press `Ctrl+N` to open the current video or image in a separate window. Open the same file more than once to compare playback positions or zoom levels. You can also change speed, switch audio tracks, and load external subtitles.
 - **[Extract text](#copy-text-from-images).** Click **OCR** in the image viewer or press `E` after selecting a screenshot region. Copy a few words or save the full text as a TXT file.
+- **[Clipboard history](#clipboard-history).** Press `Ctrl+Alt+V` to find copied text, links, or file names. Select a copied image to extract text.
 - **Annotate a screenshot.** Hover over a window or control and click to select it, or drag to select an area. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
 - **Record your screen.** Capture a region or the entire screen. MP4 supports 30 or 60 fps for up to 30 minutes, with optional system and microphone audio. Silent GIFs run at 10 fps for up to 3 minutes.
 
@@ -35,6 +38,19 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
   <img src="docs/images/annotation-en.png" width="58%" alt="Screenshot annotations pointing to the button that opens a new window">
   <img src="docs/images/record-en.png" width="40%" alt="Screen recording settings for capture area, format, audio, and destination">
 </p>
+
+## Clipboard history
+
+Press `Ctrl+Alt+V` (`⌘⌥V` on macOS) or choose **Clipboard history** from the tray or menu bar. Click **Enable history** to start recording new copies from all apps. Recording continues when the player is hidden.
+
+<p>
+  <img src="docs/images/clipboard-split-en.png" width="61%" alt="Split view with a list of copies on the left and a poster preview with an OCR action on the right">
+  <img src="docs/images/clipboard-compact-en.png" width="36%" alt="Compact view with buttons to preview, pin, or copy the selected item">
+</p>
+
+- **Find and reuse a copy.** Switch between split and compact views in the top right. Press `Ctrl+F` (`⌘F` on macOS) to search, use the arrow keys to select an item, then double-click or press `Enter` to copy it again. Clearing history keeps your pins.
+- **Paste directly.** Enable **Show Paste for the previous window** in **Application settings → Clipboard history**. Place the cursor in the destination app, open history with the global shortcut, then click **Paste** or press `Ctrl+Enter` (`⌘Return` on macOS). Double-clicking always copies.
+- **Storage and privacy.** By default, history keeps up to 100 items in memory and clears them on quit, including pins. **Keep history after quitting** saves unencrypted copies on this device. Unpinned items expire after seven days by default. Pause recording before copying passwords or verification codes.
 
 ## Copy text from images
 
@@ -46,9 +62,9 @@ Press `Ctrl+T` in the image viewer to open **OCR**. For example, to find the mee
 - **Save the full text.** Click the pencil to edit a copy, then press `Ctrl+S` in the editor to save a UTF-8 text file. To keep the original result, click **Save TXT…** in the panel.
 - **Read another source.** Press `Ctrl+V` to paste a clipboard image into the main window or a separate image window. You can also right-click a pinned screenshot, or right-click a video and choose **Current video → Extract text from frame**.
 
-Recognition runs locally without uploading images. On Windows, AsterViewX tries Windows OCR first. If it is unavailable, lacks the selected language or fails, the viewer switches to the bundled Tesseract engine with Simplified Chinese and English models. To use one engine exclusively, open **Application settings → OCR engine**. The text panel shows which engine handled the image.
+Recognition runs locally without uploading images. On Windows, AsterViewX tries Windows OCR first. If it is unavailable, lacks the selected language or fails, the viewer switches to the bundled Tesseract engine with Simplified Chinese and English models. To use one engine exclusively, open **Application settings → General → OCR engine**. The text panel shows which engine handled the image.
 
-macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline setup (中文)](docs/OCR.md#安装与语言). If your release lacks the engine selector, [build from the `main` branch (中文)](docs/BUILD.md).
+macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline setup (中文)](docs/OCR.md#安装与语言).
 
 ## Keyboard shortcuts
 
@@ -57,6 +73,7 @@ macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline
 | Open files / Search library | `Ctrl+O` / `Ctrl+F` | `⌘O` / `⌘F` |
 | Open in a new window | `Ctrl+N` | `⌘N` |
 | Image OCR / Extract from a clipboard image | `Ctrl+T` / `Ctrl+V` | `⌘T` / `⌘V` |
+| Show or hide clipboard history | `Ctrl+Alt+V` | `⌘⌥V` |
 | Find / Copy / Save all text in OCR mode | `Ctrl+F` / `Ctrl+C` / `Ctrl+S` | `⌘F` / `⌘C` / `⌘S` |
 | Extract text from a screenshot selection | `E` | `E` |
 | Play / Pause | `Space` | `Space` |
@@ -65,9 +82,9 @@ macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline
 | Open recording setup / Stop and save | `Ctrl+Shift+R` | `⌘⇧R` |
 | Application settings | `Ctrl+,` | `⌘,` |
 
-Screenshot and recording shortcuts work globally while AsterViewX is running. Change them in **Application settings**. If another app intercepts a shortcut, use the keyboard button beside the field to check for conflicts. By default, closing the main window keeps the app running. Choose **Quit AsterViewX** from the system tray or menu bar to exit.
+Screenshot, recording and clipboard history shortcuts work globally while AsterViewX is running. Change them in **Application settings**. If another app intercepts a shortcut, use the keyboard button beside the field to check for conflicts. By default, closing the main window keeps the app running. Choose **Quit AsterViewX** from the system tray or menu bar to exit.
 
-**Interface language** — In v1.1.0 and later, open **Application settings → Language** and select **System default**, **简体中文**, or **English**. Choose **Save and restart** to switch now, or **Save** to apply the change on the next launch.
+**Interface language** — In v1.1.0 and later, open **Application settings → General → Language** and select **System default**, **简体中文**, or **English**. Choose **Save and restart** to switch now, or **Save** to apply the change on the next launch.
 
 ## Development and feedback
 

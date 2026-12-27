@@ -105,6 +105,7 @@ open build/mac/asterviewx.app
 | [MainWindow](../src/MainWindow.cpp)、[PlaylistPanel](../src/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
 | [MainWindowPreview](../src/MainWindowPreview.cpp)、[SingleInstance](../src/SingleInstance.cpp) | 独立预览窗口与单实例启动 |
 | [AppSettings](../src/AppSettings.cpp)、[AppSettingsDialog](../src/AppSettingsDialog.cpp)、[MainWindowTray](../src/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
+| [ClipboardHistory](../src/ClipboardHistory.cpp)、[ClipboardStore](../src/ClipboardStore.cpp)、[ClipboardDialog](../src/ClipboardDialog.cpp)、[ClipboardPlatform](../src/ClipboardPlatform.h) | 剪贴板监听、容量与保留策略、历史预览和直接粘贴 |
 | [VideoEngine](../src/VideoEngine.cpp)、[VideoPreviewLoader](../src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
 | [MediaFiles](../src/MediaFiles.cpp)、[ImageViewerWindow](../src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
 | [OcrEngine](../src/OcrEngine.h)、[OcrJob](../src/OcrJob.cpp)、[OcrLayout](../src/OcrLayout.cpp)、[OcrOverlay](../src/OcrOverlay.cpp)、[OcrPanel](../src/OcrPanel.cpp) | 离线识别、文字位置映射、图上选取、查找和文本导出 |

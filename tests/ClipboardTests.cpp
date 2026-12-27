@@ -31,6 +31,11 @@ ClipboardOptions enabled(bool persist = false) {
   return options;
 }
 
+// Keep the README examples reproducible with the same private test clipboard.
+bool englishSample() {
+  return qEnvironmentVariable("ASTERVIEWX_TEST_LANGUAGE") == "en";
+}
+
 QImage sample() {
   QImage image(840, 472, QImage::Format_ARGB32);
   QPainter p(&image);
@@ -56,11 +61,13 @@ QImage sample() {
   font.setPixelSize(54);
   font.setBold(true);
   p.setFont(font);
-  p.drawText(46, 96, QStringLiteral("山野放映会"));
+  p.drawText(46, 96, englishSample() ? QStringLiteral("Forest Film Night")
+                                     : QStringLiteral("山野放映会"));
   font.setPixelSize(26);
   font.setBold(false);
   p.setFont(font);
-  p.drawText(48, 145, QStringLiteral("08.16  19:30  ·  林间剧场"));
+  p.drawText(48, 145, englishSample() ? QStringLiteral("Aug 16  ·  7:30 pm  ·  Pine Theater")
+                                     : QStringLiteral("08.16  19:30  ·  林间剧场"));
   return image;
 }
 
@@ -436,13 +443,16 @@ class ClipboardTests final : public QObject {
     QVERIFY(button("historyEnable")->isVisible());
     snapshot(&dialog, "opt-in");
     click("historyEnable");
-    clipboard->setText("片尾字幕请保留 3 秒");
+    const QString note = englishSample() ? "Hold the end credits for 3 seconds" : "片尾字幕请保留 3 秒";
+    const QString filename = englishSample() ? "Summer short.mp4" : "夏日短片_终版.mp4";
+    clipboard->setText(note);
     click("historyPin");
     clipboard->setText("https://example.org/film-night");
     auto* file = new QMimeData;
-    file->setUrls({QUrl::fromLocalFile(dir.filePath("夏日短片_终版.mp4"))});
+    file->setUrls({QUrl::fromLocalFile(dir.filePath(filename))});
     clipboard->setMimeData(file);
-    clipboard->setText("周六晚上七点在林间剧场门口集合，记得带野餐垫。");
+    clipboard->setText(englishSample() ? "Meet at the theater at 7. Bring a picnic blanket."
+                                       : "周六晚上七点在林间剧场门口集合，记得带野餐垫。");
     clipboard->setImage(sample());
     dialog.hide();
     dialog.present();
@@ -469,9 +479,9 @@ class ClipboardTests final : public QObject {
     QCOMPARE(filters.size(), 5);
     filters.at(4)->click();
     QCOMPARE(list->count(), 1);
-    QCOMPARE(text->toPlainText(), QString("片尾字幕请保留 3 秒"));
+    QCOMPARE(text->toPlainText(), note);
     filters.at(3)->click();
-    QVERIFY(text->toPlainText().contains("终版.mp4"));
+    QVERIFY(text->toPlainText().contains(filename));
     filters.first()->click();
     search->setText("example.ORG");
     QCOMPARE(list->count(), 1);

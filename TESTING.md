@@ -144,7 +144,19 @@ $ffmpeg = python -c "import imageio_ffmpeg as m; print(m.get_ffmpeg_exe())"
 python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 ```
 
-必须在测试进程继承的环境里设置 `ASTERVIEWX_TEST_MEDIA`。未设置时，依赖视频样本的测试会标记跳过。可在 `Testing/Temporary/LastTest.log` 查看逐项结果。常规 CTest 只运行 `asterviewx_tests`，不会采集桌面或音频设备。设置 `ASTERVIEWX_TEST_UI` 为已有输出目录时可导出测试窗口的截图。
+必须在测试进程继承的环境里设置 `ASTERVIEWX_TEST_MEDIA`。未设置时，依赖视频样本的测试会标记跳过。可在 `Testing/Temporary/LastTest.log` 查看逐项结果。常规 CTest 不会采集桌面或音频设备。设置 `ASTERVIEWX_TEST_UI` 为已有输出目录时可导出测试窗口的截图。
+
+### 剪贴板历史
+
+在 Windows 11 x64 上分别用 Qt 5.15.16 和 Qt 6.5.10 验证了中英文界面、两种布局及退出后恢复。两组 `clipboard` 各通过 10 项，`clipboard_integration` 各通过 4 项，统计包含初始化和清理。原生设置页在多个缩放比例下验证了两个标签的文字高度、等宽布局和切换行为。本机不允许创建独立窗口站，`clipboard_windows` 跳过。
+
+```powershell
+ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
+```
+
+- `clipboard` 使用 Qt 离屏剪贴板和临时目录，覆盖首次开启、隐私标记、暂停、搜索、双栏和紧凑布局、双击复制、去重、固定、过期清理、容量限制及关闭持久化。直接粘贴使用模拟窗口，检查仅显式操作会触发粘贴，焦点或剪贴板变化会中止操作。
+- `clipboard_integration` 用离屏主窗口检查托盘和右键入口、设置、图片预览及退出。两个离屏测试均不会读写桌面剪贴板。
+- Windows 的 `clipboard_windows` 用独立窗口站测试系统格式和隐私标记。若系统不允许创建独立窗口站，测试会跳过。可在隔离的交互会话中另行验证直接粘贴。将光标放在空白文档中，用全局快捷键打开历史，双击应只更新剪贴板。重新唤起后选择「粘贴」，应仅在原光标处插入一次。
 
 ### 桌面集成
 
