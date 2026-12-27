@@ -724,15 +724,26 @@ class ScrollTests final : public QObject {
     }
   }
 
+  void rejectDistantRowsOnWideSheet_data() {
+    QTest::addColumn<QString>("family");
+    QTest::addColumn<int>("stretch");
+    QTest::newRow("default") << QStringLiteral("Microsoft YaHei") << 100;
+    QTest::newRow("sans") << QStringLiteral("DejaVu Sans") << 100;
+    QTest::newRow("narrow") << QStringLiteral("Arial") << 65;
+  }
+
   void rejectDistantRowsOnWideSheet() {
+    QFETCH(QString, family);
+    QFETCH(int, stretch);
     // Only the left two digits change. The rest of the row is identical,
     // including the last digits of the row number at some candidate shifts.
     for (int w : {1920, 3840}) {
       QImage page(w, 4600, QImage::Format_RGB32);
       page.fill(QColor("#f7f9fd"));
       QPainter p(&page);
-      QFont font("Microsoft YaHei");
+      QFont font(family);
       font.setPixelSize(18);
+      font.setStretch(stretch);
       p.setFont(font);
       p.setPen(QColor("#142539"));
       for (int y = 0; y < page.height(); y += 36) {

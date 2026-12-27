@@ -7,6 +7,8 @@
 
 namespace scroll {
 namespace {
+constexpr int gutterWidth = 80;
+
 // A lane covers part of a line, so a blinking caret, changing scrollbar or
 // floating button cannot invalidate a whole row. Ignore the unused alpha byte.
 quint32 fingerprint(const QImage& image, int y, int left, int width, quint32 mask) {
@@ -45,7 +47,7 @@ Alignment vote(const QImage& before, const QImage& after, quint32 mask) {
   for (int lane = w >= 512 ? -1 : 0; lane < lanes; ++lane) {
     std::fill(index.begin(), index.end(), Anchor{});
     const int left = lane < 0 ? 2 : margin + (w - margin * 2) * lane / lanes;
-    const int width = lane < 0 ? 80 : margin + (w - margin * 2) * (lane + 1) / lanes - left;
+    const int width = lane < 0 ? gutterWidth : margin + (w - margin * 2) * (lane + 1) / lanes - left;
     for (int y = 0; y + 2 < h; ++y) {
       const auto hash = fingerprint(before, y, left, width, mask);
       auto& entry = index[hash & (capacity - 1)];
@@ -99,6 +101,11 @@ Alignment vote(const QImage& before, const QImage& after, quint32 mask) {
 bool similar(QRgb a, QRgb b) {
   return std::abs(qRed(a) - qRed(b)) <= 10 && std::abs(qGreen(a) - qGreen(b)) <= 10 &&
          std::abs(qBlue(a) - qBlue(b)) <= 10;
+}
+
+bool hasEdge(const QRgb* a, const QRgb* b) {
+  return std::abs(qGreen(a[0]) - qGreen(a[1])) >= 42 ||
+         std::abs(qGreen(b[0]) - qGreen(b[1])) >= 42;
 }
 
 }  // namespace
@@ -189,6 +196,7 @@ bool verify(const QImage& a, const QImage& b, Alignment& m, Region& stationary,
   const int sx = std::max(1, w / 230), sy = std::max(1, h / 400);
   const int count = verificationColumns(w);
   std::vector<Evidence> columns(count);
+  std::array<Evidence, gutterWidth / 8> gutter{};
   Evidence edges;
   Region conflict;
   Region redraw;
@@ -201,6 +209,17 @@ bool verify(const QImage& a, const QImage& b, Alignment& m, Region& stationary,
     const auto* now = line(b, y);
     const auto* oldHere = line(a, y);
     const auto* newThere = line(b, y + dy);
+    // The wide-screen stride can skip a whole digit. Verify the same gutter
+    // as vote() at pixel spacing, without giving it extra votes in the page.
+    if (w >= 512) {
+      for (int i = 0; i < gutterWidth; ++i) {
+        const int x = 2 + std::max(0, -dx) + i, u = x + dx;
+        if (!hasEdge(old + u, now + x)) continue;
+        if (similar(now[x], oldHere[x]) && similar(old[u], newThere[u])) continue;
+        const bool ok = difference(old[u], now[x]) <= 54 && difference(old[u + 1], now[x + 1]) <= 54;
+        gutter[i / 8].record(ok, y, start, overlap);
+      }
+    }
     for (int x = 2 + std::max(0, -dx) + y % sx; x < w - std::max(2, w / 50) - std::max(0, dx);
          x += sx) {
       const int u = x + dx;
@@ -223,9 +242,7 @@ bool verify(const QImage& a, const QImage& b, Alignment& m, Region& stationary,
           ++different;
       }
       if (stillNow && stillOld) continue;
-      if (std::abs(qGreen(q) - qGreen(now[x + 1])) < 42 &&
-          std::abs(qGreen(p) - qGreen(old[u + 1])) < 42)
-        continue;
+      if (!hasEdge(old + u, now + x)) continue;
       const bool ok = residual <= 54 && difference(old[u + 1], now[x + 1]) <= 54;
       edges.record(ok, y, start, overlap);
       columns[x * count / w].record(ok, y, start, overlap);
@@ -235,6 +252,8 @@ bool verify(const QImage& a, const QImage& b, Alignment& m, Region& stationary,
       }
     }
   }
+  for (const auto& strip : gutter)
+    if (strip.conflicting()) return false;
   // A flat placeholder changing into a picture can introduce far more
   // edges than the rest of a text page. Keep its location for confirmation
   // from a later frame. Only matching evidence outside it counts.
