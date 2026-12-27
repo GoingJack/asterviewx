@@ -8,6 +8,8 @@
 
 需要 CMake 3.21+、C++17、Qt Widgets、OpenGL 和 Network、libVLC 3.x SDK 及插件、FFmpeg SDK。已验证 Qt 5.15 和 6.5、FFmpeg 5.1 和 7.1 的组合见[测试记录](../TESTING.md)。FFmpeg 需提供 `avcodec`、`avformat`、`avutil` 和 `swscale`，录制还需要 GIF、AAC 及适用的 H.264 编码器。AV1 预览建议使用带 dav1d 的 FFmpeg。
 
+OCR 是按需调用的本地功能。Windows 使用系统 SDK，macOS 链接系统 Vision 框架。Linux 运行时调用 Tesseract 5，无需开发头文件。Windows 也可在生成的程序目录中直接加入便携组件，见[引擎选型和目录结构](OCR.md)。
+
 ## Windows x64
 
 使用 Visual Studio 2022 的 C++ 桌面开发工具及含 C++/WinRT 的 Windows SDK。脚本默认查找下列依赖。
@@ -47,7 +49,8 @@ Debian 12 的依赖和构建示例见下方。其他发行版请使用对应的�
 sudo apt install build-essential cmake ninja-build pkg-config qtbase5-dev qttools5-dev \
   libqt5opengl5-dev libqt5svg5 libvlc-dev vlc-plugin-base vlc-plugin-video-output \
   libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
-  libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev
+  libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev \
+  tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
 cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build/linux --parallel
 ./build/linux/asterviewx
@@ -100,6 +103,7 @@ open build/mac/asterviewx.app
 | [AppSettings](../src/AppSettings.cpp)、[AppSettingsDialog](../src/AppSettingsDialog.cpp)、[MainWindowTray](../src/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
 | [VideoEngine](../src/VideoEngine.cpp)、[VideoPreviewLoader](../src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
 | [MediaFiles](../src/MediaFiles.cpp)、[ImageViewerWindow](../src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
+| [OcrEngine](../src/OcrEngine.h)、[OcrJob](../src/OcrJob.cpp)、[OcrLayout](../src/OcrLayout.cpp)、[OcrOverlay](../src/OcrOverlay.cpp)、[OcrPanel](../src/OcrPanel.cpp) | 离线识别、文字位置映射、图上选取、查找和文本导出 |
 | [ScreenshotPicker](../src/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](../src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](../src/ScreenshotToolbar.cpp)、[ScreenshotEditor](../src/ScreenshotEditor.cpp)、[PinnedScreenshot](../src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
 | [ScreenRecorderService](../src/ScreenRecorderService.cpp)、[RecordingWriter](../src/RecordingWriter.cpp)、[RecordingAudio](../src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
 | [tests](../tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

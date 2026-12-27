@@ -265,9 +265,12 @@ void MainWindow::buildLibraryControls() {
   connect(openShortcut, &QShortcut::activated, this, &MainWindow::openFiles);
   auto* searchShortcut = new QShortcut(QKeySequence::Find, this);
   connect(searchShortcut, &QShortcut::activated, this, [this] {
+    if (showingImage_ && imageViewer_->focusOcrSearch()) return;
     if (!playlistPanel_->isVisible()) togglePlaylistPanel();
     playlistPanel_->focusSearch();
   });
+  connect(new QShortcut(QKeySequence::Paste, this), &QShortcut::activated,
+          this, &MainWindow::pasteImageForOcr);
   settings_ = new AppSettings(this);
   connect(settings_, &AppSettings::screenshotRequested, this, &MainWindow::takeScreenShot);
   connect(settings_, &AppSettings::recordingRequested, this, &MainWindow::recordScreenArea);
@@ -604,6 +607,8 @@ void MainWindow::connectLibrarySignals() {
   connect(playlistPanel_, &PlaylistPanel::addFolderRequested, this, &MainWindow::addFolder);
   connect(playlistPanel_, &PlaylistPanel::openInNewWindowRequested,
           this, &MainWindow::openIndependentPreview);
+  connect(playlistPanel_, &PlaylistPanel::extractTextRequested, this,
+          [this](const QString& file) { openImagePreview(file, this, true); });
   connect(playlistPanel_, &PlaylistPanel::previewRequested,
           this, &MainWindow::previewVideoIndex);
   connect(playlistPanel_, &PlaylistPanel::playRequested, this,
@@ -624,6 +629,7 @@ void MainWindow::connectLibrarySignals() {
           [this](const QStringList& files) { addToImageList(files, true); });
   connect(imageViewer_, &ImageViewerWindow::mediaListRequested,
           this, &MainWindow::togglePlaylistPanel);
+  connect(imageViewer_, &ImageViewerWindow::pasteImageRequested, this, &MainWindow::pasteImageForOcr);
   connect(imageViewer_, &ImageViewerWindow::navigate, this, [this](int offset) {
     if (!showingImageList_) return;
     const int index = playlistPanel_->browsePosition(imageModel_->currentIndex());
@@ -1894,6 +1900,11 @@ void MainWindow::createScreenSelectionOverlay() {
           &MainWindow::stopScreenRecording);
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotRequested, this,
           &MainWindow::handleScreenShot);
+  connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotOcrRequested, this,
+          [this](const QImage& image) {
+            finishScreenShot();
+            openOcrPreview(image, tr("Screenshot"));
+          });
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::colorPicked, this,
           [this](const QString& hex) {
             QApplication::clipboard()->setText(hex);
@@ -1914,6 +1925,8 @@ void MainWindow::createScreenSelectionOverlay() {
             // Native owned windows disappear when the owner minimizes. A pin
             // stays above other applications until it or the player closes.
             auto* pin = new PinnedScreenshot(image, globalRect);
+            connect(pin, &PinnedScreenshot::extractTextRequested, this,
+                    [this, image, pin] { openOcrPreview(image, tr("Screenshot"), pin); });
             connect(this, &QObject::destroyed, pin, &QWidget::close);
             pin->show();
             pin->raise();
@@ -2049,6 +2062,8 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
     menu.addAction(QIcon(":/player-icons/add.svg"), tr("Open media…\t%1").arg(openKey),
                    this, &MainWindow::openFiles);
     menu.addAction(QIcon(":/player-icons/folder.svg"), tr("Open folder…"), this, &MainWindow::addFolder);
+    menu.addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text from clipboard image"),
+                   this, &MainWindow::pasteImageForOcr);
     menu.addAction(playlistButton_->icon(), tr("Media list"), this, &MainWindow::togglePlaylistPanel);
   }
   if (hasVideo) {
@@ -2058,6 +2073,11 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
     video->addAction(tr("Capture to clipboard"), this, &MainWindow::takeSnapshotToClipboard)
         ->setEnabled(hasFrame);
     video->addAction(tr("Save snapshot…"), this, &MainWindow::saveSnapshot)->setEnabled(hasFrame);
+    video->addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text from frame"), this, [this] {
+      const auto image = currentVideoFrame();
+      if (image.isNull()) return showRecordNotice(tr("Frame not ready"));
+      openOcrPreview(image, tr("Video frame"));
+    })->setEnabled(hasFrame);
     video->addSeparator();
     video->addAction(tr("Copy video file"), this, &MainWindow::copyCurrentFile);
     video->addAction(tr("Save video as…"), this, &MainWindow::saveCurrentFileAs);

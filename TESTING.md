@@ -1,5 +1,62 @@
 # AsterViewX 自测记录
 
+## 本地文字识别
+
+在 Windows 11 x64 上用 Qt 5.15.16 和 Qt 6.5.10 分别构建 Release。每个版本的 `ocr_layout` 10 项、`ocr_overlay` 5 项、`ocr_viewer` 18 项、`media` 41 项全部通过。桌面集成选跑 6 个函数，其中截图分直接提取和贴图提取两组，共 9 项通过。使用合成屏幕和 Qt 离屏剪贴板。以上统计包含各组初始化和清理。macOS 和 Linux 尚未在本轮实机验证。
+
+| 测试 | 覆盖范围 |
+| --- | --- |
+| [文字位置](tests/OcrLayoutTests.cpp) | 中英文和标点间距、字素、从右到左的文字、倾斜行相交、短行末尾与跨行拖选 |
+| [图上操作](tests/OcrOverlayTests.cpp) | 四个旋转方向、缩放、双向拖选、双击整行、平移、定位匹配、越界框选和切图 |
+| [查看器](tests/OcrViewerTests.cpp) | 真正调用引擎识别透明白字、旋转裁剪、简体中文和数字，检查语言切换、图内搜索、复制、校对粘贴、UTF-8 保存、并发、GIF 暂停和旧结果丢弃 |
+| [桌面](tests/DesktopTests.cpp) | `ocrKeyboard`、`screenshotToText`、`screenshotSelection`、`captureToolbars`、`extractVideoFrame`、`previewMenus` |
+| [媒体回归](tests/MediaTests.cpp) | 41 项通过，含源文件和 TXT 硬链接保护 |
+
+本机安装了 Windows 简体中文 OCR 语言包。修复后每个 Qt 版本用系统引擎额外运行了 15 轮查看器测试，中英文界面交替，覆盖 100%、125%、150%、175% 和 200% 缩放。每轮包括三组并发任务、十次快速切图和四个启动识别后立即关闭的窗口。30 轮均通过。把 Tesseract 5.5.6 中英文组件放入带有中文和空格的目录后，两套 Qt 的查看器与桌面专项也全部通过。
+
+### 本轮复现并修复的问题
+
+| 复现操作 | 原有表现 | 修复后的检查 |
+| --- | --- | --- |
+| 在 800 × 12800 的截图中重复绘制五行 28 像素数字 | 整图压缩后识别为空或数字残缺 | 两套引擎均读出五行，逐行检查文字位置，并检查分段交界处的文字 |
+| 适应窗口后关闭 OCR、旋转横图或查看长截图 | 面板收起后图像仍偏小，旋转或长图时边缘被裁切 | 按实际可用区域重新适配，长图允许低于 10% 缩放 |
+| 手动放大后开关 OCR | 缩放比例重置 | 检查开关前后视图变换一致 |
+| 小窗口以英文界面打开 OCR | 自动语言名称被挤掉 | 检查组合框文字区域宽度和每个按钮边界 |
+| 搜索并按回车或用“下一处”定位，然后复制 | 焦点在查找框或按钮时，剪贴板保留原内容 | 校验当前匹配、搜索框局部选区及校对副本的复制粘贴行为 |
+
+Qt 5 离屏测试另有一项环境问题。200% 缩放下，创建原生标题栏使校对窗口丢失焦点，保存快捷键未触发。通过信号日志定位后，原生标题栏只在 Windows 平台插件下启用。相同的独立用例从 18 次失败变为 18 次通过。
+
+密集长图专项另用 680 × 8900 合成图，按 40、45、52 像素行距分别绘制 221、197、170 行相同的八位数字。Windows 系统引擎和 Tesseract 分别按原方向和旋转 90° 裁剪识别。共检查 2352 行，逐行对照纵坐标，未发现漏行或重行。这项检查针对拼接和位置映射，不代表实际文档的文字准确率。
+
+### 识别效果抽测
+
+Windows 系统引擎使用微软雅黑和 Segoe UI 合成五行文字，含中文、中英混排、浅色和深色英文界面，字号为 12、16、22 和 42 像素。两个 Qt 版本各测 16 张图。参考文本和结果均经过 Unicode NFKC 规范化并移除空白，字符错误率按编辑距离总和除以参考字符总数计算。
+
+当前缩放策略产生 192 次编辑，参考字符共 4472 个，字符错误率 4.3%。保留原始尺寸时为 8.9%。当前策略在 12 像素文字上的错误率为 7.5%，可见形近字和小数点误读。每张图缩放、识别和位置映射合计平均约 45 毫秒。样本只有四种内容，两个 Qt 版本重复了相同文本。此结果仅用于比较本机预处理方案，无法预测照片、手写、倾斜或多栏文档的表现。
+
+### 复测
+
+按[构建说明](docs/BUILD.md)启用 `BUILD_TESTING` 并准备运行库。带有真实识别和剪贴板操作的测试通过环境变量启用，简体中文测试还需要中文字体及语言包。下面以 Windows 构建目录为例。
+
+```powershell
+$env:ASTERVIEWX_TEST_OCR = '1'
+$env:QT_QPA_PLATFORM = 'offscreen'
+$env:QT_QPA_FONTDIR = "$env:SystemRoot\Fonts"
+$env:QT_FORCE_STDERR_LOGGING = '1'
+$build = 'build/ocr-qa/qt6'
+ctest --test-dir $build -C Release -R '^ocr_' --output-on-failure
+foreach ($scale in '1','1.25','1.5','1.75','2') {
+  $env:QT_SCALE_FACTOR = $scale
+  foreach ($language in 'zh_CN','en') {
+    $env:ASTERVIEWX_TEST_LANGUAGE = $language
+    & "$build/Release/asterviewx_ocr_viewer_tests.exe" -silent
+    if ($LASTEXITCODE) { throw "OCR failed at $scale ($language)" }
+  }
+}
+```
+
+要测试 Windows 便携引擎，可按[部署说明](docs/OCR.md)在测试程序旁放入 `ocr` 目录，再运行同一命令。检查输出中的 `SKIP`，可用 `ctest -V` 查看每个用例的结果。
+
 ## v1.1.0 语言与设置页
 
 - Windows 11 x64 上分别使用 Qt 5.15.16 和 Qt 6.5.10 运行媒体回归。两组均为 41 项通过，0 失败，0 跳过。设置页专项测试覆盖快捷键冲突、恢复默认和保存。

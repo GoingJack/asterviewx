@@ -135,6 +135,8 @@ void PinnedScreenshot::contextMenuEvent(QContextMenuEvent* event) {
                  this, &PinnedScreenshot::copy);
   menu.addAction(QIcon(":/player-icons/download.svg"), tr("Save as…\tCtrl+S"),
                  this, [this] { saveAs(this, image_); });
+  menu.addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text (OCR)"),
+                 this, &PinnedScreenshot::extractTextRequested);
   menu.addSeparator();
   menu.addAction(tr("Reset zoom and opacity\t0"), this, &PinnedScreenshot::resetView);
   menu.addAction(tr("Close pin\tEsc"), this, &QWidget::close);

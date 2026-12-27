@@ -141,6 +141,12 @@ class MediaTests final : public QObject {
     if (ec) QSKIP("Underlying filesystem does not support hard links");
     QVERIFY(MediaFiles::sameFile(original, link));
     QVERIFY(!MediaFiles::copyOriginal(original, link).isEmpty());
+    const QString textLink = dir.filePath("alias.txt");
+    std::filesystem::create_hard_link(std::filesystem::u8path(original.toUtf8().constData()),
+                                      std::filesystem::u8path(textLink.toUtf8().constData()), ec);
+    QVERIFY(!ec);
+    QVERIFY(!MediaFiles::writeText("OCR", textLink, original).isEmpty());
+    QCOMPARE(readBytes(textLink), QByteArray("keep"));
     QCOMPARE(readBytes(original), QByteArray("keep"));
     QCOMPARE(readBytes(link), QByteArray("keep"));
   }

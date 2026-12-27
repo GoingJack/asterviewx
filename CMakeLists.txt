@@ -49,6 +49,15 @@ add_library(asterviewx_core STATIC
   src/SingleInstance.h
   src/ImageViewerWindow.cpp
   src/ImageViewerWindow.h
+  src/OcrEngine.h
+  src/OcrJob.cpp
+  src/OcrJob.h
+  src/OcrLayout.cpp
+  src/OcrLayout.h
+  src/OcrOverlay.cpp
+  src/OcrOverlay.h
+  src/OcrPanel.cpp
+  src/OcrPanel.h
   src/FolderScanner.cpp
   src/FolderScanner.h
   src/PlaylistModel.cpp
@@ -116,12 +125,14 @@ endif()
 if(APPLE)
   enable_language(OBJCXX)
   set_target_properties(asterviewx_core PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-  set_source_files_properties(src/ScreenRecorderService_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  set_source_files_properties(src/ScreenRecorderService_mac.mm src/OcrEngine_mac.mm
+    PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   set(ASTER_VIEW_X_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.icns")
   set_source_files_properties("${ASTER_VIEW_X_APP_ICON}" PROPERTIES
     MACOSX_PACKAGE_LOCATION "Resources")
   target_sources(asterviewx PRIVATE "${ASTER_VIEW_X_APP_ICON}")
   target_sources(asterviewx_core PRIVATE
+    src/OcrEngine_mac.mm
     src/ScreenRecorderService_mac.mm
     src/ScreenSelectionOverlay_mac.mm
     src/ScreenshotPicker_mac.mm
@@ -137,6 +148,7 @@ if(APPLE)
     "-framework CoreVideo"
     "-framework ScreenCaptureKit"
     "-framework VideoToolbox"
+    "-framework Vision"
   )
 elseif(WIN32)
   enable_language(RC)
@@ -148,6 +160,9 @@ elseif(WIN32)
   # The test runners keep their console entry points.
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
+    src/OcrEngine_win.cpp
+    src/OcrTesseract.cpp
+    src/OcrTesseract.h
     src/ScreenRecorderService_win.cpp
     src/WindowsMonitor.h
     src/ScreenshotPicker_win.cpp
@@ -170,7 +185,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes xcb-keysyms)
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
-  target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp src/ScreenshotPicker_x11.cpp)
+  target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp src/ScreenshotPicker_x11.cpp
+    src/OcrTesseract.cpp src/OcrTesseract.h)
   target_compile_definitions(asterviewx_core PRIVATE ASTER_X11)
   target_link_libraries(asterviewx_core PRIVATE PkgConfig::XCB PkgConfig::PULSE)
 else()
@@ -223,6 +239,20 @@ if(BUILD_TESTING)
   find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
   add_executable(asterviewx_tests tests/MediaTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_executable(asterviewx_ocr_layout_tests tests/OcrLayoutTests.cpp)
+  target_link_libraries(asterviewx_ocr_layout_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME ocr_layout COMMAND asterviewx_ocr_layout_tests)
+  add_executable(asterviewx_ocr_overlay_tests tests/OcrOverlayTests.cpp)
+  target_link_libraries(asterviewx_ocr_overlay_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME ocr_overlay COMMAND asterviewx_ocr_overlay_tests)
+  add_executable(asterviewx_ocr_viewer_tests tests/OcrViewerTests.cpp resources/player-icons.qrc)
+  target_link_libraries(asterviewx_ocr_viewer_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME ocr_viewer COMMAND asterviewx_ocr_viewer_tests)
+  set_tests_properties(ocr_viewer PROPERTIES TIMEOUT 120 ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+  if(WIN32)
+    set_property(TEST ocr_viewer APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+  endif()
   add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   if(WIN32)

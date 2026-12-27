@@ -143,6 +143,7 @@ ScreenshotToolbar::ScreenshotToolbar(QWidget* parent) : QWidget(parent) {
   actions->addSpacing(5);
   actions->addWidget(separator(actions_), 0, Qt::AlignVCenter);
   actions->addSpacing(5);
+  action("ocr", tr("Extract text (OCR)"), "E", &ScreenshotToolbar::ocrRequested);
   action("shot-pin", tr("Pin to screen"), "Ctrl+T", &ScreenshotToolbar::pinRequested);
   action("download", tr("Save as…"), "Ctrl+S", &ScreenshotToolbar::saveAsRequested);
   action("screenshot-close", tr("Cancel"), "Esc", &ScreenshotToolbar::cancelRequested);

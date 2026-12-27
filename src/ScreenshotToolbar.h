@@ -34,6 +34,7 @@ class ScreenshotToolbar final : public QWidget {
   void undoRequested();
   void redoRequested();
   void pinRequested();
+  void ocrRequested();
   void saveAsRequested();
   void copyRequested();
   void cancelRequested();

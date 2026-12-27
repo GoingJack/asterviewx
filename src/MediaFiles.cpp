@@ -1,5 +1,6 @@
 #include "MediaFiles.h"
 
+#include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -97,6 +98,16 @@ QString copyOriginal(const QString& source, const QString& destination) {
   if (sameFile(source, destination)) return samePathError();
   QFile input(source);
   if (!input.open(QIODevice::ReadOnly)) return input.errorString();
+  return copyDevice(input, destination);
+}
+
+QString writeText(const QString& text, const QString& destination, const QString& original) {
+  if (sameFile(original, destination)) return samePathError();
+  if (QFileInfo(destination).suffix().compare("txt", Qt::CaseInsensitive) != 0)
+    return QObject::tr("Choose a .txt filename.");
+  QBuffer input;
+  input.setData(text.toUtf8());
+  input.open(QIODevice::ReadOnly);
   return copyDevice(input, destination);
 }
 

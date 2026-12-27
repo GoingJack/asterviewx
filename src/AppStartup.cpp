@@ -87,6 +87,9 @@ void configureInterface() {
 
 void styleSettingsTitleBar(QDialog* dialog) {
 #ifdef Q_OS_WIN
+  // Only the Windows platform plugin supplies real HWNDs. Forcing native
+  // widgets on an offscreen surface can also steal focus from a modal dialog.
+  if (QGuiApplication::platformName() != QStringLiteral("windows")) return;
   // Older Windows SDKs lack the DWMWA_USE_IMMERSIVE_DARK_MODE constant.
   constexpr auto darkMode = static_cast<DWMWINDOWATTRIBUTE>(20);
   const BOOL enabled = TRUE;

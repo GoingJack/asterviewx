@@ -22,6 +22,7 @@
 #include "YuvOpenGLWidget.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QSlider>
 #include <QScrollBar>
 #include <QSettings>
@@ -33,6 +34,7 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileOpenEvent>
+#include <QGraphicsView>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -354,6 +356,52 @@ class DesktopTests final : public QObject {
     QVERIFY(!second);
   }
 
+  void ocrKeyboard() {
+    const auto first = profile_.filePath("OCR-first.png");
+    const auto second = profile_.filePath("OCR-second.png");
+    QImage card(640, 180, QImage::Format_RGB32);
+    card.fill(Qt::white);
+    QPainter painter(&card);
+    QFont font("Arial");
+    font.setPixelSize(48);
+    painter.setFont(font);
+    painter.drawText(60, 100, "82937465");
+    painter.end();
+    QVERIFY(card.save(first));
+    QVERIFY(card.save(second));
+    MainWindow window;
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    window.openMediaFiles({first, second});
+    auto* viewer = window.imageViewer_;
+    auto* view = viewer->findChild<QGraphicsView*>();
+    auto* pick = viewer->findChild<QPushButton*>("ocrPick");
+    auto* text = viewer->findChild<QPlainTextEdit*>("ocrText");
+    QVERIFY(view && pick && text);
+    QTest::keyClick(view, Qt::Key_T, Qt::ControlModifier);
+    QVERIFY(pick->isVisible());
+    pick->setFocus();
+    QTest::keyClick(pick, Qt::Key_Space);
+    QVERIFY(pick->isChecked());
+    QTest::keyClick(pick, Qt::Key_Escape);
+    QVERIFY(!pick->isChecked() && pick->isVisible());
+    view->setFocus();
+    QTest::keyClick(view, Qt::Key_Right);
+    QCOMPARE(viewer->currentFile(), second);
+    QTest::keyClick(view, Qt::Key_Left);
+    QCOMPARE(viewer->currentFile(), first);
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_OCR")) {
+      QTRY_COMPARE_WITH_TIMEOUT(text->toPlainText(), QString("82937465"), 15000);
+      text->setFocus();
+      text->moveCursor(QTextCursor::Start);
+      QTest::keyClick(text, Qt::Key_Right, Qt::ShiftModifier);
+      QCOMPARE(text->textCursor().selectedText(), QString("8"));
+      QCOMPARE(viewer->currentFile(), first);
+    }
+    window.close();
+  }
+
   void previewMenus() {
     const auto first = profile_.filePath("主窗口.png");
     const auto second = profile_.filePath("独立窗口.png");
@@ -368,14 +416,17 @@ class DesktopTests final : public QObject {
     auto* list = panel->view();
     auto* tree = panel->findChild<QTreeView*>();
     QVERIFY(list && tree);
-    const auto chooseNewWindow = [&](QAbstractItemView* view, const QModelIndex& item) {
+    const auto chooseNewWindow = [&](QAbstractItemView* view, const QModelIndex& item,
+                                     bool extractText = false) {
       const auto rect = view->visualRect(item);
       QVERIFY(!rect.isEmpty());
-      QTimer::singleShot(0, view, [] {
+      QTimer::singleShot(0, view, [extractText] {
         auto* menu = qobject_cast<AppMenu*>(QApplication::activePopupWidget());
         if (!menu) return;
         for (auto* action : menu->actions()) {
-          if (action->text() != PlaylistPanel::tr("Open in new window")) continue;
+          const auto name = extractText ? PlaylistPanel::tr("Extract text (OCR)")
+                                        : PlaylistPanel::tr("Open in new window");
+          if (action->text() != name) continue;
           menu->setActiveAction(action);
           QTest::keyClick(menu, Qt::Key_Return);
           return;
@@ -387,17 +438,45 @@ class DesktopTests final : public QObject {
     QTRY_VERIFY(list->isVisible());
     chooseNewWindow(list, list->model()->index(1, 0));
     QCOMPARE(window.previews_.size(), 1);
+    chooseNewWindow(list, list->model()->index(1, 0), true);
+    QCOMPARE(window.previews_.size(), 2);
     for (auto* button : panel->findChildren<QPushButton*>("browseTab"))
       if (button->text() == PlaylistPanel::tr("Folders")) button->click();
     QTRY_VERIFY(tree->isVisible());
     tree->expandAll();
     const auto folder = tree->model()->index(0, 0);
     chooseNewWindow(tree, tree->model()->index(1, 0, folder));
-    QCOMPARE(window.previews_.size(), 2);
-    for (auto* preview : window.previews_)
+    chooseNewWindow(tree, tree->model()->index(1, 0, folder), true);
+    QCOMPARE(window.previews_.size(), 4);
+    int extracting = 0;
+    for (auto* preview : window.previews_) {
       QCOMPARE(preview->findChild<ImageViewerWindow*>()->currentFile(), second);
+      if (preview->findChild<QAction*>("extractText")->isChecked()) ++extracting;
+    }
+    QCOMPARE(extracting, 2);
     QCOMPARE(window.imageViewer_->currentFile(), first);
     window.close();
+  }
+
+  void extractVideoFrame() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const QDir fixtures(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    MainWindow window;
+    window.openMediaFiles({fixtures.absoluteFilePath("红色.mp4")});
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    const auto frame = window.currentVideoFrame();
+    AppMenu menu(&window);
+    window.populateVideoMenu(menu);
+    for (auto* submenu : menu.findChildren<AppMenu*>())
+      for (auto* action : submenu->actions())
+        if (action->text() == MainWindow::tr("Extract text from frame")) action->trigger();
+    QCOMPARE(window.previews_.size(), 1);
+    auto* viewer = (*window.previews_.cbegin())->findChild<ImageViewerWindow*>();
+    QVERIFY(viewer && viewer->currentFile().isEmpty());
+    QCOMPARE(viewer->renderedImage().convertToFormat(frame.format()), frame);
+    QVERIFY(viewer->findChild<QAction*>("extractText")->isChecked());
+    QCOMPARE(window.imageModel_->rowCount(), 0);
   }
 
   void independentVideos() {
@@ -1658,6 +1737,94 @@ class DesktopTests final : public QObject {
     QCOMPARE(clean, surface.copy(300, 300, 412, 292));
     QTest::keyClick(&overlay, Qt::Key_Escape);
     QVERIFY(!overlay.isVisible() && !window->isVisible());
+  }
+
+  void screenshotToText_data() {
+    QTest::addColumn<bool>("fromPin");
+    QTest::newRow("direct") << false;
+    QTest::newRow("pinned") << true;
+  }
+
+  void screenshotToText() {
+    QFETCH(bool, fromPin);
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(Qt::white);
+    QPainter painter(&surface);
+    QFont font("Arial");
+    font.setPixelSize(48);
+    painter.setFont(font);
+    painter.drawText(190, 305, "82937465");
+    painter.end();
+    MainWindow window;
+    const int images = window.imageModel_->rowCount();
+    window.createScreenSelectionOverlay();
+    auto* overlay = window.screenSelectionOverlay_;
+    overlay->beginScreenshot(screen, surface, false);
+    QSignalSpy saved(overlay, &ScreenSelectionOverlay::screenshotRequested);
+    drag(overlay, {68, 80}, {327, 219});
+    if (fromPin) {
+      QTest::keyClick(overlay, Qt::Key_T, Qt::ControlModifier);
+      QPointer<PinnedScreenshot> pin;
+      for (auto* widget : QApplication::topLevelWidgets())
+        if (auto* candidate = qobject_cast<PinnedScreenshot*>(widget)) pin = candidate;
+      QVERIFY(pin && pin->isVisible());
+      QTimer::singleShot(0, pin, [] {
+        auto* menu = qobject_cast<AppMenu*>(QApplication::activePopupWidget());
+        if (!menu) return;
+        for (auto* action : menu->actions()) {
+          if (action->text() != PinnedScreenshot::tr("Extract text (OCR)")) continue;
+          menu->setActiveAction(action);
+          QTest::keyClick(menu, Qt::Key_Return);
+          return;
+        }
+        menu->close();
+      });
+      const auto pos = pin->rect().center();
+      QContextMenuEvent menu(QContextMenuEvent::Mouse, pos, pin->mapToGlobal(pos));
+      QApplication::sendEvent(pin, &menu);
+      pin->close();
+      QTRY_VERIFY(pin.isNull());
+    } else {
+      QTest::keyClick(overlay, Qt::Key_E);
+    }
+    QVERIFY(!window.screenSelectionOverlay_);
+    QCOMPARE(saved.count(), 0);
+    QCOMPARE(window.imageModel_->rowCount(), images);
+    QCOMPARE(window.previews_.size(), 1);
+    auto* preview = *window.previews_.cbegin();
+    auto* viewer = preview->findChild<ImageViewerWindow*>();
+    QVERIFY(viewer && viewer->currentFile().isEmpty());
+    QCOMPARE(viewer->renderedImage().size(), QSize(520, 280));
+    QVERIFY(viewer->findChild<QAction*>("extractText")->isChecked());
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_OCR")) {
+      auto* result = viewer->findChild<QPlainTextEdit*>("ocrText");
+      QVERIFY(result);
+      QTRY_COMPARE_WITH_TIMEOUT(result->toPlainText(), QString("82937465"), 15000);
+    }
+    if (QApplication::platformName() == "offscreen") {
+      // Use a private clipboard so the desktop user's data stays untouched.
+      auto highDpi = viewer->renderedImage();
+      highDpi.setDevicePixelRatio(2.0);
+      QApplication::clipboard()->setImage(highDpi);
+      preview->activateWindow();
+      QVERIFY(QTest::qWaitForWindowActive(preview));
+      QTest::keySequence(viewer, QKeySequence::Paste);
+      QCOMPARE(window.previews_.size(), 2);
+      QCOMPARE(window.imageModel_->rowCount(), images);
+      for (auto* other : window.previews_) {
+        if (other == preview) continue;
+        auto* pasted = other->findChild<ImageViewerWindow*>();
+        QVERIFY(pasted);
+        QCOMPARE(pasted->renderedImage().size(), highDpi.size());
+        if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_OCR")) {
+          auto* result = pasted->findChild<QPlainTextEdit*>("ocrText");
+          QVERIFY(result);
+          QTRY_COMPARE_WITH_TIMEOUT(result->toPlainText(), QString("82937465"), 15000);
+        }
+      }
+    }
   }
 
   void screenshotToolbarStacking() {

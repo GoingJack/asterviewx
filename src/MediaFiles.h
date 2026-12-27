@@ -14,6 +14,7 @@ namespace MediaFiles {
 // in-place writes, even when the filesystem does not support a temporary file.
 QString copyDevice(QIODevice& input, const QString& destination);
 QString copyOriginal(const QString& source, const QString& destination);
+QString writeText(const QString& text, const QString& destination, const QString& original = {});
 QString writeImage(const QImage& image, const QString& destination, const QString& original = {});
 QString imageFilter();
 QString imageDestination(QString path, const QString& selectedFilter);

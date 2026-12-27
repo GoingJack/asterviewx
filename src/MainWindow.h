@@ -107,7 +107,10 @@ class MainWindow final : public CommonWindow {
   static QAction* createPreviewAction(QWidget* window);
   void setVideoTitle(const QString& file);
   void openIndependentPreview(const QString& file);
-  void openImagePreview(const QString& file, QWidget* source);
+  void openImagePreview(const QString& file, QWidget* source, bool extractText = false);
+  void openOcrPreview(const QImage& image, const QString& title, QWidget* source = nullptr);
+  void pasteImageForOcr();
+  ImageViewerWindow* createImagePreview(CommonWindow* window, QAction* action, const QString& title);
   void showPreviewWindow(CommonWindow* window, QWidget* source);
   void buildWelcomePage();
   void buildLibraryControls();

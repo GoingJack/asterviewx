@@ -1,6 +1,7 @@
 #include "ImageViewerWindow.h"
 #include "AppMenu.h"
 #include "MediaFiles.h"
+#include "OcrPanel.h"
 
 #include <QAction>
 #include <QApplication>
@@ -19,8 +20,11 @@
 #include <QNativeGestureEvent>
 #include <QPixmap>
 #include <QPushButton>
-#include <QResizeEvent>
+#include <QScrollBar>
+#include <QShortcut>
+#include <QSplitter>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -61,6 +65,18 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent, QAction* openPreview, Mode
   addIconAction(":/player-icons/rotate-left.svg", tr("Rotate left"), &ImageViewerWindow::rotateLeft);
   addIconAction(":/player-icons/rotate-right.svg", tr("Rotate right"), &ImageViewerWindow::rotateRight);
   toolbar->addSeparator();
+  ocrAction_ = toolbar->addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text (OCR)"));
+  ocrAction_->setObjectName("extractText");
+  ocrAction_->setIconText("OCR");
+  ocrAction_->setCheckable(true);
+  ocrAction_->setShortcut(QKeySequence("Ctrl+T"));
+  ocrAction_->setAutoRepeat(false);
+  ocrAction_->setToolTip(ocrAction_->text() + " (" +
+                        ocrAction_->shortcut().toString(QKeySequence::NativeText) + ")");
+  if (auto* button = qobject_cast<QToolButton*>(toolbar->widgetForAction(ocrAction_))) {
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setObjectName("ocrToggle");
+  }
   copyAction_ = addIconAction(":/player-icons/copy.svg", tr("Copy image"), &ImageViewerWindow::copyImage);
   saveAction_ = addIconAction(":/player-icons/download.svg", tr("Save a copy of the original"), &ImageViewerWindow::saveImageAs);
   exportAction_ = addIconAction(":/player-icons/capture.svg", tr("Export rotated image or current GIF frame…"), &ImageViewerWindow::exportImage);
@@ -94,6 +110,35 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent, QAction* openPreview, Mode
   view_->setResizeAnchor(QGraphicsView::AnchorViewCenter);
   view_->setDragMode(QGraphicsView::ScrollHandDrag);
   view_->viewport()->installEventFilter(this);
+  view_->installEventFilter(this);
+  auto* splitter = new QSplitter(Qt::Horizontal, this);
+  splitter->setObjectName("imageSplitter");
+  splitter->setChildrenCollapsible(false);
+  splitter->addWidget(view_);
+  ocr_ = new OcrPanel(view_, splitter);
+  splitter->addWidget(ocr_);
+  splitter->setStretchFactor(0, 1);
+  splitter->setStretchFactor(1, 0);
+  layout->addWidget(splitter, 1);
+  connect(ocr_, &OcrPanel::closeRequested, this, [this] { ocrAction_->setChecked(false); });
+  connect(ocrAction_, &QAction::toggled, this, [this, splitter](bool checked) {
+    if (checked) {
+      refreshOcr();
+      const int width = qBound(250, splitter->width() / 3, 360);
+      splitter->setSizes({qMax(1, splitter->width() - width), width});
+    } else {
+      ocr_->stop();
+      if (movie_ && movie_->state() == QMovie::Paused) movie_->setPaused(false);
+    }
+    view_->setFocus();
+    if (fitToWindow_) fitImage();
+  });
+  if (!library) {
+    connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
+      extractText();
+      focusOcrSearch();
+    });
+  }
   view_->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(view_, &QWidget::customContextMenuRequested, this, [this, openPreview](const QPoint& pos) {
     AppMenu menu(this);
@@ -101,12 +146,15 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent, QAction* openPreview, Mode
       menu.addAction(openPreview);
       menu.addSeparator();
     }
+    if (ocrAction_->isChecked()) ocr_->addActions(menu);
+    menu.addAction(ocrAction_);
+    menu.addAction(tr("Extract text from clipboard image"), this, &ImageViewerWindow::pasteImageRequested);
+    menu.addSeparator();
     menu.addAction(copyAction_);
     menu.addAction(saveAction_);
     menu.addAction(exportAction_);
     menu.exec(view_->viewport()->mapToGlobal(pos));
   });
-  layout->addWidget(view_, 1);
 
   auto* footer = new QFrame(this);
   footer->setObjectName("imageFooter");
@@ -128,7 +176,9 @@ ImageViewerWindow::ImageViewerWindow(QWidget* parent, QAction* openPreview, Mode
 
 void ImageViewerWindow::clearImage() {
   stopMovie();
+  ocrAction_->setChecked(false);
   currentFile_.clear();
+  snapshotLabel_.clear();
   currentIndex_ = -1;
   count_ = 0;
   pixmapItem_->setPixmap({});
@@ -142,16 +192,52 @@ void ImageViewerWindow::showImage(const QString& path, int position, int count) 
   count_ = count;
   if (currentFile_ != path) {
     currentFile_ = path;
+    snapshotLabel_.clear();
+    if (ocrAction_->isChecked()) ocr_->stop();
     pixmapItem_->setPixmap({});
     updateActions();
     loadCurrentImage();
+    if (pixmapItem_->pixmap().isNull()) ocrAction_->setChecked(false);
+    else refreshOcr();
   } else {
     updateTitle();
     updateActions();
   }
 }
 
+void ImageViewerWindow::showSnapshot(const QImage& image, const QString& label) {
+  clearImage();
+  if (image.isNull()) return;
+  snapshotLabel_ = label;
+  updateFileLabel();
+  setPixels(image);
+  extractText();
+}
+
+void ImageViewerWindow::extractText() {
+  if (ocrAction_->isEnabled()) ocrAction_->setChecked(true);
+}
+
+void ImageViewerWindow::refreshOcr() {
+  if (!ocrAction_->isChecked() || pixmapItem_->pixmap().isNull()) return;
+  if (movie_ && movie_->state() == QMovie::Running) movie_->setPaused(true);
+  ocr_->start(pixmapItem_->pixmap().toImage(), rotation_, currentFile_);
+}
+
+bool ImageViewerWindow::dismissOcr() {
+  if (!ocrAction_->isChecked()) return false;
+  if (!ocr_->cancelPicking()) ocrAction_->setChecked(false);
+  return true;
+}
+
+bool ImageViewerWindow::focusOcrSearch() {
+  if (!ocrAction_->isChecked()) return false;
+  ocr_->focusSearch();
+  return true;
+}
+
 void ImageViewerWindow::keyPressEvent(QKeyEvent* event) {
+  if (event->key() == Qt::Key_Escape && dismissOcr()) return;
   if (event->key() == Qt::Key_Left) previousImage();
   else if (event->key() == Qt::Key_Right) nextImage();
   else if (event->key() == Qt::Key_Plus || event->key() == Qt::Key_Equal) zoomIn();
@@ -160,31 +246,59 @@ void ImageViewerWindow::keyPressEvent(QKeyEvent* event) {
   else QWidget::keyPressEvent(event);
 }
 
-void ImageViewerWindow::resizeEvent(QResizeEvent* event) {
-  QWidget::resizeEvent(event);
-  if (pixmapItem_ && !pixmapItem_->pixmap().isNull()) fitImage();
-}
-
 void ImageViewerWindow::previousImage() { if (previousAction_->isEnabled()) emit navigate(-1); }
 void ImageViewerWindow::nextImage() { if (nextAction_->isEnabled()) emit navigate(1); }
-void ImageViewerWindow::zoomIn() { zoom_ = qMin(zoom_ * 1.25, 5.0); applyTransform(); }
-void ImageViewerWindow::zoomOut() { zoom_ = qMax(zoom_ / 1.25, 0.1); applyTransform(); }
-void ImageViewerWindow::actualSize() { zoom_ = 1.0; applyTransform(); }
-void ImageViewerWindow::rotateLeft() { rotation_ = (rotation_ + 270) % 360; applyTransform(); }
-void ImageViewerWindow::rotateRight() { rotation_ = (rotation_ + 90) % 360; applyTransform(); }
+void ImageViewerWindow::zoomIn() { setZoom(zoom_ * 1.25); }
+void ImageViewerWindow::zoomOut() { setZoom(zoom_ / 1.25); }
+void ImageViewerWindow::actualSize() { setZoom(1.0); }
+void ImageViewerWindow::rotateLeft() { rotateBy(270); }
+void ImageViewerWindow::rotateRight() { rotateBy(90); }
+
+void ImageViewerWindow::rotateBy(int degrees) {
+  rotation_ = (rotation_ + degrees) % 360;
+  if (fitToWindow_) fitImage();
+  else applyTransform();
+  refreshOcr();
+}
+
+qreal ImageViewerWindow::fitScale() const {
+  const auto size = pixmapItem_->pixmap().size();
+  const auto bounds = rotation_ % 180 ? size.transposed() : size;
+  const auto viewport = view_->viewport()->size();
+  if (bounds.isEmpty() || viewport.isEmpty()) return 1.0;
+  return qMin(5.0, 0.94 * qMin(qreal(viewport.width()) / bounds.width(),
+                               qreal(viewport.height()) / bounds.height()));
+}
+
+void ImageViewerWindow::setZoom(qreal scale) {
+  fitToWindow_ = false;
+  // A long screenshot can fit at less than 10%. Zooming out must not enlarge it.
+  zoom_ = qBound(qMin(0.1, fitScale()), scale, 5.0);
+  applyTransform();
+}
 
 void ImageViewerWindow::fitImage() {
-  const QPixmap pixmap = pixmapItem_->pixmap();
-  if (pixmap.isNull() || view_->viewport()->size().isEmpty()) return;
-  view_->resetTransform();
-  view_->rotate(rotation_);
-  const QRectF bounds = view_->transform().mapRect(QRectF(pixmap.rect()));
-  zoom_ = qBound(0.1, qMin(view_->viewport()->width() / bounds.width(),
-                            view_->viewport()->height() / bounds.height()) * 0.94, 5.0);
+  fitToWindow_ = true;
+  if (pixmapItem_->pixmap().isNull() || view_->viewport()->size().isEmpty()) return;
+  zoom_ = fitScale();
   applyTransform();
 }
 
 bool ImageViewerWindow::eventFilter(QObject* watched, QEvent* event) {
+  // A splitter can finish resizing the image after the OCR toggle returns.
+  if (watched == view_->viewport() && event->type() == QEvent::Resize && fitToWindow_)
+    fitImage();
+  if (watched == view_ && event->type() == QEvent::KeyPress && ocrAction_->isChecked()) {
+    auto* key = static_cast<QKeyEvent*>(event);
+    if (key->matches(QKeySequence::Copy)) { ocr_->copy(); return true; }
+    if (key->matches(QKeySequence::SelectAll)) { ocr_->selectAll(); return true; }
+    if (key->key() == Qt::Key_Escape) return dismissOcr();
+    const auto* scroll = view_->horizontalScrollBar();
+    if (key->modifiers() == Qt::NoModifier && scroll->minimum() == scroll->maximum()) {
+      if (key->key() == Qt::Key_Left) { previousImage(); return true; }
+      if (key->key() == Qt::Key_Right) { nextImage(); return true; }
+    }
+  }
   if (watched == fileLabel_ && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange))
     updateFileLabel();
   if (watched == view_->viewport() && event->type() == QEvent::Wheel) {
@@ -201,8 +315,7 @@ bool ImageViewerWindow::eventFilter(QObject* watched, QEvent* event) {
     // A Mac trackpad sends a stream of fine-grained pixel deltas. The same
     // exponential curve also keeps a mouse wheel responsive but controlled.
     const qreal factor = std::pow(1.0018, delta.y());
-    zoom_ = qBound(0.1, zoom_ * factor, 5.0);
-    applyTransform();
+    setZoom(zoom_ * factor);
     event->accept();
     return true;
   }
@@ -210,8 +323,7 @@ bool ImageViewerWindow::eventFilter(QObject* watched, QEvent* event) {
   if (watched == view_->viewport() && event->type() == QEvent::NativeGesture) {
     auto* gesture = static_cast<QNativeGestureEvent*>(event);
     if (gesture->gestureType() == Qt::ZoomNativeGesture) {
-      zoom_ = qBound(0.1, zoom_ * (1.0 + gesture->value()), 5.0);
-      applyTransform();
+      setZoom(zoom_ * (1.0 + gesture->value()));
       event->accept();
       return true;
     }
@@ -257,7 +369,8 @@ void ImageViewerWindow::exportImage() {
   if (frame.isNull()) return;
   QString filter;
   const QString path = QFileDialog::getSaveFileName(this, tr("Export current image"),
-      QFileInfo(source).completeBaseName() + tr(" - export"), MediaFiles::imageFilter(), &filter);
+      (source.isEmpty() ? snapshotLabel_ : QFileInfo(source).completeBaseName()) + tr(" - export"),
+      MediaFiles::imageFilter(), &filter);
   if (path.isEmpty()) return;
   const QString error = MediaFiles::writeImage(
       frame, MediaFiles::imageDestination(path, filter), source);
@@ -300,6 +413,10 @@ void ImageViewerWindow::loadCurrentImage() {
   reader.setAutoTransform(true);
   const QImage image = reader.read();
   if (image.isNull()) { QMessageBox::warning(this, tr("Open image"), reader.errorString()); return; }
+  setPixels(image);
+}
+
+void ImageViewerWindow::setPixels(const QImage& image) {
   QPixmap pixmap = QPixmap::fromImage(image, Qt::AutoColor);
   // Image files contain physical pixels, not UI assets.  Treating a regular
   // image as an @2x asset makes its logical size half as large on Retina
@@ -340,12 +457,14 @@ void ImageViewerWindow::updateActions() {
   previousAction_->setEnabled(currentIndex_ > 0 || (currentIndex_ < 0 && count_ > 0));
   nextAction_->setEnabled(currentIndex_ + 1 < count_);
   copyAction_->setEnabled(hasImage);
-  saveAction_->setEnabled(hasImage);
+  ocrAction_->setEnabled(hasImage);
+  saveAction_->setVisible(snapshotLabel_.isEmpty());
+  saveAction_->setEnabled(hasImage && !currentFile_.isEmpty());
   exportAction_->setEnabled(hasImage);
 }
 
 void ImageViewerWindow::updateFileLabel() {
-  const QString name = QFileInfo(currentFile_).fileName();
+  const QString name = currentFile_.isEmpty() ? snapshotLabel_ : QFileInfo(currentFile_).fileName();
   const auto caption = fileLabel_->fontMetrics().elidedText(name, Qt::ElideMiddle, fileLabel_->width());
   fileLabel_->setText(caption);
   fileLabel_->setToolTip(caption == name ? QString() : name);
@@ -354,6 +473,10 @@ void ImageViewerWindow::updateFileLabel() {
 void ImageViewerWindow::updateTitle() {
   const QPixmap pixmap = pixmapItem_->pixmap();
   const auto size = rotation_ % 180 ? pixmap.size().transposed() : pixmap.size();
+  if (!snapshotLabel_.isEmpty()) {
+    infoLabel_->setText(QString("%1 × %2").arg(size.width()).arg(size.height()));
+    return;
+  }
   const QString counter = currentIndex_ < 0 ? tr("Outside current filter")
                                            : tr("%1 / %2").arg(currentIndex_ + 1).arg(count_);
   infoLabel_->setText(tr("%1 × %2  ·  %3").arg(size.width()).arg(size.height()).arg(counter));
@@ -369,5 +492,6 @@ void ImageViewerWindow::applyTransform() {
 }
 
 void ImageViewerWindow::updateZoomLabel() {
-  if (zoomLabel_) zoomLabel_->setText(QStringLiteral("%1%").arg(qRound(zoom_ * 100.0)));
+  if (zoomLabel_) zoomLabel_->setText(zoom_ < 0.01 ? QStringLiteral("<1%")
+                                                  : QStringLiteral("%1%").arg(qRound(zoom_ * 100.0)));
 }

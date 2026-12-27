@@ -36,6 +36,7 @@ class ScreenSelectionOverlay final : public QWidget {
   void recordingRequested(QScreen* screen, const QRect& screenRect,
                           const ScreenRecordOptions& options);
   void screenshotRequested(const QImage& image);
+  void screenshotOcrRequested(const QImage& image);
   void screenshotSaveAsRequested(const QImage& image);
   void screenshotPinRequested(const QImage& image, const QRect& globalRect);
   void colorPicked(const QString& hex);
@@ -74,7 +75,7 @@ class ScreenSelectionOverlay final : public QWidget {
   void updateHover(QPointF position);
   void refreshCandidate();
   void updateToolbar();
-  enum class Output { Copy, SaveAs, Pin };
+  enum class Output { Copy, SaveAs, Pin, Ocr };
   void finishScreenshot(Output output = Output::Copy);
   void startStroke(const QPoint& position);
   void updateStroke(const QPoint& position, Qt::KeyboardModifiers modifiers);

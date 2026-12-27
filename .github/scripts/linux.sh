@@ -42,7 +42,7 @@ Architecture: amd64
 Maintainer: AsterViewX <noreply@github.com>
 Section: video
 Priority: optional
-Depends: ${deps#shlibs:Depends=}, vlc-plugin-base, vlc-plugin-video-output, libqt5svg5, qt5-image-formats-plugins
+Depends: ${deps#shlibs:Depends=}, vlc-plugin-base, vlc-plugin-video-output, libqt5svg5, qt5-image-formats-plugins, tesseract-ocr (>= 5), tesseract-ocr-eng, tesseract-ocr-chi-sim
 Description: Desktop media player, screenshot editor and screen recorder for X11
 EOF
 

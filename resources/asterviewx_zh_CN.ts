@@ -14,6 +14,7 @@
 </context>
 <context>
   <name>PlaylistPanel</name>
+  <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Open in new window</source><translation>在独立窗口打开</translation></message>
   <message><source>Videos</source><translation>视频</translation></message>
   <message><source>Images</source><translation>图片</translation></message>
@@ -61,6 +62,8 @@
 </context>
 <context>
   <name>ImageViewerWindow</name>
+  <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
+  <message><source>Extract text from clipboard image</source><translation>识别剪贴板图片</translation></message>
   <message><source>Images (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>图片 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
   <message><source>Previous image</source><translation>上一张</translation></message>
   <message><source>Next image</source><translation>下一张</translation></message>
@@ -107,6 +110,11 @@
 </context>
 <context>
   <name>MainWindow</name>
+  <message><source>Extract text from clipboard image</source><translation>识别剪贴板图片</translation></message>
+  <message><source>Extract text from frame</source><translation>提取当前帧文字</translation></message>
+  <message><source>Clipboard image</source><translation>剪贴板图片</translation></message>
+  <message><source>No image on the clipboard</source><translation>剪贴板中没有图片</translation></message>
+  <message><source>Video frame</source><translation>视频画面</translation></message>
   <message><source>%1 — AsterViewX Preview</source><translation>%1 — AsterViewX 独立预览</translation></message>
   <message><source>Open in new window</source><translation>在独立窗口打开</translation></message>
   <message><source>File unavailable: %1</source><translation>文件不可用：%1</translation></message>
@@ -224,6 +232,7 @@
 </context>
 <context>
   <name>ScreenshotToolbar</name>
+  <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Drag to move the toolbar</source><translation>拖动调整工具栏位置</translation></message>
   <message><source>Select</source><translation>选区</translation></message>
   <message><source>Rectangle</source><translation>矩形</translation></message>
@@ -253,6 +262,7 @@
 </context>
 <context>
   <name>PinnedScreenshot</name>
+  <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Pinned screenshot</source><translation>屏幕贴图</translation></message>
   <message><source>Drag to move · Wheel to zoom · Ctrl+wheel for opacity · Double-click to close</source><translation>拖动移动 · 滚轮缩放 · Ctrl+滚轮调整透明度 · 双击关闭</translation></message>
   <message><source>Save screenshot as…</source><translation>截图另存为…</translation></message>
@@ -266,6 +276,7 @@
 </context>
 <context>
   <name>QObject</name>
+  <message><source>Choose a .txt filename.</source><translation>请使用 .txt 扩展名。</translation></message>
   <message><source>No image is available.</source><translation>没有可用的图片。</translation></message>
   <message><source>Choose a PNG, JPEG, BMP or WebP filename.</source><translation>请使用 PNG、JPEG、BMP 或 WebP 文件扩展名。</translation></message>
   <message><source>PNG (*.png);;JPEG (*.jpg *.jpeg);;Bitmap (*.bmp)</source><translation>PNG 图片 (*.png);;JPEG 图片 (*.jpg *.jpeg);;位图 (*.bmp)</translation></message>
@@ -455,5 +466,48 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Off</source><translation>关闭</translation></message>
   <message><source>Track %1</source><translation>轨道 %1</translation></message>
   <message><source>libVLC encountered a playback error</source><translation>libVLC 播放出错</translation></message>
+</context>
+<context>
+  <name>OcrEngine</name>
+  <message><source>Install an OCR language in Windows Settings or add Tesseract to the ocr folder.</source><translation>请在 Windows 设置中安装 OCR 语言包，或在程序的 ocr 目录中放入 Tesseract。</translation></message>
+  <message><source>Windows OCR failed (%1).</source><translation>Windows 文字识别失败（%1）。</translation></message>
+  <message><source>Cannot start Tesseract. Check the local OCR installation.</source><translation>无法启动 Tesseract，请检查本机 OCR 组件。</translation></message>
+  <message><source>Text recognition stopped. Try a smaller area.</source><translation>文字识别已停止，请缩小识别区域再试。</translation></message>
+  <message><source>Tesseract failed. Check the installed language files.</source><translation>Tesseract 识别失败，请检查已安装的语言包。</translation></message>
+  <message><source>Install Tesseract language files for the selected language.</source><translation>请安装所选语言的 Tesseract 语言包。</translation></message>
+  <message><source>Could not prepare the image for text recognition.</source><translation>无法处理待识别的图片。</translation></message>
+  <message><source>Vision could not recognize text in this image.</source><translation>Vision 无法识别这张图片中的文字。</translation></message>
+</context>
+<context>
+  <name>OcrPanel</name>
+  <message><source>Extract text</source><translation>提取文字</translation></message>
+  <message><source>Close text recognition (Esc)</source><translation>关闭文字识别 (Esc)</translation></message>
+  <message><source>Recognition language</source><translation>识别语言</translation></message>
+  <message><source>Automatic</source><translation>自动</translation></message>
+  <message><source>Area</source><translation>框选</translation></message>
+  <message><source>Drag a box to recognize just that area</source><translation>在图片上框选要识别的区域</translation></message>
+  <message><source>Full image</source><translation>整图</translation></message>
+  <message><source>Recognize the whole image again</source><translation>重新识别整张图片</translation></message>
+  <message><source>Find in image</source><translation>查找图片中的文字</translation></message>
+  <message><source>Previous match</source><translation>上一处</translation></message>
+  <message><source>Next match</source><translation>下一处</translation></message>
+  <message><source>Recognized text</source><translation>识别结果</translation></message>
+  <message><source>Copy selection</source><translation>复制选中</translation></message>
+  <message><source>Copy all</source><translation>复制全部</translation></message>
+  <message><source>Copy all text</source><translation>复制全部文字</translation></message>
+  <message><source>Save TXT…</source><translation>保存 TXT…</translation></message>
+  <message><source>Edit a copy before saving or copying</source><translation>校对副本后复制或保存</translation></message>
+  <message><source>Recognizing on this device…</source><translation>正在本机识别文字…</translation></message>
+  <message><source>No text found. Rotate the image upright, choose a language or select a smaller area.</source><translation>没有识别到文字。请将图片转正、选择识别语言，或框选更小的区域。</translation></message>
+  <message><source>Drag on the image. Press Esc to cancel.</source><translation>在图片上拖动框选，按 Esc 取消。</translation></message>
+  <message><source>Images are processed locally.</source><translation>图片仅在本机处理。</translation></message>
+  <message><source>Drag to select text or double-click a line.</source><translation>在图上拖选文字，双击可选中整行。</translation></message>
+  <message><source>0 found</source><translation>无匹配</translation></message>
+  <message><source>Text copied</source><translation>文字已复制</translation></message>
+  <message><source>Extracted text</source><translation>提取的文字</translation></message>
+  <message><source>Save text</source><translation>保存文字</translation></message>
+  <message><source>Text files (*.txt)</source><translation>文本文件 (*.txt)</translation></message>
+  <message><source>Edit a copy</source><translation>校对文字副本</translation></message>
+  <message><source>Close</source><translation>关闭</translation></message>
 </context>
 </TS>

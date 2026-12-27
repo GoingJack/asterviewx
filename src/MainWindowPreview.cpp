@@ -5,12 +5,14 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QFileInfo>
 #include <QScreen>
 #include <QShortcut>
 #include <QSlider>
 #include <QTimer>
+#include <QToolTip>
 
 #include <algorithm>
 
@@ -78,7 +80,7 @@ void MainWindow::openIndependentPreview(const QString& file) {
   }
 }
 
-void MainWindow::openImagePreview(const QString& file, QWidget* source) {
+void MainWindow::openImagePreview(const QString& file, QWidget* source, bool extractText) {
   // An image needs only the existing image tools, no decoder threads, video
   // surface, library scan or hotkey registration.
   auto* window = new CommonWindow;
@@ -87,14 +89,47 @@ void MainWindow::openImagePreview(const QString& file, QWidget* source) {
   connect(action, &QAction::triggered, window, [this, window, file] {
     openImagePreview(file, window);
   });
-  auto* viewer = new ImageViewerWindow(window, action, ImageViewerWindow::Mode::Standalone);
-  window->setWindowContent(viewer);
-  window->setWindowTitle(tr("%1 — AsterViewX Preview").arg(QFileInfo(file).fileName()));
-  connect(new QShortcut(QKeySequence(Qt::Key_Escape), window), &QShortcut::activated,
-          window, &QWidget::close);
+  auto* viewer = createImagePreview(window, action, QFileInfo(file).fileName());
   showPreviewWindow(window, source);
   viewer->showImage(file, 0, 1);
+  if (extractText) viewer->extractText();
+}
+
+void MainWindow::openOcrPreview(const QImage& image, const QString& title, QWidget* source) {
+  if (image.isNull()) return;
+  auto* owner = previewOwner_ ? previewOwner_ : this;
+  auto* window = new CommonWindow;
+  window->setMinimumSize(560, 360);
+  auto* viewer = owner->createImagePreview(window, nullptr, title);
+  owner->showPreviewWindow(window, source ? source : this);
+  viewer->showSnapshot(image, title);
+}
+
+void MainWindow::pasteImageForOcr() {
+  auto* source = QApplication::activeWindow();
+  const QImage image = QApplication::clipboard()->image();
+  if (image.isNull()) {
+    const auto message = tr("No image on the clipboard");
+    if (source && source != this)
+      QToolTip::showText(source->frameGeometry().center(), message, source);
+    else showRecordNotice(message);
+    return;
+  }
+  openOcrPreview(image, tr("Clipboard image"), source);
+}
+
+ImageViewerWindow* MainWindow::createImagePreview(CommonWindow* window, QAction* action,
+                                                  const QString& title) {
+  auto* viewer = new ImageViewerWindow(window, action, ImageViewerWindow::Mode::Standalone);
+  window->setWindowContent(viewer);
+  window->setWindowTitle(tr("%1 — AsterViewX Preview").arg(title));
+  connect(viewer, &ImageViewerWindow::pasteImageRequested, this, &MainWindow::pasteImageForOcr);
+  connect(new QShortcut(QKeySequence::Paste, window), &QShortcut::activated,
+          this, &MainWindow::pasteImageForOcr);
+  connect(new QShortcut(QKeySequence(Qt::Key_Escape), window), &QShortcut::activated,
+          window, [window, viewer] { if (!viewer->dismissOcr()) window->close(); });
   QTimer::singleShot(0, viewer, &ImageViewerWindow::fitImage);
+  return viewer;
 }
 
 void MainWindow::showPreviewWindow(CommonWindow* window, QWidget* source) {

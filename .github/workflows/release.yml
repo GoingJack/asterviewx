@@ -91,6 +91,7 @@ jobs:
             libvlc-dev vlc-plugin-base vlc-plugin-video-output \
             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
             libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev \
+            tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim \
             dpkg-dev desktop-file-utils xvfb xauth ffmpeg
           bash .github/scripts/linux.sh
 

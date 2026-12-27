@@ -201,6 +201,8 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
           [this] { finishScreenshot(Output::SaveAs); });
   connect(screenshotTools_, &ScreenshotToolbar::pinRequested, this,
           [this] { finishScreenshot(Output::Pin); });
+  connect(screenshotTools_, &ScreenshotToolbar::ocrRequested, this,
+          [this] { finishScreenshot(Output::Ocr); });
   connect(screenshotTools_, &ScreenshotToolbar::cancelRequested, this, &ScreenSelectionOverlay::cancel);
 
   countdownTimer_ = new QTimer(this);
@@ -324,6 +326,8 @@ void ScreenSelectionOverlay::finishScreenshot(Output output) {
     emit screenshotPinRequested(image, QRect(mapToGlobal(selection_.topLeft()), selection_.size()));
   else if (output == Output::SaveAs)
     emit screenshotSaveAsRequested(image);
+  else if (output == Output::Ocr)
+    emit screenshotOcrRequested(image);
   else
     emit screenshotRequested(image);
 }
@@ -826,6 +830,8 @@ void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
     finishScreenshot(Output::SaveAs);
   } else if (key == Qt::Key_T && mods == Qt::ControlModifier) {
     finishScreenshot(Output::Pin);
+  } else if (key == Qt::Key_E && mods == Qt::NoModifier) {
+    finishScreenshot(Output::Ocr);
   } else if (key == Qt::Key_Enter || key == Qt::Key_Return || event->matches(QKeySequence::Copy)) {
     finishScreenshot();
   } else if (mods == Qt::NoModifier && (key == Qt::Key_BracketLeft || key == Qt::Key_BracketRight)) {

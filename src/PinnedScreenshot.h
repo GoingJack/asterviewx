@@ -12,6 +12,9 @@ class PinnedScreenshot final : public QWidget {
   PinnedScreenshot(const QImage& image, const QRect& globalRect);
   static QString saveAs(QWidget* parent, const QImage& image);
 
+ signals:
+  void extractTextRequested();
+
  protected:
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;

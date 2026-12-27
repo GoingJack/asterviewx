@@ -97,7 +97,7 @@ QWidget#welcome QPushButton:focus { border-color: #a2b7ff; }
   padding: 0;
   color: #f4f6fc;
 }
-#controls QPushButton:checked { background: #394879; }
+#controls QPushButton:checked, #imageBar QToolButton:checked { background: #394879; }
 #controls QPushButton:hover, #imageBar QToolButton:hover { background: #353d50; }
 #controls QPushButton:pressed, #imageBar QToolButton:pressed { background: #465068; }
 #controls QPushButton:focus, #imageBar QToolButton:focus { border-color: #a8bbff; }
@@ -229,18 +229,29 @@ QWidget#welcome QPushButton:focus { border-color: #a2b7ff; }
 #playlistPanel QTreeView::item:selected { background: #2a3459; }
 #playlistPanel QTreeView::branch:closed:has-children { image: url(:/player-icons/tree-collapsed.svg); }
 #playlistPanel QTreeView::branch:open:has-children { image: url(:/player-icons/tree-expanded.svg); }
-#playlistPanel QScrollBar:vertical { border: none; background: transparent; width: 7px; margin: 0; }
-#playlistPanel QScrollBar::handle:vertical {
+#playlistPanel QScrollBar:vertical, #ocrText QScrollBar:vertical, #ocrEditor QScrollBar:vertical {
+  border: none;
+  background: transparent;
+  width: 7px;
+  margin: 0;
+}
+#playlistPanel QScrollBar::handle:vertical, #ocrText QScrollBar::handle:vertical,
+#ocrEditor QScrollBar::handle:vertical {
   background: #444c60;
   border-radius: 3px;
   min-height: 32px;
 }
-#playlistPanel QScrollBar::handle:vertical:hover { background: #626c86; }
+#playlistPanel QScrollBar::handle:vertical:hover, #ocrText QScrollBar::handle:vertical:hover,
+#ocrEditor QScrollBar::handle:vertical:hover { background: #626c86; }
 #playlistPanel QScrollBar::handle:vertical:disabled { background: transparent; }
-#playlistPanel QScrollBar::add-line:vertical, #playlistPanel QScrollBar::sub-line:vertical {
+#playlistPanel QScrollBar::add-line:vertical, #playlistPanel QScrollBar::sub-line:vertical,
+#ocrText QScrollBar::add-line:vertical, #ocrText QScrollBar::sub-line:vertical,
+#ocrEditor QScrollBar::add-line:vertical, #ocrEditor QScrollBar::sub-line:vertical {
   height: 0;
 }
-#playlistPanel QScrollBar::add-page:vertical, #playlistPanel QScrollBar::sub-page:vertical {
+#playlistPanel QScrollBar::add-page:vertical, #playlistPanel QScrollBar::sub-page:vertical,
+#ocrText QScrollBar::add-page:vertical, #ocrText QScrollBar::sub-page:vertical,
+#ocrEditor QScrollBar::add-page:vertical, #ocrEditor QScrollBar::sub-page:vertical {
   background: transparent;
 }
 
@@ -253,11 +264,64 @@ QWidget#welcome QPushButton:focus { border-color: #a2b7ff; }
   spacing: 3px;
 }
 #imageBar QToolButton { min-width: 32px; min-height: 32px; }
+#imageBar QToolButton#ocrToggle { padding: 0 6px; font-size: 13px; font-weight: 600; }
 #imageBar::separator { background: #3a4151; width: 1px; margin: 6px 4px; }
 #zoomLevel { color: #eff2ff; font-size: 14px; }
 #imageFooter { background: #181c26; border-top: 1px solid #2d3241; }
 #imageName { color: #e4e9f7; font-size: 14px; }
 #imageDetails { color: #b4bfd5; font-size: 13px; }
+#imageSplitter::handle { background: #303644; width: 3px; }
+#imageSplitter::handle:hover { background: #798def; }
+#ocrPanel, #ocrEditor { background: #1b1f2b; }
+#ocrPanel QLabel { color: #b4bfd5; font-size: 13px; }
+#ocrPanel QLabel#ocrHeading { color: #f5f7ff; font-size: 16px; font-weight: 600; }
+#ocrPanel QPushButton, #ocrEditor QPushButton, #ocrLanguage {
+  min-height: 28px;
+  background: #292f40;
+  color: #edf0fb;
+  border: 1px solid #394156;
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 0 7px;
+}
+#ocrPanel QPushButton:hover, #ocrEditor QPushButton:hover { background: #373f54; }
+#ocrPanel QPushButton:checked { background: #394879; border-color: #859bff; }
+#ocrPanel QPushButton#ocrCopy, #ocrEditor QPushButton#ocrCopy {
+  background: #485fdf;
+  color: white;
+  border-color: #6278ef;
+}
+#ocrPanel QPushButton#ocrCopy:hover, #ocrEditor QPushButton#ocrCopy:hover { background: #576ce9; }
+#ocrPanel QPushButton:disabled, #ocrPanel QPushButton#ocrCopy:disabled {
+  color: #8993ac;
+  background: #252b39;
+  border-color: #30374a;
+}
+#ocrLanguage { padding-right: 21px; }
+#ocrLanguage::drop-down { width: 21px; border: none; }
+#ocrLanguage::down-arrow { image: url(:/player-icons/tree-expanded.svg); width: 13px; height: 13px; }
+#ocrLanguage QAbstractItemView {
+  color: #f4f6ff;
+  background: #232938;
+  selection-background-color: #394879;
+  selection-color: white;
+  outline: none;
+}
+#ocrSearch, #ocrText, #ocrEditor QPlainTextEdit {
+  background: #111520;
+  color: #eff2ff;
+  border: 1px solid #353d50;
+  border-radius: 7px;
+  selection-background-color: #475ec4;
+  selection-color: white;
+  font-size: 15px;
+  padding: 6px;
+}
+#ocrSearch { min-height: 28px; padding: 0 4px; font-size: 13px; }
+#ocrSearch:focus, #ocrText:focus, #ocrEditor QPlainTextEdit:focus,
+#ocrPanel QPushButton:focus, #ocrEditor QPushButton:focus, #ocrLanguage:focus {
+  border-color: #869bff;
+}
 
 /* Recording and shortcut settings */
 QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
