@@ -161,9 +161,11 @@ if(APPLE)
   )
 elseif(WIN32)
   enable_language(RC)
-  target_sources(asterviewx PRIVATE resources/asterviewx.rc)
+  set(windows_resource "${CMAKE_CURRENT_BINARY_DIR}/asterviewx.rc")
+  configure_file(resources/asterviewx.rc.in "${windows_resource}" @ONLY)
+  target_sources(asterviewx PRIVATE "${windows_resource}")
   target_include_directories(asterviewx PRIVATE resources)
-  set_source_files_properties(resources/asterviewx.rc PROPERTIES
+  set_source_files_properties("${windows_resource}" PROPERTIES
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.ico")
   # Launch the desktop application without opening a companion console.
   # The test runners keep their console entry points.

@@ -23,7 +23,7 @@ AsterViewX 是一款适用于 Windows、macOS 和 Linux 的本地媒体播放器
 
 [SHA-256 校验值][checksums] · [查看所有版本](https://github.com/GoingJack/asterviewx/releases)
 
-**从旧版升级**　先从托盘或菜单栏选择「退出 AsterViewX」，再打开新版。Windows 用户请完整解压到新目录，保留 `ocr` 文件夹和两个离线语言模型。
+**从旧版升级**　先从托盘或菜单栏选择「退出 AsterViewX」，再打开新版。Windows 用户请完整解压到新目录，保留 `ocr` 文件夹和两个离线语言模型。右键点击 `asterviewx.exe`，选择「属性 → 详细信息」可查看版本号。
 
 ## 快速上手
 

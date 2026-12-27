@@ -23,7 +23,7 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 
 [SHA-256 checksums][checksums] · [All releases](https://github.com/GoingJack/asterviewx/releases)
 
-**Upgrading** — Choose **Quit AsterViewX** from the system tray or menu bar before starting the new version. On Windows, extract the full archive into a new folder and keep the `ocr` directory with both offline language models.
+**Upgrading** — Choose **Quit AsterViewX** from the system tray or menu bar before starting the new version. On Windows, extract the full archive into a new folder and keep the `ocr` directory with both offline language models. To check the version, right-click `asterviewx.exe` and choose **Properties → Details**.
 
 ## Quick start
 

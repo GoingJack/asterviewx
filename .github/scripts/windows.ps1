@@ -53,5 +53,10 @@ try {
 $check = Join-Path $env:RUNNER_TEMP 'check-windows'
 7z x $archive "-o$check" -y -bso0
 if ($LASTEXITCODE -ne 0) { throw 'ZIP extraction failed' }
-python .github/scripts/smoke.py "$check\AsterViewX\asterviewx.exe"
+$exe = Get-Item -LiteralPath "$check\AsterViewX\asterviewx.exe"
+$version = (Select-String -Path 'build-vs\CMakeCache.txt' -Pattern '^CMAKE_PROJECT_VERSION:STATIC=(.+)$').Matches.Groups[1].Value
+if (-not $version -or $exe.VersionInfo.FileVersion -ne $version -or $exe.VersionInfo.ProductVersion -ne $version) {
+  throw "Packaged Windows executable does not match project version $version"
+}
+python .github/scripts/smoke.py $exe.FullName
 if ($LASTEXITCODE -ne 0) { throw 'Windows launch check failed' }
