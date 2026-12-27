@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QDir>
 #include <QFileInfo>
 #include <QProcess>
 #include <QThread>
@@ -30,7 +31,7 @@ QString executable() {
 #endif
 }
 
-// Only the in-memory PNG goes to the child, never a path taken from the image.
+// Only image bytes go to the child, never a path taken from the image.
 // Keep the Windows working directory next to the executable so even builds
 // using narrow argv can open their models under a non-ASCII installation path.
 QByteArray run(QStringList args, const QByteArray& input, int timeout, QString& error) {
@@ -63,6 +64,21 @@ QByteArray run(QStringList args, const QByteArray& input, int timeout, QString& 
 }
 
 QStringList installedLanguages(QString& error) {
+#ifdef Q_OS_WIN
+  // The picker also lists fallback models. Don't launch a child process
+  // just to fill it when Windows can handle the page.
+  Q_UNUSED(error)
+  QStringList tags;
+  if (!isBundled()) return tags;
+  const QDir directory(QFileInfo(executable()).absolutePath() + "/tessdata");
+  const auto files = directory.entryInfoList({"*.traineddata"}, QDir::Files | QDir::Readable);
+  QStringList models;
+  for (const auto& file : files)
+    if (file.size() > 0) models.append(file.completeBaseName());
+  for (const auto& item : languages)
+    if (models.contains(item.model, Qt::CaseInsensitive)) tags.append(item.tag);
+  return tags;
+#else
   // The worker asks for the picker choices and then recognizes the image.
   // Reuse a successful probe briefly, allowing newly installed models later.
   static thread_local QStringList recent;
@@ -75,6 +91,7 @@ QStringList installedLanguages(QString& error) {
   }
   expires.setRemainingTime(5000);
   return recent;
+#endif
 }
 
 QString modelName(const QString& tag) {
@@ -128,16 +145,23 @@ Result recognize(const QImage& image, const QString& language) {
   QString model = modelName(language.isEmpty() ? installed.first() : language);
   if (language.isEmpty() && model == "chi_sim" && installed.contains("en")) model += "+eng";
 
-  QBuffer png;
-  png.open(QIODevice::WriteOnly);
-  if (!image.save(&png, "PNG"))
+  QBuffer pixels;
+  pixels.open(QIODevice::WriteOnly);
+#ifdef Q_OS_WIN
+  // Leptonica reads binary PGM without any external image codec libraries.
+  const bool encoded = image.convertToFormat(QImage::Format_Grayscale8).save(&pixels, "PGM");
+#else
+  const bool encoded = image.save(&pixels, "PNG");
+#endif
+  if (!encoded)
     return {{}, QCoreApplication::translate("OcrEngine", "Could not prepare the image for text recognition.")};
 
   // Set the TSV option directly so portable installations only need the
   // traineddata files. Retry as a single block for tightly cropped text.
   for (const auto mode : {"3", "6"}) {
+    if (QThread::currentThread()->isInterruptionRequested()) return {};
     const auto tsv = run({"stdin", "stdout", "-l", model, "--psm", mode, "-c", "tessedit_create_tsv=1"},
-                         png.data(), 60000, error);
+                         pixels.data(), 60000, error);
     if (!error.isEmpty()) return {{}, error};
     Result result = readWords(tsv, image.size());
     if (!result.error.isEmpty() || !result.lines.isEmpty()) return result;

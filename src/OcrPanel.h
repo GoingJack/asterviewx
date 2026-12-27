@@ -25,6 +25,7 @@ class OcrPanel final : public QWidget {
   ~OcrPanel() override;
   void start(const QImage& image, int rotation, const QString& original);
   void stop();
+  void engineChanged();
   void addActions(AppMenu& menu);
   bool cancelPicking();
   void focusSearch();
@@ -53,6 +54,9 @@ class OcrPanel final : public QWidget {
   QHBoxLayout* title_;
   QHBoxLayout* options_;
   QLabel* heading_;
+#ifdef Q_OS_WIN
+  QLabel* engine_;
+#endif
   QPushButton* close_;
   QComboBox* language_;
   QPushButton* pick_;

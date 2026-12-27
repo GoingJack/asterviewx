@@ -56,6 +56,11 @@ OcrPanel::OcrPanel(QGraphicsView* view, QWidget* parent)
   heading_->setObjectName("ocrHeading");
   title_->addWidget(heading_);
   title_->addStretch();
+#ifdef Q_OS_WIN
+  engine_ = new QLabel(this);
+  engine_->setObjectName("ocrEngineLabel");
+  title_->addWidget(engine_);
+#endif
   close_ = iconButton(this, "close", tr("Close text recognition (Esc)"));
   title_->addWidget(close_);
   connect(close_, &QPushButton::clicked, this, &OcrPanel::closeRequested);
@@ -206,6 +211,9 @@ void OcrPanel::resizeEvent(QResizeEvent* event) {
   const bool compact = event->size().height() < 310;
   if (heading_->isHidden() == compact) return;
   heading_->setVisible(!compact);
+#ifdef Q_OS_WIN
+  engine_->setVisible(!compact);
+#endif
   hint_->setVisible(!compact);
   auto* from = compact ? title_ : options_;
   auto* to = compact ? options_ : title_;
@@ -236,8 +244,21 @@ void OcrPanel::stop() {
   hide();
 }
 
+void OcrPanel::engineChanged() {
+  // Different engines may have different language packs. Keep the crop
+  // and discard old jobs and choices, even in a temporarily closed panel.
+  language_->clear();
+  language_->addItem(tr("Automatic"), QString());
+  recognize();
+}
+
 void OcrPanel::recognize() {
   if (image_.isNull()) return;
+#ifdef Q_OS_WIN
+  engine_->clear();
+  engine_->setToolTip({});
+#endif
+  language_->setToolTip(language_->currentText());
   pick_->setChecked(false);
   overlay_->setLayout({});
   text_->clear();
@@ -279,6 +300,17 @@ void OcrPanel::showResult(const OcrJob& job) {
   for (const auto& tag : job.languages) language_->addItem(languageName(tag), tag);
   language_->setCurrentIndex(qMax(0, language_->findData(current)));
   language_->setToolTip(language_->currentText());
+#ifdef Q_OS_WIN
+  if (job.error.isEmpty()) {
+    const auto name = job.engines.used == Ocr::Engine::Windows ? QStringLiteral("Windows OCR")
+                                                              : QStringLiteral("Tesseract");
+    engine_->setText(name);
+    const auto detail = job.engines.fallbackReason.isEmpty()
+        ? name : tr("Switched to Tesseract automatically.\n%1").arg(job.engines.fallbackReason);
+    engine_->setToolTip(detail);
+    language_->setToolTip(language_->currentText() + '\n' + detail);
+  }
+#endif
   if (job.layout.text().isEmpty()) {
     search_->setEnabled(false);
     message_->setText(job.error.isEmpty()

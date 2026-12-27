@@ -162,6 +162,7 @@ class DesktopTests final : public QObject {
   void init() {
     QSettings settings;
     settings.clear();
+    settings.setValue("ocr/engine", qEnvironmentVariable("ASTERVIEWX_TEST_OCR_ENGINE", "auto"));
     const auto media = profile_.filePath(QString("media-%1").arg(++caseId_));
     settings.setValue("paths/pictures", media);
     settings.setValue("paths/movies", media);
@@ -401,6 +402,63 @@ class DesktopTests final : public QObject {
     }
     window.close();
   }
+
+#ifdef Q_OS_WIN
+  void ocrEngineChange() {
+    if (!qEnvironmentVariableIsSet("ASTERVIEWX_TEST_OCR") ||
+        !QFileInfo::exists(QCoreApplication::applicationDirPath() + "/ocr/tesseract.exe"))
+      QSKIP("Run with the bundled engine and ASTERVIEWX_TEST_OCR=1");
+    QSettings().setValue("ocr/engine", "windows");
+    const auto path = profile_.filePath("OCR-engines.png");
+    QImage card(640, 320, QImage::Format_RGB32);
+    card.fill(Qt::white);
+    QPainter painter(&card);
+    QFont font("Arial");
+    font.setPixelSize(48);
+    painter.setFont(font);
+    painter.drawText(60, 100, "82937465");
+    painter.drawText(60, 240, "246810");
+    painter.end();
+    QVERIFY(card.save(path));
+
+    MainWindow window;
+    window.show();
+    window.openMediaFiles({path});
+    auto* primary = window.imageViewer_;
+    primary->extractText();
+    auto* view = primary->findChild<QGraphicsView*>();
+    auto* pick = primary->findChild<QPushButton*>("ocrPick");
+    QVERIFY(view && pick && pick->isVisible());
+    pick->click();
+    QTest::mousePress(view->viewport(), Qt::LeftButton, {}, view->mapFromScene(30, 30));
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, {}, view->mapFromScene(400, 145));
+    QVERIFY(!pick->isChecked());
+    window.openOcrPreview(card, "OCR");
+    QCOMPARE(window.previews_.size(), 1);
+    auto* preview = (*window.previews_.begin())->findChild<ImageViewerWindow*>();
+    QVERIFY(preview);
+    QTimer::singleShot(0, &window, [] {
+      auto* dialog = qobject_cast<AppSettingsDialog*>(QApplication::activeModalWidget());
+      if (!dialog) return;
+      QTimer::singleShot(3000, dialog, &QDialog::reject);
+      auto* combo = dialog->findChild<QComboBox*>("ocrEngine");
+      if (!combo) return dialog->reject();
+      combo->setCurrentIndex(combo->findData(int(Ocr::Engine::Tesseract)));
+      dialog->findChild<QPushButton*>("confirm")->click();
+    });
+    window.openAppSettings();
+    QCOMPARE(AppSettings::savedOcrEngine(), Ocr::Engine::Tesseract);
+    for (auto* viewer : {primary, preview}) {
+      auto* label = viewer->findChild<QLabel*>("ocrEngineLabel");
+      auto* text = viewer->findChild<QPlainTextEdit*>("ocrText");
+      QVERIFY(label && text);
+      QTRY_COMPARE_WITH_TIMEOUT(label->text(), QString("Tesseract"), 15000);
+      QVERIFY(text->toPlainText().contains("82937465"));
+      QCOMPARE(text->toPlainText().contains("246810"), viewer == preview);
+    }
+    window.close();
+  }
+#endif
 
   void previewMenus() {
     const auto first = profile_.filePath("主窗口.png");

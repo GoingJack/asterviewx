@@ -14,6 +14,17 @@ for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "VLC_PLUGIN_PATH",
 if sys.platform == "win32":
     system = Path(os.environ["SystemRoot"])
     env["PATH"] = os.pathsep.join(map(str, (system / "System32", system)))
+    ocr = exe.parent / "ocr"
+    for required in ("doc/LICENSE", "doc/AUTHORS", "doc/leptonica-license.txt",
+                     "tessdata/LICENSE", "tessdata/chi_sim.traineddata", "tessdata/eng.traineddata"):
+        if not (ocr / required).stat().st_size:
+            raise SystemExit(f"Empty OCR component: {required}")
+    languages = subprocess.check_output(
+        [ocr / "tesseract.exe", "--list-langs", "--tessdata-dir", "tessdata"],
+        env=env, cwd=ocr, timeout=10, text=True
+    ).splitlines()
+    if not {"chi_sim", "eng"}.issubset(languages):
+        raise SystemExit("Packaged OCR language models unavailable")
 
 # A successful second launch means the first window's event loop responded.
 with subprocess.Popen([exe], env=env) as primary:

@@ -46,7 +46,9 @@ AsterViewX 是一款适用于 Windows、macOS 和 Linux 的本地媒体播放器
 - **保存全文**　点铅笔校对副本，在校对窗口按 `Ctrl+S` 保存为 UTF-8 文本。无需修改时，直接在识别面板点击“保存 TXT…”。
 - **从其他画面提取**　在主窗口或独立图片窗口按 `Ctrl+V` 粘贴图片。也可以右键点击贴图，或在视频的右键菜单中选择“当前视频 → 提取当前帧文字”。
 
-识别在本机完成，图片不会上传。Windows 默认使用系统 OCR，也可使用便携版 Tesseract。macOS 使用 Apple Vision，Linux 使用 Tesseract 5。请先准备好[对应的识别语言包](docs/OCR.md#安装与语言)。如果下载的版本还没有 OCR 按钮，可以[从 `main` 分支构建](docs/BUILD.md)。
+识别在本机完成，图片不会上传。Windows 默认优先使用系统 OCR。系统组件不可用、缺少所选语言或识别失败时，会自动切换到随包提供的 Tesseract，内置简体中文和英文模型。在 **应用设置 → OCR 识别引擎** 中也能指定只用其中一个引擎。面板顶部显示本次实际使用的引擎。
+
+macOS 使用 Apple Vision，Linux 使用 Tesseract 5。详见[识别语言和离线部署](docs/OCR.md#安装与语言)。如果下载的版本还没有双引擎选项，可以[从 `main` 分支构建](docs/BUILD.md)。
 
 ## 常用快捷键
 

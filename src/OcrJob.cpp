@@ -1,5 +1,7 @@
 #include "OcrJob.h"
 
+#include "AppSettings.h"
+
 #include <QCoreApplication>
 #include <QPainter>
 
@@ -31,6 +33,9 @@ Qt::GlobalColor matte(const QImage& image, const QRect& source) {
 OcrJob::OcrJob(const QImage& image, int rotation, const QRect& region, const QString& language)
     : QThread(QCoreApplication::instance()), image_(image), rotation_(rotation),
       region_(region), language_(language) {
+#ifdef Q_OS_WIN
+  preference_ = AppSettings::savedOcrEngine();
+#endif
   setObjectName(QStringLiteral("ocrJob"));
   // Closing a preview must not block the UI or delete a running QThread.
   // The application owns the worker until it finishes, including during exit.
@@ -45,9 +50,22 @@ OcrJob::~OcrJob() {
 
 void OcrJob::run() {
   if (isInterruptionRequested() || image_.isNull() || region_.isEmpty()) return;
+#ifdef Q_OS_WIN
+  const auto result = engines.run(preference_, language_, [this](Ocr::Recognizer fn, const QString& tag) {
+    return recognizePage(fn, tag);
+  });
+  languages = engines.languages;
+#else
   languages = Ocr::availableLanguages();
   if (isInterruptionRequested()) return;
+  const auto result = recognizePage(Ocr::recognize, language_);
+#endif
+  if (isInterruptionRequested()) return;
+  error = result.error;
+  if (error.isEmpty()) layout = Ocr::Layout(result.lines);
+}
 
+Ocr::Result OcrJob::recognizePage(Ocr::Recognizer recognize, const QString& language) const {
   // Fit ordinary images in one pass. Shrinking an entire scrolling screenshot
   // to the same limit would reduce small print to just a few pixels.
   constexpr int maxSide = 3960;
@@ -59,13 +77,7 @@ void OcrJob::run() {
   const int reference = scroll ? width : qMax(width, height);
   qreal scale = reference > maxSide ? qreal(maxSide) / reference
                                     : std::clamp(2000.0 / reference, 1.0, 2.0);
-  if (!scroll) {
-    auto result = recognizeArea(region_, scale);
-    if (isInterruptionRequested()) return;
-    error = result.error;
-    layout = Ocr::Layout(result.lines);
-    return;
-  }
+  if (!scroll) return recognizeArea(region_, scale, recognize, language);
 
   // Bound both the pixel buffer and the number of engine calls. Neighboring
   // strips share context so a line on the boundary is never cut in half.
@@ -74,16 +86,13 @@ void OcrJob::run() {
   QVector<Ocr::Line> lines;
   qreal first = region_.top();
   for (int offset = 0; offset < height; offset += strip) {
-    if (isInterruptionRequested()) return;
+    if (isInterruptionRequested()) return {};
     const int start = qMax(0, offset - overlap);
     const int end = qMin(height, offset + strip + overlap);
     const QRect area(region_.x(), region_.y() + start, width, end - start);
-    auto result = recognizeArea(area, scale);
-    if (isInterruptionRequested()) return;
-    if (!result.error.isEmpty()) {
-      error = result.error;
-      return;
-    }
+    auto result = recognizeArea(area, scale, recognize, language);
+    if (isInterruptionRequested()) return {};
+    if (!result.error.isEmpty()) return result;
 
     // Move the join past a line crossing it, tolerating slightly different
     // boxes in the two scans. Repeated text at distinct positions is valid.
@@ -102,10 +111,11 @@ void OcrJob::run() {
     }
     first = last;
   }
-  layout = Ocr::Layout(lines);
+  return {std::move(lines), {}};
 }
 
-Ocr::Result OcrJob::recognizeArea(const QRect& area, qreal scale) const {
+Ocr::Result OcrJob::recognizeArea(const QRect& area, qreal scale, Ocr::Recognizer recognize,
+                                 const QString& language) const {
   // Area coordinates follow the displayed orientation, before viewer zoom.
   constexpr int margin = 12;
   const QSize size = (area.size() * scale).expandedTo(QSize(1, 1));
@@ -126,7 +136,7 @@ Ocr::Result OcrJob::recognizeArea(const QRect& area, qreal scale) const {
                              dest.width(), dest.height()), image_, source);
   }
   if (isInterruptionRequested()) return {};
-  auto result = Ocr::recognize(input, language_);
+  auto result = recognize(input, language);
   if (isInterruptionRequested()) return {};
   QTransform toPage;
   toPage.translate(area.x(), area.y())

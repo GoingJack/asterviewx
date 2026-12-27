@@ -62,6 +62,7 @@ class OcrViewerTests final : public QObject {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir_.path());
     QSettings().setValue("application/language", qEnvironmentVariable("ASTERVIEWX_TEST_LANGUAGE", "zh_CN"));
+    QSettings().setValue("ocr/engine", qEnvironmentVariable("ASTERVIEWX_TEST_OCR_ENGINE", "auto"));
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     configureInterface();
   }

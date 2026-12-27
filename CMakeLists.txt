@@ -161,6 +161,7 @@ elseif(WIN32)
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
     src/OcrEngine_win.cpp
+    src/OcrEngine_win.h
     src/OcrTesseract.cpp
     src/OcrTesseract.h
     src/ScreenRecorderService_win.cpp
@@ -252,6 +253,11 @@ if(BUILD_TESTING)
     "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
   if(WIN32)
     set_property(TEST ocr_viewer APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+    add_executable(asterviewx_ocr_windows_tests tests/OcrWindowsTests.cpp resources/player-icons.qrc)
+    target_link_libraries(asterviewx_ocr_windows_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+    add_test(NAME ocr_windows COMMAND asterviewx_ocr_windows_tests)
+    set_tests_properties(ocr_windows PROPERTIES TIMEOUT 90 ENVIRONMENT
+      "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts;QT_FORCE_STDERR_LOGGING=1")
   endif()
   add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)

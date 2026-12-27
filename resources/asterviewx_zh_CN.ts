@@ -404,6 +404,14 @@ The complete file is at %2</source><translation>无法保存录屏。%1
   <message><source>Select modifiers, then click a key.</source><translation>先选择修饰键，再点击下方按键。</translation></message>
   <message><source>Press a shortcut</source><translation>按下快捷键</translation></message>
   <message><source>Application settings</source><translation>应用设置</translation></message>
+  <message><source>OCR engine</source><translation>OCR 识别引擎</translation></message>
+  <message><source>Automatic (Windows first)</source><translation>自动（优先使用 Windows）</translation></message>
+  <message><source>Windows OCR only</source><translation>仅使用 Windows OCR</translation></message>
+  <message><source>Tesseract only</source><translation>仅使用 Tesseract</translation></message>
+  <message><source>To enable Tesseract, restore the ocr folder from the Windows package.</source><translation>要使用 Tesseract，请从 Windows 版压缩包中恢复 ocr 文件夹。</translation></message>
+  <message><source>Uses local Tesseract if Windows OCR fails or lacks the selected language.</source><translation>Windows 识别失败或缺少所选语言时，自动切换到本地 Tesseract。</translation></message>
+  <message><source>Uses only the OCR languages installed in Windows.</source><translation>仅使用 Windows 已安装的 OCR 语言包，不自动切换引擎。</translation></message>
+  <message><source>Uses only the local models in the ocr folder.</source><translation>仅使用程序 ocr 文件夹内的本地模型，无需 Windows OCR 组件。</translation></message>
   <message><source>Global shortcuts</source><translation>全局快捷键</translation></message>
   <message><source>Click a field to set a shortcut or use the keyboard icon.</source><translation>点击输入框录入快捷键，也可以点右侧键盘图标选键。</translation></message>
   <message><source>Screenshot</source><translation>截图</translation></message>
@@ -469,8 +477,10 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
 </context>
 <context>
   <name>OcrEngine</name>
-  <message><source>Install an OCR language in Windows Settings or add Tesseract to the ocr folder.</source><translation>请在 Windows 设置中安装 OCR 语言包，或在程序的 ocr 目录中放入 Tesseract。</translation></message>
+  <message><source>Windows OCR is unavailable for this language. Check the OCR language packs in Windows Settings.</source><translation>Windows OCR 无法识别此语言，请在 Windows 设置中检查 OCR 语言包。</translation></message>
+  <message><source>Tesseract or its models are missing. Restore the ocr folder from the Windows package.</source><translation>缺少 Tesseract 或其语言模型，请从 Windows 版压缩包中恢复 ocr 文件夹。</translation></message>
   <message><source>Windows OCR failed (%1).</source><translation>Windows 文字识别失败（%1）。</translation></message>
+  <message><source>Windows OCR timed out.</source><translation>Windows 文字识别超时。</translation></message>
   <message><source>Cannot start Tesseract. Check the local OCR installation.</source><translation>无法启动 Tesseract，请检查本机 OCR 组件。</translation></message>
   <message><source>Text recognition stopped. Try a smaller area.</source><translation>文字识别已停止，请缩小识别区域再试。</translation></message>
   <message><source>Tesseract failed. Check the installed language files.</source><translation>Tesseract 识别失败，请检查已安装的语言包。</translation></message>
@@ -498,6 +508,9 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Save TXT…</source><translation>保存 TXT…</translation></message>
   <message><source>Edit a copy before saving or copying</source><translation>校对副本后复制或保存</translation></message>
   <message><source>Recognizing on this device…</source><translation>正在本机识别文字…</translation></message>
+  <message><source>Switched to Tesseract automatically.
+%1</source><translation>已自动切换到 Tesseract。
+%1</translation></message>
   <message><source>No text found. Rotate the image upright, choose a language or select a smaller area.</source><translation>没有识别到文字。请将图片转正、选择识别语言，或框选更小的区域。</translation></message>
   <message><source>Drag on the image. Press Esc to cancel.</source><translation>在图片上拖动框选，按 Esc 取消。</translation></message>
   <message><source>Images are processed locally.</source><translation>图片仅在本机处理。</translation></message>

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "OcrLayout.h"
+#ifdef Q_OS_WIN
+#include "OcrEngine_win.h"
+#endif
 
 #include <QThread>
 
@@ -13,15 +16,23 @@ class OcrJob final : public QThread {
   QStringList languages;
   Ocr::Layout layout;
   QString error;
+#ifdef Q_OS_WIN
+  Ocr::WindowsOcr engines;
+#endif
 
  protected:
   void run() override;
 
  private:
-  Ocr::Result recognizeArea(const QRect& area, qreal scale) const;
+  Ocr::Result recognizePage(Ocr::Recognizer recognize, const QString& language) const;
+  Ocr::Result recognizeArea(const QRect& area, qreal scale, Ocr::Recognizer recognize,
+                            const QString& language) const;
 
   QImage image_;
   int rotation_;
   QRect region_;
   QString language_;
+#ifdef Q_OS_WIN
+  Ocr::Engine preference_;
+#endif
 };

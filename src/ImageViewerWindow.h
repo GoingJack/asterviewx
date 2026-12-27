@@ -3,6 +3,7 @@
 #include <QStringList>
 #include <QWidget>
 
+class AppSettings;
 class QAction;
 class OcrPanel;
 class QGraphicsPixmapItem;
@@ -23,6 +24,7 @@ class ImageViewerWindow final : public QWidget {
   void showImage(const QString& path, int position, int count);
   void showSnapshot(const QImage& image, const QString& label);
   void extractText();
+  void bindOcrSettings(AppSettings* settings);
   void clearImage();
   bool dismissOcr();
   bool focusOcrSearch();

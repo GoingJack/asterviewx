@@ -6,11 +6,14 @@ param(
   [string]$VlcRoot = '',
   [string]$BuildDirectory = '',
   [string]$FfmpegRoot = $env:FFMPEG_ROOT,
+  [switch]$SkipOcrBuild,
   [switch]$Test,
   [switch]$Package
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Package -and $Configuration -ne 'Release') { throw 'Use Release to create a runnable package.' }
+if ($Package -and $SkipOcrBuild) { throw 'Windows packages include the offline OCR engine.' }
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $VlcRoot) { $VlcRoot = Join-Path $projectRoot 'third_party\vlc-3.0.23' }
 if (-not $BuildDirectory) { $BuildDirectory = Join-Path $projectRoot 'build-vs' }
@@ -43,13 +46,17 @@ cmake --build $BuildDirectory --config $Configuration --parallel
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $PSScriptRoot 'deploy-windows.ps1') -Destination (Join-Path $BuildDirectory $Configuration) `
   -QtRoot $QtRoot -VlcRoot $VlcRoot -FfmpegRoot $FfmpegRoot -Configuration $Configuration
+$packageDirectory = Join-Path $projectRoot 'dist\AsterViewX'
+if (-not $SkipOcrBuild) {
+  $destinations = @(Join-Path $BuildDirectory $Configuration)
+  if ($Package) { $destinations += $packageDirectory }
+  & (Join-Path $PSScriptRoot 'build-ocr-windows.ps1') -Destination $destinations
+}
 if ($Test) {
   ctest --test-dir $BuildDirectory -C $Configuration --output-on-failure
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 if ($Package) {
-  if ($Configuration -ne 'Release') { throw 'Use Release to create a runnable package.' }
-  $packageDirectory = Join-Path $projectRoot 'dist\AsterViewX'
   New-Item -ItemType Directory -Path $packageDirectory -Force | Out-Null
   Copy-Item -LiteralPath (Join-Path $BuildDirectory 'Release\asterviewx.exe') -Destination $packageDirectory -Force
   & (Join-Path $PSScriptRoot 'deploy-windows.ps1') -Destination $packageDirectory `

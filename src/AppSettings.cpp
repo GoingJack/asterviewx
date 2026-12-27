@@ -10,6 +10,15 @@
 
 namespace {
 constexpr auto languageKey = "application/language";
+constexpr auto ocrEngineKey = "ocr/engine";
+
+QString engineCode(Ocr::Engine engine) {
+  switch (engine) {
+    case Ocr::Engine::Windows: return QStringLiteral("windows");
+    case Ocr::Engine::Tesseract: return QStringLiteral("tesseract");
+    default: return QStringLiteral("auto");
+  }
+}
 
 QString languageCode(AppSettings::Language language) {
   switch (language) {
@@ -44,6 +53,13 @@ AppSettings::Language AppSettings::savedLanguage() {
   for (const auto language : {Language::English, Language::SimplifiedChinese})
     if (code == languageCode(language)) return language;
   return Language::System;
+}
+
+Ocr::Engine AppSettings::savedOcrEngine() {
+  const auto code = QSettings().value(ocrEngineKey).toString();
+  for (const auto engine : {Ocr::Engine::Windows, Ocr::Engine::Tesseract})
+    if (code == engineCode(engine)) return engine;
+  return Ocr::Engine::Automatic;
 }
 
 AppSettings::Language AppSettings::resolveLanguage(Language preference) {
@@ -82,6 +98,9 @@ AppSettings::AppSettings(QWidget* window)
   load("screenRecord/key", saved.recording);
   saved.closeToTray = settings.value("application/closeToTray", saved.closeToTray).toBool();
   saved.language = savedLanguage();
+#ifdef Q_OS_WIN
+  saved.ocrEngine = savedOcrEngine();
+#endif
   startupWarning_ = configure(saved, Mode::Startup);
 }
 
@@ -120,10 +139,11 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   // attempt or a live check drops only newly acquired registrations.
   decltype(registrations_) next;
   // A startup conflict may have left a saved shortcut local-only. An unchanged
-  // pair must not prevent saving a language preference or restarting.
+  // pair must not prevent saving OCR or language preferences.
+  const bool engineChanged = values.ocrEngine != values_.ocrEngine;
   const bool keepLocalFallback = mode == Mode::Save && values.screenshot == values_.screenshot &&
                                  values.recording == values_.recording &&
-                                 (values.language != values_.language ||
+                                 (engineChanged || values.language != values_.language ||
                                   resolveLanguage(values.language) != activeLanguage());
   for (const auto* binding : {&values.screenshot, &values.recording}) {
     const QString name = binding == &values.screenshot ? tr("Screenshot") : tr("Recording");
@@ -159,6 +179,9 @@ QString AppSettings::configure(Preferences values, Mode mode) {
     settings.remove("screenRecord/global");
     settings.setValue("application/closeToTray", values.closeToTray);
     settings.setValue(languageKey, languageCode(values.language));
+#ifdef Q_OS_WIN
+    settings.setValue(ocrEngineKey, engineCode(values.ocrEngine));
+#endif
     settings.sync();
     if (settings.status() != QSettings::NoError)
       return tr("Could not save settings. Check your profile permissions.");
@@ -170,5 +193,6 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   screenshot_->setEnabled(!registered(values.screenshot));
   recording_->setKey(values.recording);
   recording_->setEnabled(!registered(values.recording));
+  if (mode == Mode::Save && engineChanged) emit ocrEngineChanged();
   return mode == Mode::Startup ? warnings.join('\n') : QString();
 }

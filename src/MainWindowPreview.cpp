@@ -121,6 +121,7 @@ void MainWindow::pasteImageForOcr() {
 ImageViewerWindow* MainWindow::createImagePreview(CommonWindow* window, QAction* action,
                                                   const QString& title) {
   auto* viewer = new ImageViewerWindow(window, action, ImageViewerWindow::Mode::Standalone);
+  viewer->bindOcrSettings(settings_);
   window->setWindowContent(viewer);
   window->setWindowTitle(tr("%1 — AsterViewX Preview").arg(title));
   connect(viewer, &ImageViewerWindow::pasteImageRequested, this, &MainWindow::pasteImageForOcr);

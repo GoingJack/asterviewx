@@ -46,7 +46,9 @@ Press `Ctrl+T` in the image viewer to open **OCR**. For example, to find the mee
 - **Save the full text.** Click the pencil to edit a copy, then press `Ctrl+S` in the editor to save a UTF-8 text file. To keep the original result, click **Save TXT…** in the panel.
 - **Read another source.** Press `Ctrl+V` to paste a clipboard image into the main window or a separate image window. You can also right-click a pinned screenshot, or right-click a video and choose **Current video → Extract text from frame**.
 
-Recognition runs locally without uploading images. Windows uses the built-in OCR engine or an optional portable copy of Tesseract. macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline setup (中文)](docs/OCR.md#安装与语言). If your release has no OCR button, [build from the `main` branch (中文)](docs/BUILD.md).
+Recognition runs locally without uploading images. On Windows, AsterViewX tries Windows OCR first. If it is unavailable, lacks the selected language or fails, the viewer switches to the bundled Tesseract engine with Simplified Chinese and English models. To use one engine exclusively, open **Application settings → OCR engine**. The text panel shows which engine handled the image.
+
+macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline setup (中文)](docs/OCR.md#安装与语言). If your release lacks the engine selector, [build from the `main` branch (中文)](docs/BUILD.md).
 
 ## Keyboard shortcuts
 

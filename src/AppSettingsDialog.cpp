@@ -18,7 +18,10 @@
 #include <QStylePainter>
 #include <QVBoxLayout>
 #ifdef Q_OS_WIN
+#include "OcrTesseract.h"
+
 #include <QApplication>
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <utility>
@@ -337,6 +340,7 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
     auto* result = label(text, "hint");
     result->setWordWrap(true);
     root->addWidget(result);
+    return result;
   };
   auto separator = [&] {
     auto* rule = new QFrame(this);
@@ -387,6 +391,38 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   restartHint_->setWordWrap(true);
   root->addWidget(restartHint_);
   separator();
+
+#ifdef Q_OS_WIN
+  auto* engineRow = new QHBoxLayout;
+  auto* engineLabel = label(tr("OCR engine"), "sectionTitle");
+  ocrEngine_ = new QComboBox(this);
+  ocrEngine_->setObjectName("ocrEngine");
+  ocrEngine_->setAccessibleName(engineLabel->text());
+  engineLabel->setBuddy(ocrEngine_);
+  ocrEngine_->addItem(tr("Automatic (Windows first)"), int(Ocr::Engine::Automatic));
+  ocrEngine_->addItem(tr("Windows OCR only"), int(Ocr::Engine::Windows));
+  ocrEngine_->addItem(tr("Tesseract only"), int(Ocr::Engine::Tesseract));
+  engineRow->addWidget(engineLabel);
+  engineRow->addStretch();
+  engineRow->addWidget(ocrEngine_);
+  root->addLayout(engineRow);
+  auto* engineHint = hint({});
+  const bool bundled = !Ocr::Tesseract::availableLanguages().isEmpty();
+  const auto explainEngine = [this, engineHint, bundled] {
+    const auto selected = static_cast<Ocr::Engine>(ocrEngine_->currentData().toInt());
+    if (selected == Ocr::Engine::Windows)
+      engineHint->setText(tr("Uses only the OCR languages installed in Windows."));
+    else if (!bundled)
+      engineHint->setText(tr("To enable Tesseract, restore the ocr folder from the Windows package."));
+    else if (selected == Ocr::Engine::Tesseract)
+      engineHint->setText(tr("Uses only the local models in the ocr folder."));
+    else
+      engineHint->setText(tr("Uses local Tesseract if Windows OCR fails or lacks the selected language."));
+  };
+  connect(ocrEngine_, qOverload<int>(&QComboBox::currentIndexChanged), this, explainEngine);
+  explainEngine();
+  separator();
+#endif
 
   root->addWidget(label(tr("Global shortcuts"), "sectionTitle"));
   hint(tr("Click a field to set a shortcut or use the keyboard icon."));
@@ -495,12 +531,22 @@ void AppSettingsDialog::captureRegisteredKey(const QKeySequence& key) {
 }
 
 AppSettings::Preferences AppSettingsDialog::editedValues() const {
-  return {screenshot_->sequence(), recording_->sequence(), closeToTray_->isChecked(),
-          static_cast<AppSettings::Language>(languages_->checkedId())};
+  auto values = settings_->values();
+  values.screenshot = screenshot_->sequence();
+  values.recording = recording_->sequence();
+  values.closeToTray = closeToTray_->isChecked();
+  values.language = static_cast<AppSettings::Language>(languages_->checkedId());
+#ifdef Q_OS_WIN
+  values.ocrEngine = static_cast<Ocr::Engine>(ocrEngine_->currentData().toInt());
+#endif
+  return values;
 }
 
 void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
   languages_->button(static_cast<int>(values.language))->setChecked(true);
+#ifdef Q_OS_WIN
+  ocrEngine_->setCurrentIndex(ocrEngine_->findData(int(values.ocrEngine)));
+#endif
   screenshot_->setSequence(values.screenshot);
   recording_->setSequence(values.recording);
   closeToTray_->setChecked(values.closeToTray);

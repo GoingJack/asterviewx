@@ -6,6 +6,8 @@
 #include <QVector>
 
 namespace Ocr {
+enum class Engine { Automatic, Windows, Tesseract };
+
 struct Word {
   QString text;
   QRectF bounds;
@@ -16,6 +18,8 @@ struct Result {
   QVector<Line> lines;
   QString error;
 };
+
+using Recognizer = Result (*)(const QImage&, const QString&);
 
 // Called on a worker. Coordinates are in input pixels, measured from the top left.
 // An empty language selects the platform default. Other tags come from availableLanguages().

@@ -1,5 +1,6 @@
 #include "ImageViewerWindow.h"
 #include "AppMenu.h"
+#include "AppSettings.h"
 #include "MediaFiles.h"
 #include "OcrPanel.h"
 
@@ -216,6 +217,10 @@ void ImageViewerWindow::showSnapshot(const QImage& image, const QString& label) 
 
 void ImageViewerWindow::extractText() {
   if (ocrAction_->isEnabled()) ocrAction_->setChecked(true);
+}
+
+void ImageViewerWindow::bindOcrSettings(AppSettings* settings) {
+  connect(settings, &AppSettings::ocrEngineChanged, ocr_, &OcrPanel::engineChanged);
 }
 
 void ImageViewerWindow::refreshOcr() {

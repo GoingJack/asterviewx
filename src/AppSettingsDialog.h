@@ -6,6 +6,7 @@
 
 class QButtonGroup;
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class ShortcutEdit;
@@ -40,6 +41,9 @@ class AppSettingsDialog final : public QDialog {
   QCheckBox* closeToTray_;
   QLabel* warning_;
   QButtonGroup* languages_;
+#ifdef Q_OS_WIN
+  QComboBox* ocrEngine_;
+#endif
   QLabel* restartHint_;
   QPushButton* restart_;
   bool restartRequested_ = false;

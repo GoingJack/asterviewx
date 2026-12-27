@@ -2,17 +2,26 @@
 
 ## 本地文字识别
 
-在 Windows 11 x64 上用 Qt 5.15.16 和 Qt 6.5.10 分别构建 Release。每个版本的 `ocr_layout` 10 项、`ocr_overlay` 5 项、`ocr_viewer` 18 项、`media` 41 项全部通过。桌面集成选跑 6 个函数，其中截图分直接提取和贴图提取两组，共 9 项通过。使用合成屏幕和 Qt 离屏剪贴板。以上统计包含各组初始化和清理。macOS 和 Linux 尚未在本轮实机验证。
+在 Windows 11 x64 上用 Qt 5.15.16 和 Qt 6.5.10 分别构建双引擎 Release。每个版本的 `ocr_layout` 10 项、`ocr_overlay` 5 项、`ocr_viewer` 18 项、`ocr_windows` 8 项、`media` 41 项全部通过。另按自动、仅 Windows 和仅 Tesseract 三种偏好分别运行查看器和桌面专项，每组 18 + 11 项全部通过。使用合成屏幕、独立配置和 Qt 离屏剪贴板。统计包含各组初始化和清理。macOS 和 Linux 尚未在本轮实机验证。
 
 | 测试 | 覆盖范围 |
 | --- | --- |
 | [文字位置](tests/OcrLayoutTests.cpp) | 中英文和标点间距、字素、从右到左的文字、倾斜行相交、短行末尾与跨行拖选 |
 | [图上操作](tests/OcrOverlayTests.cpp) | 四个旋转方向、缩放、双向拖选、双击整行、平移、定位匹配、越界框选和切图 |
 | [查看器](tests/OcrViewerTests.cpp) | 真正调用引擎识别透明白字、旋转裁剪、简体中文和数字，检查语言切换、图内搜索、复制、校对粘贴、UTF-8 保存、并发、GIF 暂停和旧结果丢弃 |
-| [桌面](tests/DesktopTests.cpp) | `ocrKeyboard`、`screenshotToText`、`screenshotSelection`、`captureToolbars`、`extractVideoFrame`、`previewMenus` |
+| [Windows 双引擎](tests/OcrWindowsTests.cpp) | 默认优先级、语言匹配、失败重试、空白页、取消、长截图中途出错、设置保存和恢复、运行中切换 |
+| [桌面](tests/DesktopTests.cpp) | `ocrKeyboard`、`ocrEngineChange`、`screenshotToText`、`screenshotSelection`、`captureToolbars`、`extractVideoFrame`、`previewMenus`、`shortcutEntry` |
 | [媒体回归](tests/MediaTests.cpp) | 41 项通过，含源文件和 TXT 硬链接保护 |
 
 本机安装了 Windows 简体中文 OCR 语言包。修复后每个 Qt 版本用系统引擎额外运行了 15 轮查看器测试，中英文界面交替，覆盖 100%、125%、150%、175% 和 200% 缩放。每轮包括三组并发任务、十次快速切图和四个启动识别后立即关闭的窗口。30 轮均通过。把 Tesseract 5.5.6 中英文组件放入带有中文和空格的目录后，两套 Qt 的查看器与桌面专项也全部通过。
+
+### 双引擎和离线包
+
+- 通过替换测试任务中的 Windows 接口模拟组件缺失、缺少英语包、调用失败。三种情况下均由随包的真实 Tesseract 读出数字和坐标。实际机器只安装了简体中文 Windows OCR，手动选英文也验证了自动切换。没有卸载系统组件。
+- 系统识别正常返回空白页时不重试。模拟长图第二段失败时，首段的旧结果也被丢弃。主窗口与独立预览同时打开时修改设置，验证主窗口的框选范围保留、预览仍按整图识别。
+- 单独验证缺少可执行文件、模型缺失和模型损坏的目录，确认手动选择 Tesseract 时清空旧结果并禁用复制。对以上三种目录和完整包各快速切换 25 次，最终均能恢复系统识别。
+- 在独立测试构建中屏蔽 WinRT 完成通知，模拟系统识别没有返回。自动模式在 30.13 秒内切换至 Tesseract 并读出数字，同时运行的仅 Windows 模式提示超时。主动取消时未调用备用引擎。
+- Qt 5 ZIP 解压到含中文和空格的路径，PATH 仅保留 Windows 系统目录。验证模型、许可证和引擎依赖，运行 Windows 专项 8 项及三种模式各 29 项，共 95 项通过。
 
 ### 本轮复现并修复的问题
 
@@ -55,7 +64,7 @@ foreach ($scale in '1','1.25','1.5','1.75','2') {
 }
 ```
 
-要测试 Windows 便携引擎，可按[部署说明](docs/OCR.md)在测试程序旁放入 `ocr` 目录，再运行同一命令。检查输出中的 `SKIP`，可用 `ctest -V` 查看每个用例的结果。
+Windows 构建脚本会部署 `ocr` 目录。若直接构建 CMake 目标，请先按[部署说明](docs/OCR.md)准备组件。可将测试环境变量 `ASTERVIEWX_TEST_OCR_ENGINE` 分别设为 `auto`、`windows`、`tesseract` 重跑查看器和桌面专项。此变量只影响测试进程的临时配置。检查输出中的 `SKIP`，可用 `ctest -V` 查看每个用例的结果。
 
 ## v1.1.0 语言与设置页
 

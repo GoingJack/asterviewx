@@ -1,5 +1,4 @@
-#include "OcrEngine.h"
-#include "OcrTesseract.h"
+#include "OcrEngine_win.h"
 
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Globalization.h>
@@ -7,6 +6,10 @@
 #include <winrt/Windows.Media.Ocr.h>
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QSemaphore>
+#include <QSharedPointer>
+#include <QThread>
 #include <QTransform>
 
 #include <cstring>
@@ -36,9 +39,30 @@ QString fromWinrt(const winrt::hstring& value) {
   return QString::fromWCharArray(value.c_str(), static_cast<int>(value.size()));
 }
 
-QString setupHint() {
+QString windowsHint() {
   return QCoreApplication::translate("OcrEngine",
-      "Install an OCR language in Windows Settings or add Tesseract to the ocr folder.");
+      "Windows OCR is unavailable for this language. Check the OCR language packs in Windows Settings.");
+}
+
+// Windows uses regional tags such as en-US and zh-Hans-CN. The portable
+// models use en and zh-Hans. Never substitute Simplified for Traditional.
+QString modelTag(const QString& tag) {
+  const auto lower = tag.toLower();
+  const auto base = lower.section('-', 0, 0);
+  if (base != "zh") return base;
+  const auto subtag = lower.section('-', 1, 1);
+  if (subtag == "hans" || subtag == "cn" || subtag == "sg") return "zh-hans";
+  if (subtag == "hant" || subtag == "tw" || subtag == "hk" || subtag == "mo") return "zh-hant";
+  return lower;
+}
+
+QString matchingTag(const QStringList& tags, const QString& language) {
+  if (language.isEmpty()) return {};
+  if (tags.contains(language)) return language;
+  const auto model = modelTag(language);
+  for (const auto& tag : tags)
+    if (modelTag(tag) == model) return tag;
+  return {};
 }
 
 OcrEngine createEngine(const QString& language) {
@@ -58,7 +82,6 @@ OcrEngine createEngine(const QString& language) {
 }  // namespace
 
 QStringList availableLanguages() {
-  if (Tesseract::isBundled()) return Tesseract::availableLanguages();
   QStringList tags;
   try {
     Apartment apartment;
@@ -66,18 +89,17 @@ QStringList availableLanguages() {
     for (const auto& language : factory.AvailableRecognizerLanguages())
       tags.append(fromWinrt(language.LanguageTag()));
   } catch (const winrt::hresult_error&) {
-    // recognize() reports an actionable message if Windows OCR is unavailable.
+    // An unavailable WinRT factory is handled like an empty language list.
   }
   return tags;
 }
 
 Result recognize(const QImage& image, const QString& language) {
-  if (Tesseract::isBundled()) return Tesseract::recognize(image, language);
   using namespace winrt::Windows::Graphics::Imaging;
   try {
     Apartment apartment;
     const auto engine = createEngine(language);
-    if (!engine) return {{}, setupHint()};
+    if (!engine) return {{}, windowsHint()};
 
     // Opaque Qt RGB32 pixels have BGRA byte order on Windows. Respect both strides.
     const QImage rgb = image.convertToFormat(QImage::Format_RGB32);
@@ -93,7 +115,23 @@ Result recognize(const QImage& image, const QString& language) {
         std::memcpy(pixels + y * plane.Stride, rgb.constScanLine(y), rgb.width() * 4);
     }
 
-    const auto recognized = engine.RecognizeAsync(bitmap).get();
+    // A stalled recognizer must not block all subsequent jobs in this viewer.
+    // WinRT may invoke Completed after cancellation, so the callback only
+    // retains its own signal and never references the worker or its stack.
+    const auto operation = engine.RecognizeAsync(bitmap);
+    if (!operation) return {{}, windowsHint()};
+    const auto done = QSharedPointer<QSemaphore>::create();
+    operation.Completed([done](const auto&, auto) { done->release(); });
+    QDeadlineTimer deadline(30000);
+    while (!done->tryAcquire(1, 100)) {
+      const bool cancelled = QThread::currentThread()->isInterruptionRequested();
+      if (!cancelled && !deadline.hasExpired()) continue;
+      operation.Cancel();
+      if (cancelled) return {};
+      return {{}, QCoreApplication::translate("OcrEngine", "Windows OCR timed out.")};
+    }
+    const auto recognized = operation.GetResults();
+    if (!recognized) return {{}, windowsHint()};
     // BoundingRect is measured on the deskewed image, about its center.
     QTransform transform;
     if (const auto angle = recognized.TextAngle()) {
@@ -115,8 +153,48 @@ Result recognize(const QImage& image, const QString& language) {
   } catch (const winrt::hresult_error& error) {
     const auto code = QStringLiteral("0x%1").arg(static_cast<quint32>(error.code()),
                                                 8, 16, QLatin1Char('0'));
-    return {{}, QCoreApplication::translate("OcrEngine", "Windows OCR failed (%1).").arg(code)
-                    + '\n' + setupHint()};
+    return {{}, QCoreApplication::translate("OcrEngine", "Windows OCR failed (%1).").arg(code)};
   }
+}
+
+Result WindowsOcr::run(Engine preference, const QString& language,
+                       const std::function<Result(Recognizer, const QString&)>& readPage) {
+  const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
+  used = Engine::Automatic;
+  fallbackReason.clear();
+  const auto native = preference == Engine::Tesseract ? QStringList{} : system.languages();
+  if (interrupted()) return {};
+  const auto local = preference == Engine::Windows ? QStringList{} : portable.languages();
+  languages = native;
+  for (const auto& tag : local)
+    if (matchingTag(native, tag).isEmpty()) languages.append(tag);
+  if (interrupted()) return {};
+
+  if (preference != Engine::Tesseract) {
+    used = Engine::Windows;
+    const auto tag = matchingTag(native, language);
+    Result result;
+    if (native.isEmpty() || (!language.isEmpty() && tag.isEmpty()))
+      result.error = windowsHint();
+    else
+      result = readPage(system.recognize, tag);
+    // An empty page is a valid recognition result, not an engine failure.
+    if (interrupted() || result.error.isEmpty() || preference == Engine::Windows) return result;
+    fallbackReason = result.error;
+  }
+
+  used = Engine::Tesseract;
+  const auto tag = matchingTag(local, language);
+  Result result;
+  if (local.isEmpty())
+    result.error = QCoreApplication::translate("OcrEngine",
+        "Tesseract or its models are missing. Restore the ocr folder from the Windows package.");
+  else if (!language.isEmpty() && tag.isEmpty())
+    result.error = QCoreApplication::translate("OcrEngine", "Install Tesseract language files for the selected language.");
+  else
+    result = readPage(portable.recognize, tag);
+  if (!result.error.isEmpty() && !fallbackReason.isEmpty())
+    result.error.prepend(fallbackReason + '\n');
+  return result;
 }
 }  // namespace Ocr

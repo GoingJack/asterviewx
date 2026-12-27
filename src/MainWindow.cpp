@@ -272,6 +272,7 @@ void MainWindow::buildLibraryControls() {
   connect(new QShortcut(QKeySequence::Paste, this), &QShortcut::activated,
           this, &MainWindow::pasteImageForOcr);
   settings_ = new AppSettings(this);
+  imageViewer_->bindOcrSettings(settings_);
   connect(settings_, &AppSettings::screenshotRequested, this, &MainWindow::takeScreenShot);
   connect(settings_, &AppSettings::recordingRequested, this, &MainWindow::recordScreenArea);
   if (!settings_->startupWarning().isEmpty()) {

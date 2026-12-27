@@ -1083,6 +1083,11 @@ class MediaTests final : public QObject {
     QVERIFY(!settings.registered(b));
     for (const auto* local : window.findChildren<QShortcut*>())
       QCOMPARE(local->isEnabled(), local->key() == b);
+    auto engineOnly = settings.values();
+    engineOnly.ocrEngine = Ocr::Engine::Tesseract;
+    QCOMPARE(settings.save(engineOnly), QString());
+    QCOMPARE(AppSettings::savedOcrEngine(), Ocr::Engine::Tesseract);
+    QVERIFY(!settings.registered(b));
     // An unchanged, temporarily unavailable shortcut must not block a language change.
     auto languageOnly = settings.values();
     languageOnly.language = AppSettings::Language::English;

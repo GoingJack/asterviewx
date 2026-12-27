@@ -1,5 +1,7 @@
 #pragma once
 
+#include "OcrEngine.h"
+
 #include <QHash>
 #include <QKeySequence>
 #include <QObject>
@@ -17,12 +19,14 @@ class AppSettings final : public QObject {
   static Language savedLanguage();
   static Language resolveLanguage(Language preference);
   static Language activeLanguage();
+  static Ocr::Engine savedOcrEngine();
 
   struct Preferences {
     QKeySequence screenshot{QStringLiteral("Ctrl+Shift+A")};
     QKeySequence recording{QStringLiteral("Ctrl+Shift+R")};
     bool closeToTray = true;
     Language language = Language::System;
+    Ocr::Engine ocrEngine = Ocr::Engine::Automatic;
   };
 
   explicit AppSettings(QWidget* window);
@@ -35,6 +39,7 @@ class AppSettings final : public QObject {
  signals:
   void screenshotRequested();
   void recordingRequested();
+  void ocrEngineChanged();
 
  private:
   enum class Mode { Startup, Check, Save };

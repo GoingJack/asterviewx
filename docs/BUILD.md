@@ -8,7 +8,7 @@
 
 需要 CMake 3.21+、C++17、Qt Widgets、OpenGL 和 Network、libVLC 3.x SDK 及插件、FFmpeg SDK。已验证 Qt 5.15 和 6.5、FFmpeg 5.1 和 7.1 的组合见[测试记录](../TESTING.md)。FFmpeg 需提供 `avcodec`、`avformat`、`avutil` 和 `swscale`，录制还需要 GIF、AAC 及适用的 H.264 编码器。AV1 预览建议使用带 dav1d 的 FFmpeg。
 
-OCR 是按需调用的本地功能。Windows 使用系统 SDK，macOS 链接系统 Vision 框架。Linux 运行时调用 Tesseract 5，无需开发头文件。Windows 也可在生成的程序目录中直接加入便携组件，见[引擎选型和目录结构](OCR.md)。
+OCR 是按需调用的本地功能。Windows 优先使用系统 SDK，打包时内置 Tesseract。macOS 链接系统 Vision 框架。Linux 运行时调用 Tesseract 5，无需开发头文件。详见[引擎选型和目录结构](OCR.md)。
 
 ## Windows x64
 
@@ -30,6 +30,10 @@ Windows 的 VLC SDK 请使用 [VideoLAN 的 7z 包](https://download.videolan.or
 # 也可以直接启动发布目录中的程序
 .\dist\AsterViewX\asterviewx.exe
 ```
+
+[Windows OCR 脚本](../scripts/build-ocr-windows.ps1)会在首次构建时用 `curl.exe` 获取 Tesseract 5.5.6、Leptonica 1.87.0 源码及简体中文、英文模型和许可，逐项校验 SHA-256。之后可以断网构建，也可提前将 `third_party\ocr-sources` 缓存复制到离线构建机。引擎使用 MSVC 独立静态编译，不依赖已安装的 Tesseract。程序运行时不联网下载组件。
+
+开发时可用 `-SkipOcrBuild` 跳过组件构建，已有的 `ocr` 目录保持不变。直接使用 CMake 构建主程序时，也可以单独执行 `.\scripts\build-ocr-windows.ps1 -Destination .\build-vs\Release` 补齐引擎和模型。打包请保留整个 `ocr` 目录及[许可说明](THIRD_PARTY.md)。
 
 默认构建目录为 `build-vs`。构建和启动脚本都支持 `-QtRoot`、`-VlcRoot`、`-FfmpegRoot` 和 `-BuildDirectory`。FFmpeg 也可通过 `FFMPEG_ROOT` 指定。切换 Qt 主版本或 SDK 时使用新的构建目录。例如使用 Qt 6 并传入相对媒体路径。
 
@@ -87,7 +91,7 @@ open build/mac/asterviewx.app
 
 | 文件 | 内容 |
 | --- | --- |
-| `AsterViewX-windows-x64.zip` | Windows x64 程序、Qt、VLC 插件、FFmpeg 和 VC++ 运行库 |
+| `AsterViewX-windows-x64.zip` | Windows x64 程序、Qt、VLC 插件、FFmpeg、VC++ 运行库、Tesseract 及中英文模型 |
 | `AsterViewX-macos-arm64.zip` | macOS 13+ Apple Silicon 应用包，本地签名，未经 Apple 公证 |
 | `AsterViewX-linux-amd64.deb` | Ubuntu 24.04 x86_64 安装包，使用 X11 桌面会话 |
 | `SHA256SUMS` | 三个文件的 SHA-256 校验值 |
