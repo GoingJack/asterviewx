@@ -34,6 +34,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Prepare offline speech engine and model
+        run: cmake -P scripts/prepare-speech.cmake
+
       - name: Install Qt
         if: runner.os != 'Linux'
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
@@ -89,7 +92,7 @@ jobs:
             cmake ninja-build pkg-config qtbase5-dev qttools5-dev qttools5-dev-tools \
             libqt5opengl5-dev libqt5svg5 qt5-image-formats-plugins \
             libvlc-dev vlc-plugin-base vlc-plugin-video-output \
-            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
             libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev \
             tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim \
             dpkg-dev desktop-file-utils xvfb xauth ffmpeg

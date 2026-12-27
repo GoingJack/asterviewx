@@ -14,6 +14,9 @@
 #include "FolderScanner.h"
 #include "PlaylistModel.h"
 #include "PlaylistPanel.h"
+#ifdef ASTER_SPEECH
+#include "SpeechDialog.h"
+#endif
 #include "ScreenSelectionOverlay.h"
 #include "ScreenRecordSetupDialog.h"
 #include "VideoPreviewLoader.h"
@@ -187,6 +190,9 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
 
 void MainWindow::openMediaFiles(const QStringList& files) {
   startupSelectionPending_ = false;
+#ifdef ASTER_SPEECH
+  QString audio;
+#endif
   QStringList videos;
   QStringList images;
   QStringList directories;
@@ -197,6 +203,13 @@ void MainWindow::openMediaFiles(const QStringList& files) {
       directories.append(info.absoluteFilePath());
       continue;
     }
+#ifdef ASTER_SPEECH
+    if (SpeechDialog::isAudioFile(file)) {
+      if (audio.isEmpty()) audio = file;
+      else showRecordNotice(tr("Transcription opens one audio file at a time."));
+      continue;
+    }
+#endif
     const QString suffix = info.suffix().toLower();
     if (QStringList{"srt", "ass", "ssa", "vtt", "sub", "idx"}.contains(suffix))
       subtitle = file;
@@ -206,6 +219,9 @@ void MainWindow::openMediaFiles(const QStringList& files) {
   if (!videos.isEmpty()) addToPlaylist(videos, true);
   if (!subtitle.isEmpty()) loadSubtitle(subtitle);
   if (!images.isEmpty()) addToImageList(images, true);
+#ifdef ASTER_SPEECH
+  if (!audio.isEmpty()) openTranscription(audio);
+#endif
   // A directory opens the same way from a drop or the command line. Don't
   // let a later scan steal the focus of a file opened in the same request.
   const bool showFirst = videos.isEmpty() && images.isEmpty() && subtitle.isEmpty();
@@ -269,6 +285,15 @@ void MainWindow::buildWelcomePage() {
       QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText)));
   actions->addStretch();
   welcome->addLayout(actions);
+#ifdef ASTER_SPEECH
+  welcome->addSpacing(12);
+  auto* speech = new QPushButton(transcribeAction_->icon(), transcribeAction_->text(), emptyMediaWidget_);
+  speech->setObjectName("welcomeSpeech");
+  speech->setCursor(Qt::PointingHandCursor);
+  speech->setToolTip(transcribeAction_->shortcut().toString(QKeySequence::NativeText));
+  connect(speech, &QPushButton::clicked, transcribeAction_, &QAction::trigger);
+  welcome->addWidget(speech, 0, Qt::AlignHCenter);
+#endif
   welcome->addSpacing(24);
   welcome->addStretch();
   emptyMediaWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -345,6 +370,14 @@ void MainWindow::buildUi() {
   // An explicit empty page prevents either renderer from retaining its last
   // frame when a list is selected but has no current item.
   emptyMediaWidget_ = new QWidget(videoStack_);
+#ifdef ASTER_SPEECH
+  transcribeAction_ = new QAction(QIcon(":/player-icons/transcribe.svg"), SpeechDialog::actionText(), this);
+  transcribeAction_->setObjectName("transcribeMedia");
+  transcribeAction_->setShortcut(QKeySequence("Ctrl+Shift+T"));
+  transcribeAction_->setAutoRepeat(false);
+  addAction(transcribeAction_);
+  connect(transcribeAction_, &QAction::triggered, this, [this] { openTranscription(selectedVideoFile()); });
+#endif
   if (!previewOwner_) buildWelcomePage();
   openPreviewAction_ = createPreviewAction(this);
   connect(openPreviewAction_, &QAction::triggered, this, [this] {
@@ -637,6 +670,9 @@ void MainWindow::connectLibrarySignals() {
           this, &MainWindow::openIndependentPreview);
   connect(playlistPanel_, &PlaylistPanel::extractTextRequested, this,
           [this](const QString& file) { openImagePreview(file, this, true); });
+#ifdef ASTER_SPEECH
+  connect(playlistPanel_, &PlaylistPanel::transcribeRequested, this, &MainWindow::openTranscription);
+#endif
   connect(playlistPanel_, &PlaylistPanel::previewRequested,
           this, &MainWindow::previewVideoIndex);
   connect(playlistPanel_, &PlaylistPanel::playRequested, this,
@@ -877,10 +913,37 @@ void MainWindow::connectSignals() {
           this, &MainWindow::updateControlsVisibility);
 }
 
+#ifdef ASTER_SPEECH
+void MainWindow::openTranscription(const QString& path) {
+  // Keep the source bound to its results if playback changes underneath.
+  auto* owner = previewOwner_ ? previewOwner_ : this;
+  for (auto* dialog : owner->findChildren<SpeechDialog*>(QString(), Qt::FindDirectChildrenOnly)) {
+    if (dialog->isVisible() && (path.isEmpty() || path == dialog->source())) {
+      if (dialog->isMinimized()) dialog->showNormal();
+      dialog->raise();
+      dialog->activateWindow();
+      return;
+    }
+  }
+  auto* dialog = new SpeechDialog(path, owner);
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  dialog->show();
+}
+#endif
+
 void MainWindow::openFiles() {
+  const auto video = QStringLiteral("*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv");
+  const auto image = QStringLiteral("*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif");
+  QString all = video + " " + image;
+  QStringList filters = {tr("Video files (%1)").arg(video), tr("Image files (%1)").arg(image)};
+#ifdef ASTER_SPEECH
+  all += " " + SpeechDialog::audioPatterns();
+  filters << tr("Audio for transcription (%1)").arg(SpeechDialog::audioPatterns());
+#endif
+  filters.prepend(tr("Media files (%1)").arg(all));
+  filters << tr("All files (*)");
   const QStringList files = QFileDialog::getOpenFileNames(
-      this, tr("Open media"), QString(),
-      tr("Media files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;Video files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;Image files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)"));
+      this, tr("Open media"), QString(), filters.join(";;"));
   if (!files.isEmpty()) openMediaFiles(files);
 }
 
@@ -2140,6 +2203,9 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
                    this, &MainWindow::showClipboardHistory)->setEnabled(!screenRecorder_.isActive());
     menu.addAction(playlistButton_->icon(), tr("Media list"), this, &MainWindow::togglePlaylistPanel);
   }
+#ifdef ASTER_SPEECH
+  menu.addAction(transcribeAction_);
+#endif
   if (hasVideo) {
     menu.addAction(openPreviewAction_);
     auto* video = menu.addSubmenu(tr("Current video"));

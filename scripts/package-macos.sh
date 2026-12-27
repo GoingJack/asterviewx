@@ -60,6 +60,7 @@ require_command codesign
 
 cmake -S "$project_dir" -B "$build_dir" \
   -DCMAKE_BUILD_TYPE="${BUILD_TYPE:-Release}" \
+  -DASTER_SPEECH=ON \
   -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
   -DVLC_ROOT="$VLC_ROOT" \
   -DFFMPEG_ROOT="$FFMPEG_ROOT"

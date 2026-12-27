@@ -4,7 +4,7 @@ test "$(dpkg --print-architecture)" = amd64
 
 build="$PWD/build/linux"
 cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-  -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON -DCMAKE_INSTALL_PREFIX=/usr
+  -DASTER_SPEECH=ON -DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build "$build" --parallel 2
 export ASTERVIEWX_TEST_MEDIA="$build/fixtures"
 python3 tests/make_media.py "$ASTERVIEWX_TEST_MEDIA"

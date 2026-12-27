@@ -83,6 +83,43 @@ QWidget#welcome QPushButton#openMedia {
 QWidget#welcome QPushButton#openMedia:hover { background: #586eea; }
 QWidget#welcome QPushButton#openMedia:pressed { background: #3b4ec4; }
 QWidget#welcome QPushButton:focus { border-color: #a2b7ff; }
+QWidget#welcome QPushButton#welcomeSpeech {
+  color: #b8c8ff; background: transparent; min-height: 30px; border-color: transparent;
+}
+QWidget#welcome QPushButton#welcomeSpeech:hover,
+QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3656; }
+
+/* Offline transcription */
+#speechDialog { background: #1b1f2b; }
+#speechDialog QLabel { color: #b7c3da; font-size: 14px; }
+#speechDialog QLabel#speechFile { font-size: 17px; font-weight: 600; color: #f4f6ff; }
+#speechDialog QLabel#speechPlaceholder {
+  color: #a9bad9; font-size: 15px; background: #121622;
+  border: 1px dashed #46536e; border-radius: 10px; padding: 16px;
+}
+#speechDialog QPushButton, #speechDialog QComboBox {
+  background: #292f40; color: #edf0fb; font-size: 14px; min-height: 32px;
+  padding: 0 12px; border: 1px solid #404960; border-radius: 7px;
+}
+#speechDialog QPushButton:hover, #speechDialog QComboBox:hover { background: #394258; }
+#speechDialog QPushButton#speechStart { background: #485fdf; border-color: #758afa; color: white; }
+#speechDialog QPushButton#speechStart:hover { background: #586eea; }
+#speechDialog QPushButton:focus, #speechDialog QComboBox:focus { border-color: #abc0ff; }
+#speechDialog QPushButton:disabled, #speechDialog QPushButton#speechStart:disabled,
+#speechDialog QComboBox:disabled { background: #262b39; border-color: #333b4e; color: #8791a9; }
+#speechDialog QComboBox { padding-right: 26px; }
+#speechDialog QComboBox::drop-down { width: 24px; border: none; }
+#speechDialog QComboBox::down-arrow { image: url(:/player-icons/tree-expanded.svg); width: 13px; height: 13px; }
+#speechDialog QComboBox QAbstractItemView, #speechResults, #speechResults QLineEdit {
+  color: #f4f6ff; font-size: 15px; background: #131825; alternate-background-color: #191f2e;
+  selection-background-color: #364b94; selection-color: white; border: 1px solid #37415a;
+}
+#speechResults::item { padding: 5px 8px; }
+#speechDialog QHeaderView::section {
+  background: #252c3e; color: #b6c3df; border: none; font-size: 13px; padding: 8px;
+}
+#speechDialog QProgressBar { background: #303849; border: none; border-radius: 2px; }
+#speechDialog QProgressBar::chunk { background: #8398ff; border-radius: 2px; }
 
 /* Playback */
 #controls {

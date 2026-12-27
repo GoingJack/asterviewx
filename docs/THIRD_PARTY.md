@@ -4,6 +4,7 @@ AsterViewX uses the following components. The Windows and macOS archives ship sh
 
 | Component | Upstream sources and notices |
 | --- | --- |
+| Offline speech recognition | [whisper.cpp v1.9.6 and ggml](https://github.com/ggml-org/whisper.cpp/tree/v1.9.6), [OpenAI Whisper](https://github.com/openai/whisper) [quantized multilingual weights](https://huggingface.co/ggerganov/whisper.cpp/tree/main), [Silero VAD](https://github.com/snakers4/silero-vad) [6.2.0 weights](https://huggingface.co/ggml-org/whisper-vad/tree/main). MIT notices are included in `speech/LICENSE-whisper.txt`. |
 | Qt | [Qt 6.8.3 sources](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/) · [Qt licensing](https://www.qt.io/licensing/open-source-lgpl-obligations) |
 | libVLC and VLC plugins | [VideoLAN 3.0.23 distribution and sources](https://download.videolan.org/pub/videolan/vlc/3.0.23/) · [VideoLAN licensing](https://www.videolan.org/legal.html) |
 | FFmpeg for Windows | [Gyan 7.1.1 shared build](https://github.com/GyanD/codexffmpeg/releases/tag/7.1.1) · [FFmpeg source](https://github.com/FFmpeg/FFmpeg/tree/db69d06eee) · See `FFmpeg-README.txt` for build configuration and license. |

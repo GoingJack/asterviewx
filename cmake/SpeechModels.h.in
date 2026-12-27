@@ -1,0 +1,8 @@
+#pragma once
+
+namespace Speech {
+struct Model { const char* file; const char* sha256; };
+constexpr Model tiny{"@tiny_model@", "@tiny_sha@"};
+constexpr Model base{"@base_model@", "@base_sha@"};
+constexpr Model vad{"@vad_model@", "@vad_sha@"};
+}  // namespace Speech

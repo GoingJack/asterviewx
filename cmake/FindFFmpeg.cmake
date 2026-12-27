@@ -13,7 +13,7 @@ endif()
 find_path(FFMPEG_INCLUDE_DIR NAMES libavcodec/avcodec.h
   HINTS ${_ffmpeg_roots} PATH_SUFFIXES include)
 
-foreach(_component IN ITEMS avcodec avformat avutil swscale)
+foreach(_component IN ITEMS avcodec avformat avutil swscale swresample)
   find_library(FFMPEG_${_component}_LIBRARY NAMES ${_component}
     HINTS ${_ffmpeg_roots} PATH_SUFFIXES lib)
 endforeach()
@@ -24,10 +24,11 @@ find_package_handle_standard_args(FFmpeg REQUIRED_VARS
   FFMPEG_avcodec_LIBRARY
   FFMPEG_avformat_LIBRARY
   FFMPEG_avutil_LIBRARY
-  FFMPEG_swscale_LIBRARY)
+  FFMPEG_swscale_LIBRARY
+  FFMPEG_swresample_LIBRARY)
 
 if(FFmpeg_FOUND)
-  foreach(_component IN ITEMS avcodec avformat avutil swscale)
+  foreach(_component IN ITEMS avcodec avformat avutil swscale swresample)
     if(NOT TARGET FFmpeg::${_component})
       add_library(FFmpeg::${_component} UNKNOWN IMPORTED)
       set_target_properties(FFmpeg::${_component} PROPERTIES
@@ -38,4 +39,4 @@ if(FFmpeg_FOUND)
 endif()
 
 mark_as_advanced(FFMPEG_INCLUDE_DIR FFMPEG_avcodec_LIBRARY FFMPEG_avformat_LIBRARY
-  FFMPEG_avutil_LIBRARY FFMPEG_swscale_LIBRARY)
+  FFMPEG_avutil_LIBRARY FFMPEG_swscale_LIBRARY FFMPEG_swresample_LIBRARY)

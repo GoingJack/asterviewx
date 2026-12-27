@@ -30,16 +30,18 @@ foreach ($item in 'sdk\lib\libvlc.lib','sdk\include\vlc\libvlc.h','libvlc.dll','
     throw "Missing VLC SDK file or directory: $VlcRoot\$item"
   }
 }
-foreach ($item in 'include\libavcodec\avcodec.h','lib\avformat.lib','lib\avcodec.lib','lib\avutil.lib','lib\swscale.lib','bin') {
+foreach ($item in 'include\libavcodec\avcodec.h','lib\avformat.lib','lib\avcodec.lib','lib\avutil.lib','lib\swscale.lib','lib\swresample.lib','bin') {
   if (-not (Test-Path -LiteralPath (Join-Path $FfmpegRoot $item))) {
     throw "Missing FFmpeg SDK file or directory: $FfmpegRoot\$item"
   }
 }
 $testing = if ($Test) { 'ON' } else { 'OFF' }
 $qt6 = Test-Path -LiteralPath (Join-Path $QtRoot 'lib\Qt6Widgets.lib')
+$packageOptions = @()
+if ($Package) { $packageOptions += '-DASTER_SPEECH=ON' }
 cmake -S $projectRoot -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64 `
   "-DCMAKE_PREFIX_PATH=$QtRoot" "-DVLC_ROOT=$VlcRoot" "-DFFMPEG_ROOT=$FfmpegRoot" `
-  "-DBUILD_TESTING=$testing" "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6=$(-not $qt6)"
+  "-DBUILD_TESTING=$testing" "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6=$(-not $qt6)" @packageOptions
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 cmake --build $BuildDirectory --config $Configuration --parallel
@@ -59,6 +61,7 @@ if ($Test) {
 if ($Package) {
   New-Item -ItemType Directory -Path $packageDirectory -Force | Out-Null
   Copy-Item -LiteralPath (Join-Path $BuildDirectory 'Release\asterviewx.exe') -Destination $packageDirectory -Force
+  Copy-Item -LiteralPath (Join-Path $BuildDirectory 'Release\speech') -Destination $packageDirectory -Recurse -Force
   & (Join-Path $PSScriptRoot 'deploy-windows.ps1') -Destination $packageDirectory `
     -QtRoot $QtRoot -VlcRoot $VlcRoot -FfmpegRoot $FfmpegRoot -Configuration Release
   Write-Output "AsterViewX is ready in $packageDirectory"

@@ -1,0 +1,31 @@
+# Explicit dependency preparation for release builders. Neither the app nor
+# project configuration invokes this script. Pre-seeded files work offline.
+cmake_minimum_required(VERSION 3.21)
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/SpeechFiles.cmake")
+file(MAKE_DIRECTORY "${speech_root}")
+function(prepare_file name url sha)
+  set(path "${speech_root}/${name}")
+  if(EXISTS "${path}")
+    file(SHA256 "${path}" actual)
+    if(NOT actual STREQUAL sha)
+      message(FATAL_ERROR "Check or replace ${path}: SHA-256 mismatch")
+    endif()
+    return()
+  endif()
+  message(STATUS "Preparing ${name}")
+  file(DOWNLOAD "${url}" "${path}.part" TLS_VERIFY ON EXPECTED_HASH "SHA256=${sha}")
+  file(RENAME "${path}.part" "${path}")
+endfunction()
+
+set(archive "whisper-v${whisper_version}.tar.gz")
+prepare_file("${archive}"
+  "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v${whisper_version}"
+  7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445)
+if(NOT EXISTS "${whisper_source}/CMakeLists.txt")
+  file(ARCHIVE_EXTRACT INPUT "${speech_root}/${archive}" DESTINATION "${speech_root}")
+endif()
+prepare_file("${vad_model}" "https://huggingface.co/ggml-org/whisper-vad/resolve/main/${vad_model}" "${vad_sha}")
+prepare_file("${tiny_model}" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${tiny_model}" "${tiny_sha}")
+if(WITH_BASE)
+  prepare_file("${base_model}" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${base_model}" "${base_sha}")
+endif()

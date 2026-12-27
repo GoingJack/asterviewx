@@ -2,6 +2,9 @@
 
 #include "AppMenu.h"
 #include "PlaylistModel.h"
+#ifdef ASTER_SPEECH
+#include "SpeechDialog.h"
+#endif
 #include "ThumbnailLoader.h"
 
 #include <QAbstractItemView>
@@ -609,6 +612,11 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
             if (imageListActive_)
               menu.addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text (OCR)"),
                              this, [this, path] { emit extractTextRequested(path); });
+#ifdef ASTER_SPEECH
+            else
+              menu.addAction(QIcon(":/player-icons/transcribe.svg"), SpeechDialog::actionText(),
+                             this, [this, path] { emit transcribeRequested(path); });
+#endif
             const bool favorite = model_->isFavorite(row);
             menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),
                            this, [this, row, favorite] {
@@ -975,6 +983,11 @@ void PlaylistPanel::showContextMenu(const QPoint& position) {
   if (imageListActive_)
     menu.addAction(QIcon(":/player-icons/ocr.svg"), tr("Extract text (OCR)"),
                    this, [this, path = model_->fileAt(index.row())] { emit extractTextRequested(path); });
+#ifdef ASTER_SPEECH
+  else
+    menu.addAction(QIcon(":/player-icons/transcribe.svg"), SpeechDialog::actionText(),
+                   this, [this, path = model_->fileAt(index.row())] { emit transcribeRequested(path); });
+#endif
   const bool favorite = model_->isFavorite(index.row());
   menu.addAction(favorite ? tr("Remove from Favorites") : tr("Add to Favorites"),
                  this, [this, index, favorite] {

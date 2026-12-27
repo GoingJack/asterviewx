@@ -29,6 +29,7 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 
 - **Browse your library.** Drop files or folders into the window. Click a video to preview it or double-click to play. Search by filename, mark favorites, and resume playback. Removing an item from the library leaves the original file on disk.
 - **Compare frames.** Press `Ctrl+N` to open the current video or image in a separate window. Open the same file more than once to compare playback positions or zoom levels. You can also change speed, switch audio tracks, and load external subtitles.
+- **Transcribe audio or video offline.** Press `Ctrl+Shift+T`, right-click a video, or drop an audio file into the window. Transcribe the default audio track, double-click to correct a line, then copy the text or save TXT or SRT. Keep the bundled `speech` folder. Transcription on x64 requires AVX2.
 - **[Extract text](#copy-text-from-images).** Click **OCR** in the image viewer or press `E` after selecting a screenshot region. Copy a few words or save the full text as a TXT file.
 - **[Clipboard history](#clipboard-history).** Press `Ctrl+Alt+V` to find copied text, links, or file names. Select a copied image to extract text.
 - **Annotate a screenshot.** Hover over a window or control and click to select it, or drag to select an area. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
@@ -80,6 +81,7 @@ macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | Open files / Search library | `Ctrl+O` / `Ctrl+F` | `⌘O` / `⌘F` |
+| Transcribe audio or video | `Ctrl+Shift+T` | `⌘⇧T` |
 | Open in a new window | `Ctrl+N` | `⌘N` |
 | Image OCR / Extract from a clipboard image | `Ctrl+T` / `Ctrl+V` | `⌘T` / `⌘V` |
 | Show or hide clipboard history | `Ctrl+Alt+V` | `⌘⌥V` |

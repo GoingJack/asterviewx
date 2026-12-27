@@ -114,6 +114,10 @@ class MainWindow final : public CommonWindow {
   void openSnapshot(const QImage& image, const QString& title, QWidget* source = nullptr,
                     bool withOcr = true);
   void pasteImageForOcr();
+#ifdef ASTER_SPEECH
+  void openTranscription(const QString& path);
+  QAction* transcribeAction_ = nullptr;
+#endif
   void presentClipboard(bool fromShortcut);
   void showSettings(bool clipboardPage);
   void pinImage(const QImage& image, const QRect& geometry);

@@ -1,0 +1,225 @@
+#include "AppStartup.h"
+#include "MainWindow.h"
+#include "PlaylistPanel.h"
+#include "SpeechDialog.h"
+#include "SpeechJob.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QLabel>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QTest>
+
+class SpeechTests final : public QObject {
+  Q_OBJECT
+  QTemporaryDir dir_;
+
+ private slots:
+  void initTestCase() {
+    QVERIFY(dir_.isValid());
+    QCoreApplication::setOrganizationName("AsterViewXTests");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir_.path());
+    QSettings().setValue("application/language", qEnvironmentVariable("ASTERVIEWX_TEST_LANGUAGE", "zh_CN"));
+    QSettings().setValue("paths/movies", dir_.path());
+    QSettings().setValue("paths/pictures", dir_.path());
+    configureInterface();
+  }
+
+  void transcription_data() {
+    QTest::addColumn<QString>("file");
+    QTest::addColumn<int>("delay");
+    QTest::newRow("wav") << QStringLiteral(SPEECH_SAMPLE) << 0;
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    if (media.exists("语音.mp4")) QTest::newRow("mp4") << media.filePath("语音.mp4") << 1900;
+  }
+
+  void transcription() {
+    QFETCH(QString, file);
+    QFETCH(int, delay);
+    SpeechJob job(file, "en", false, nullptr, SPEECH_MODELS);
+    QSignalSpy results(&job, &SpeechJob::segment);
+    QSignalSpy done(&job, &SpeechJob::completed);
+    job.start();
+    QVERIFY(job.wait(30000));
+    QCOMPARE(done.count(), 1);
+    QVERIFY2(done.first().first().toString().isEmpty(), qPrintable(done.first().first().toString()));
+    QString full;
+    qint64 last = delay;
+    for (const auto& row : results) {
+      QVERIFY(row[0].toLongLong() >= last);
+      last = row[1].toLongLong();
+      QVERIFY(last > row[0].toLongLong());
+      QVERIFY(last <= delay + 11300);
+      full += row[2].toString() + " ";
+    }
+    QVERIFY2(full.contains("country", Qt::CaseInsensitive), qPrintable(full));
+  }
+
+  void cancelAndBadModel() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile bad(dir.filePath("ggml-silero-v6.2.0.bin"));
+    QVERIFY(bad.open(QIODevice::WriteOnly));
+    bad.write("bad model");
+    bad.close();
+    for (bool cancel : {false, true}) {
+      SpeechJob job(SPEECH_SAMPLE, "en", false, nullptr, dir.path());
+      QSignalSpy done(&job, &SpeechJob::completed);
+      if (cancel) job.cancel();
+      job.start();
+      QVERIFY(job.wait(5000));
+      QCOMPARE(done.count(), 1);
+      QCOMPARE(done.first().at(1).toBool(), cancel);
+      QCOMPARE(done.first().first().toString().isEmpty(), cancel);
+    }
+  }
+
+  void noTrackAndSilence() {
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    if (!media.exists("tracks.mkv")) QSKIP("Run tests/make_media.py for media fixtures");
+    for (const auto* name : {"蓝色.mp4", "tracks.mkv"}) {
+      SpeechJob job(media.filePath(name), "auto", false, nullptr, SPEECH_MODELS);
+      QSignalSpy results(&job, &SpeechJob::segment);
+      QSignalSpy done(&job, &SpeechJob::completed);
+      job.start();
+      QVERIFY(job.wait(10000));
+      QCOMPARE(done.count(), 1);
+      QCOMPARE(results.count(), 0);
+      const QString expected = QString::fromUtf8(name).endsWith("mkv")
+          ? SpeechJob::tr("No speech detected.")
+          : QCoreApplication::translate("SpeechAudio", "This file has no audio track.");
+      QCOMPARE(done.first().first().toString(), expected);
+    }
+  }
+
+  void multipleWindows() {
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    const auto path = media.filePath("two-clips.flac");
+    if (!QFile::exists(path)) QSKIP("Run tests/make_media.py for media fixtures");
+    for (const bool stop : {false, true}) {
+      SpeechJob job(path, "en", false, nullptr, SPEECH_MODELS);
+      QSignalSpy results(&job, &SpeechJob::segment);
+      QSignalSpy done(&job, &SpeechJob::completed);
+      if (stop) connect(&job, &SpeechJob::segment, &job, [&job] { job.cancel(); }, Qt::DirectConnection);
+      job.start();
+      QVERIFY(job.wait(30000));
+      QCOMPARE(done.count(), 1);
+      QCOMPARE(done.first().at(1).toBool(), stop);
+      QVERIFY(!results.isEmpty());
+      if (stop) {
+        QCOMPARE(results.size(), 1);
+      } else {
+        QVERIFY(results.first()[0].toLongLong() < 1000);
+        QVERIFY(results.last()[0].toLongLong() >= 31000);
+        QVERIFY(results.last()[1].toLongLong() <= 44000);
+      }
+    }
+  }
+
+  void playerEntryPoints() {
+    MainWindow window;
+    auto* action = window.findChild<QAction*>("transcribeMedia");
+    auto* welcome = window.findChild<QPushButton*>("welcomeSpeech");
+    auto* panel = window.findChild<PlaylistPanel*>();
+    QVERIFY(action && welcome && panel);
+    QCOMPARE(action->shortcut(), QKeySequence("Ctrl+Shift+T"));
+    welcome->click();
+    auto* empty = window.findChild<SpeechDialog*>();
+    QVERIFY(empty && empty->source().isEmpty() && !empty->start_->isEnabled());
+    empty->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    window.openMediaFiles({SPEECH_SAMPLE});
+    auto* audio = window.findChild<SpeechDialog*>();
+    QVERIFY(audio && audio->start_->isEnabled());
+    QCOMPARE(audio->source(), QStringLiteral(SPEECH_SAMPLE));
+    audio->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    emit panel->transcribeRequested("another.mp4");
+    auto* video = window.findChild<SpeechDialog*>();
+    QVERIFY(video && video->source() == "another.mp4");
+    video->close();
+  }
+
+  void editAndExport() {
+    SpeechDialog dialog(SPEECH_SAMPLE);
+    dialog.appendSegment(20, 5330, "原文");
+    dialog.appendSegment(6000, 8000, "discard");
+    dialog.appendSegment(90000000, 90003040, "Hello!");
+    dialog.table_->item(0, 1)->setText("校对🎧");
+    dialog.table_->item(1, 1)->setText("  ");
+    const QString text = QStringLiteral("校对🎧\nHello!");
+    const QString srt = QStringLiteral("1\n00:00:00,020 --> 00:00:05,330\n校对🎧\n\n"
+                                       "2\n25:00:00,000 --> 25:00:03,040\nHello!\n");
+    for (bool subtitles : {false, true}) {
+      QFile file(dir_.filePath(subtitles ? "校对.srt" : "校对.txt"));
+      QVERIFY(dialog.writeTranscript(file.fileName(), subtitles).isEmpty());
+      QVERIFY(file.open(QIODevice::ReadOnly));
+      QCOMPARE(file.readAll(), (subtitles ? srt : text).toUtf8());
+      QVERIFY(!dialog.writeTranscript(file.fileName(), !subtitles).isEmpty());
+    }
+    dialog.setSource(dir_.filePath("校对.srt"));
+    dialog.appendSegment(0, 2000, "overwrite");
+    QVERIFY(!dialog.writeTranscript(dialog.source(), true).isEmpty());
+  }
+
+  void dialogWorkflow() {
+    const QString path = qEnvironmentVariable("ASTERVIEWX_SPEECH_FILE", SPEECH_SAMPLE);
+    SpeechDialog dialog(path);
+    dialog.show();
+    QVERIFY(dialog.start_->isEnabled());
+    QVERIFY(!dialog.copy_->isEnabled());
+    dialog.start_->click();
+    QVERIFY(dialog.busy());
+    QVERIFY(!dialog.browse_->isEnabled());
+    dialog.start_->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(), 5000);
+    QVERIFY(dialog.browse_->isEnabled());
+    if (qgetenv("ASTERVIEWX_SPEECH_LANG") == "zh") dialog.language_->setCurrentIndex(1);
+    dialog.start_->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog.busy(), 30000);
+    QVERIFY2(dialog.table_->rowCount() > 0, qPrintable(dialog.status_->text()));
+    QVERIFY(dialog.copy_->isEnabled() && dialog.txt_->isEnabled() && dialog.srt_->isEnabled());
+    QCoreApplication::processEvents();
+    QVERIFY(dialog.start_->width() >= dialog.start_->sizeHint().width());
+    if (path == SPEECH_SAMPLE) QVERIFY(dialog.transcript(false).contains("country", Qt::CaseInsensitive));
+    const auto screenshot = qEnvironmentVariable("ASTERVIEWX_SPEECH_PREVIEW");
+    if (!screenshot.isEmpty()) QVERIFY(dialog.grab().save(screenshot));
+    if (QApplication::platformName() == "offscreen") {
+      dialog.copy_->click();
+      QCOMPARE(QApplication::clipboard()->text(), dialog.transcript(false));
+    }
+  }
+
+  // Optional local benchmark. No user audio or output is logged in normal CI.
+  void benchmarkFile() {
+    const auto path = qEnvironmentVariable("ASTERVIEWX_SPEECH_FILE");
+    if (path.isEmpty()) QSKIP("Set ASTERVIEWX_SPEECH_FILE for a local measurement");
+    SpeechJob job(path, qgetenv("ASTERVIEWX_SPEECH_LANG"),
+                  qEnvironmentVariableIsSet("ASTERVIEWX_SPEECH_BASE"), nullptr, SPEECH_MODELS);
+    QSignalSpy results(&job, &SpeechJob::segment);
+    QSignalSpy done(&job, &SpeechJob::completed);
+    QElapsedTimer timer;
+    timer.start();
+    job.start();
+    QVERIFY(job.wait(300000));
+    QCOMPARE(done.count(), 1);
+    qInfo() << "elapsed ms" << timer.elapsed();
+    for (const auto& row : results)
+      qInfo().noquote() << row[0].toLongLong() << row[1].toLongLong() << row[2].toString();
+    QVERIFY2(done.first().first().toString().isEmpty(), qPrintable(done.first().first().toString()));
+    QVERIFY(!results.isEmpty());
+  }
+};
+
+QTEST_MAIN(SpeechTests)
+#include "SpeechTests.moc"

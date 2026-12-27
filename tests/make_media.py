@@ -25,6 +25,16 @@ def generate(folder, ffmpeg):
     marker = r"geq=lum='if(lt(Y,20),if(bitand(N,pow(2,floor(X/20))),235,16),lum(X,Y))':cb='cb(X,Y)':cr='cr(X,Y)'"
     pattern("红色.mp4", 60, "red", 20)
     pattern("蓝色.mp4", 30, "blue", 20)
+    # The pinned whisper.cpp archive includes this public speech excerpt.
+    # Exercise resampling, a delayed soundtrack, and Unicode paths together.
+    samples = Path(__file__).resolve().parents[1] / "third_party/speech"
+    audio = next(samples.glob("whisper.cpp-*/samples/jfk.wav"), None)
+    if audio:
+        run("-i", str(folder / "蓝色.mp4"), "-itsoffset", "2", "-i", str(audio),
+            "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-ar", "48000",
+            "-ac", "2", str(folder / "语音.mp4"))
+        run("-i", str(audio), "-af", "apad=whole_dur=32,aloop=loop=1:size=512000",
+            "-t", "44", "-c:a", "flac", str(folder / "two-clips.flac"))
     pattern("numbered.mp4", 60, "purple", 4, [marker])
     pattern("vfr.mp4", 60, "green", 2, [r"select=not(mod(n\,4))+eq(mod(n\,4)\,1)", marker])
     # A long timeline without requiring a large or non-redistributable film.

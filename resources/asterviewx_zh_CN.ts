@@ -140,7 +140,12 @@
   <message><source>Save recording and quit</source><translation>保存录屏并退出</translation></message>
   <message><source>Color copied: %1</source><translation>已复制色值 %1</translation></message>
   <message><source>Screenshot saved</source><translation>截图已保存</translation></message>
-  <message><source>Media files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;Video files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;Image files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>媒体文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv *.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;视频文件 (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;图片文件 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
+  <message><source>Media files (%1)</source><translation>媒体文件 (%1)</translation></message>
+  <message><source>Video files (%1)</source><translation>视频文件 (%1)</translation></message>
+  <message><source>Image files (%1)</source><translation>图片文件 (%1)</translation></message>
+  <message><source>Audio for transcription (%1)</source><translation>音频转文字 (%1)</translation></message>
+  <message><source>All files (*)</source><translation>所有文件 (*)</translation></message>
+  <message><source>Transcription opens one audio file at a time.</source><translation>每次只能转写一个音频文件，已打开第一个。</translation></message>
   <message><source>Previous video</source><translation>上一个视频</translation></message>
   <message><source>Next video</source><translation>下一个视频</translation></message>
   <message><source>Play</source><translation>播放</translation></message>
@@ -668,5 +673,56 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Save image as…</source><translation>图片另存为…</translation></message>
   <message><source>Pin image to screen</source><translation>贴到屏幕</translation></message>
   <message><source>Could not copy. Please try again.</source><translation>复制失败，请重试。</translation></message>
+</context>
+<context>
+  <name>SpeechAudio</name>
+  <message><source>Choose a local audio or video file.</source><translation>请选择本机上的音频或视频文件。</translation></message>
+  <message><source>This file has no audio track.</source><translation>文件中没有音轨。</translation></message>
+  <message><source>Could not read the audio (%1).</source><translation>无法读取音频（%1）。</translation></message>
+</context>
+<context>
+  <name>SpeechJob</name>
+  <message><source>Transcription requires an AVX2-capable CPU on x64.</source><translation>在 x64 电脑上，转写需要支持 AVX2 指令集的处理器。</translation></message>
+  <message><source>Missing or damaged model. Restore %1 in the speech folder.</source><translation>离线模型缺失或已损坏。请从安装包中恢复 speech 文件夹里的 %1。</translation></message>
+  <message><source>Could not run the local speech model.</source><translation>无法运行本地语音模型。</translation></message>
+  <message><source>No speech detected.</source><translation>未检测到人声。</translation></message>
+</context>
+<context>
+  <name>SpeechDialog</name>
+  <message><source>Transcribe audio or video…</source><translation>音视频转文字…</translation></message>
+  <message><source>Offline transcription</source><translation>离线音视频转文字</translation></message>
+  <message><source>Choose file…</source><translation>选择文件…</translation></message>
+  <message><source>Audio and video (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;All files (*)</source><translation>音视频文件 (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;所有文件 (*)</translation></message>
+  <message><source>Discard your unsaved transcript edits?</source><translation>要放弃尚未保存的校对内容吗？</translation></message>
+  <message><source>Spoken language</source><translation>语音语言</translation></message>
+  <message><source>Auto-detect</source><translation>自动检测</translation></message>
+  <message><source>Chinese</source><translation>中文</translation></message>
+  <message><source>English</source><translation>英语</translation></message>
+  <message><source>Japanese</source><translation>日语</translation></message>
+  <message><source>Korean</source><translation>韩语</translation></message>
+  <message><source>Local model</source><translation>本地模型</translation></message>
+  <message><source>Cancelling…</source><translation>正在取消…</translation></message>
+  <message><source>Start</source><translation>起始时间</translation></message>
+  <message><source>Transcript · Double-click to edit</source><translation>转写内容 · 双击可校对</translation></message>
+  <message><source>Copy all</source><translation>复制全文</translation></message>
+  <message><source>Save TXT…</source><translation>保存 TXT…</translation></message>
+  <message><source>Save SRT…</source><translation>保存字幕 SRT…</translation></message>
+  <message><source>Copied to clipboard.</source><translation>已复制到剪贴板。</translation></message>
+  <message><source>Audio or video</source><translation>音频或视频文件</translation></message>
+  <message><source>Drop an audio or video file here</source><translation>拖入一个音频或视频文件，或点击右上角选择文件</translation></message>
+  <message><source>Start transcription to see time-coded text here.</source><translation>点击「开始转写」，这里会逐段显示带时间的文字。</translation></message>
+  <message><source>Uses the default audio track. All processing stays on this device.</source><translation>转写文件的默认音轨。全程在本机处理，不上传文件。</translation></message>
+  <message><source>Cancel</source><translation>取消</translation></message>
+  <message><source>Start transcription</source><translation>开始转写</translation></message>
+  <message><source>Listening for speech…</source><translation>正在识别人声…</translation></message>
+  <message><source>Loading local model…</source><translation>正在加载离线模型…</translation></message>
+  <message><source>Transcribing locally · %1</source><translation>正在本机转写 · %1</translation></message>
+  <message><source>No transcript available.</source><translation>暂无转写内容。</translation></message>
+  <message><source>Cancelled. Completed segments are still available.</source><translation>已取消。已转写的内容仍可导出。</translation></message>
+  <message><source>Done · %1 segments. Check the text before exporting.</source><translation>转写完成，共 %1 段。导出前请核对文字。</translation></message>
+  <message><source>Choose a separate .srt file.</source><translation>请另选一个 .srt 字幕文件。</translation></message>
+  <message><source>Subtitles (*.srt)</source><translation>字幕文件 (*.srt)</translation></message>
+  <message><source>Text files (*.txt)</source><translation>文本文件 (*.txt)</translation></message>
+  <message><source>Saved %1</source><translation>已保存 %1</translation></message>
 </context>
 </TS>

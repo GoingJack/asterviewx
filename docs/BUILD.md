@@ -10,6 +10,18 @@
 
 OCR 是按需调用的本地功能。Windows 优先使用系统 SDK，打包时内置 Tesseract。macOS 链接系统 Vision 框架。Linux 运行时调用 Tesseract 5，无需开发头文件。详见[引擎选型和目录结构](OCR.md)。
 
+## 离线转写组件
+
+发布构建需要 FFmpeg 的 `swresample` 开发库和 C 编译器。在首次配置前，在有网络的构建机上运行一次以下命令。它只准备固定版本的源码和模型，逐项校验 SHA-256。
+
+```sh
+cmake -P scripts/prepare-speech.cmake
+```
+
+离线构建机可直接接收整个 `third_party/speech` 目录，也可以仅复制已校验的源码压缩包和两个模型，再运行同一命令解压。常规 CMake 配置、编译和播放器均不会尝试下载这些依赖。重新配置时若找到源码，默认启用转写。发布脚本显式指定 `-DASTER_SPEECH=ON`，缺少组件时会停止打包。仅开发其他功能时可用 `-DASTER_SPEECH=OFF`。
+
+构建脚本仅打包 Tiny 和人声检测模型。开发阶段如需比较 Base，可用 `cmake -DWITH_BASE=ON -P scripts/prepare-speech.cmake` 额外准备其权重。详见[部署位置及自测](SPEECH.md)。
+
 ## Windows x64
 
 使用 Visual Studio 2022 的 C++ 桌面开发工具及含 C++/WinRT 的 Windows SDK。脚本默认查找下列依赖。
@@ -52,7 +64,7 @@ Debian 12 的依赖和构建示例见下方。其他发行版请使用对应的�
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config qtbase5-dev qttools5-dev \
   libqt5opengl5-dev libqt5svg5 libvlc-dev vlc-plugin-base vlc-plugin-video-output \
-  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
   libx11-dev libxcb1-dev libxcb-xfixes0-dev libxcb-keysyms1-dev libpulse-dev \
   tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim
 cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON

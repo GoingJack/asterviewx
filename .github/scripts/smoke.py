@@ -1,5 +1,6 @@
 """Run on isolated CI desktops only. Exercise the packaged program, not the build tree."""
 
+import filecmp
 import os
 from pathlib import Path
 import subprocess
@@ -7,6 +8,22 @@ import sys
 import time
 
 exe = Path(sys.argv[1]).resolve(strict=True)
+if sys.platform == "darwin":
+    speech = exe.parent.parent / "Resources/speech"
+elif sys.platform == "win32":
+    speech = exe.parent / "speech"
+else:
+    speech = exe.parent.parent / "share/asterviewx/speech"
+
+# Check the extracted/installed payload against the verified build inputs.
+models = list(speech.glob("ggml-*-q5_1.bin"))
+if len(models) != 1 or not (speech / "LICENSE-whisper.txt").stat().st_size:
+    raise SystemExit("Expected one bundled speech model and its license")
+source = Path(__file__).resolve().parents[2] / "third_party/speech"
+for model in (models[0], speech / "ggml-silero-v6.2.0.bin"):
+    if not filecmp.cmp(source / model.name, model, shallow=False):
+        raise SystemExit(f"Packaged speech model differs from build input: {model}")
+
 env = os.environ.copy()
 for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "VLC_PLUGIN_PATH",
             "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "LD_LIBRARY_PATH"):
