@@ -62,6 +62,8 @@ cmake --build build/linux --parallel
 
 使用 XCB 采集和注册全局快捷键。录屏时若控制条会挡住画面，它会自动隐藏，请使用[录屏快捷键](USAGE.md#快捷键)。声音需要 PulseAudio 或兼容的 PipeWire Pulse 服务。FFmpeg 需有 `libx264` 或 `libopenh264`。原生 Wayland 会话尚未接入桌面门户，录屏与全局快捷键需要登录 X11 会话。
 
+长截图与录屏共用 XCB 采集。自动滚动会按需加载 `libXtst.so.6`（Debian 和 Ubuntu 上的 `libxtst6`），无需安装 XTest 开发包。没有该库时可以手动滚动。
+
 ## macOS
 
 使用包含 macOS 13 及以上 SDK 的 Xcode。应用使用 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos) 采集屏幕，要求 macOS 12.3+，系统声音要求 macOS 13+。麦克风使用 AVFoundation，MP4 优先使用 `h264_videotoolbox`。首次使用请在系统设置中授予对应权限，并从应用包启动以加载权限说明。
@@ -110,5 +112,6 @@ open build/mac/asterviewx.app
 | [MediaFiles](../src/MediaFiles.cpp)、[ImageViewerWindow](../src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
 | [OcrEngine](../src/OcrEngine.h)、[OcrJob](../src/OcrJob.cpp)、[OcrLayout](../src/OcrLayout.cpp)、[OcrOverlay](../src/OcrOverlay.cpp)、[OcrPanel](../src/OcrPanel.cpp) | 离线识别、文字位置映射、图上选取、查找和文本导出 |
 | [ScreenshotPicker](../src/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](../src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](../src/ScreenshotToolbar.cpp)、[ScreenshotEditor](../src/ScreenshotEditor.cpp)、[PinnedScreenshot](../src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
+| [ScrollCapture](../src/ScrollCapture.cpp)、[ScrollAlignment](../src/ScrollAlignment.cpp)、[ScrollStitcher](../src/ScrollStitcher.cpp)、[ScrollWheel](../src/ScrollWheel.cpp)、[ScrollCapturePanel](../src/ScrollCapturePanel.cpp) | 长截图采集线程、位移复核、分块拼接、自动滚动和实时裁剪 |
 | [ScreenRecorderService](../src/ScreenRecorderService.cpp)、[RecordingWriter](../src/RecordingWriter.cpp)、[RecordingAudio](../src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
 | [tests](../tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

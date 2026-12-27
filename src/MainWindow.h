@@ -186,6 +186,7 @@ class MainWindow final : public CommonWindow {
   void startScreenRecording(QScreen* screen, const QRect& screenRect,
                             const ScreenRecordOptions& options);
   void handleScreenShot(const QImage& image);
+  void saveLongScreenshot(const QImage& image, const QString& path, bool copy);
   void finishScreenShot();
   void loadSavedScreenshots();
   void loadSavedRecordings();

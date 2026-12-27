@@ -176,7 +176,7 @@ class LinuxCapture final : public ScreenCaptureSource {
         qAbs(pixels_.width() - rootSize.width()) <= 2 &&
         qAbs(pixels_.height() - rootSize.height()) <= 2)
       pixels_ = rootSize;
-    crop_ = physicalArea(logicalArea_, geometry_.size(), pixels_);
+    crop_ = captureArea(logicalArea_, geometry_.size(), pixels_);
     crop_.translate(geometry_.topLeft());
     if (crop_.isEmpty() ||
         !QRect(0, 0, root->width_in_pixels, root->height_in_pixels).contains(crop_))

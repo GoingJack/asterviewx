@@ -52,8 +52,11 @@
     <file alias="shot-text.svg">icons/shot-text.svg</file>
     <file alias="shot-number.svg">icons/shot-number.svg</file>
     <file alias="shot-undo.svg">icons/shot-undo.svg</file>
+    <file alias="shot-trim-above.svg">icons/shot-trim-above.svg</file>
+    <file alias="shot-trim-below.svg">icons/shot-trim-below.svg</file>
     <file alias="shot-redo.svg">icons/shot-redo.svg</file>
     <file alias="shot-pin.svg">icons/shot-pin.svg</file>
+    <file alias="shot-scroll.svg">icons/shot-scroll.svg</file>
     <file alias="screenshot-close.svg">icons/screenshot-close.svg</file>
     <file alias="add.svg">icons/add.svg</file>
     <file alias="remove.svg">icons/remove.svg</file>

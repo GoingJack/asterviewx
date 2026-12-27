@@ -6,12 +6,16 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QWidget>
+#include <memory>
 
 class GlobalShortcut;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
 class QScreen;
+class QScrollBar;
+class ScreenCaptureSource;
+class ScrollCapturePanel;
 class ScreenshotLoupe;
 class ScreenshotPicker;
 class ScreenshotToolbar;
@@ -27,6 +31,7 @@ class ScreenSelectionOverlay final : public QWidget {
   ~ScreenSelectionOverlay() override;
   void begin(const ScreenRecordOptions& options);
   void beginScreenshot(QScreen* screen, const QImage& source, bool detectRegions = true);
+  bool isLongScreenshot() const { return reviewScroll_ != nullptr; }
   void setPaused(bool paused);
   WId toolbarId() const { return toolbarWindow_->winId(); }
   void setStarting(bool starting);
@@ -58,6 +63,8 @@ class ScreenSelectionOverlay final : public QWidget {
   void closeEvent(QCloseEvent* event) override;
 
  private:
+  friend class DesktopTests;
+  friend class ScrollTests;
   enum class DragMode {
     None,
     Move,
@@ -75,8 +82,18 @@ class ScreenSelectionOverlay final : public QWidget {
   void updateHover(QPointF position);
   void refreshCandidate();
   void updateToolbar();
-  enum class Output { Copy, SaveAs, Pin, Ocr };
+  using Output = ScreenshotOutput;
   void finishScreenshot(Output output = Output::Copy);
+  void startScrolling();
+  void beginScrolling(std::unique_ptr<ScreenCaptureSource> source, bool canOverlap);
+  void reviewScroll(const QImage& image, Output output, bool incomplete);
+  void resetScrolling();
+  QRect canvasRect() const;
+  QPoint canvasOrigin() const;
+  QRect reviewViewport() const;
+  void paintReview(QPainter& p);
+  void layoutReview();
+  void panReview();
   void startStroke(const QPoint& position);
   void updateStroke(const QPoint& position, Qt::KeyboardModifiers modifiers);
   void layoutText();
@@ -102,6 +119,12 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenshotEditor editor_;
   ScreenshotEditor::Stroke stroke_;
   ScreenshotToolbar* screenshotTools_ = nullptr;
+  ScrollCapturePanel* scrollPanel_ = nullptr;
+  QScrollBar* reviewScroll_ = nullptr;
+  QTimer* reviewPan_ = nullptr;
+  QPoint reviewPointer_;
+  QSize reviewSize_;
+  bool reviewIncomplete_ = false;
   ScreenshotLoupe* loupe_ = nullptr;
   ScreenshotPicker* picker_ = nullptr;
   QRect hoverRect_;
@@ -110,6 +133,7 @@ class ScreenSelectionOverlay final : public QWidget {
   QRect pendingPixels_;
   QRect selectionPixels_;
   QPlainTextEdit* textEdit_ = nullptr;
+  QPoint textOrigin_;
   bool drawing_ = false;
   bool paused_ = false;
   qint64 elapsedMs_ = 0;

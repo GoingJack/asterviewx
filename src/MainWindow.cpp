@@ -49,6 +49,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPersistentModelIndex>
+#include <QPointer>
 #include <QPushButton>
 #include <QPropertyAnimation>
 #include <QPixmap>
@@ -65,6 +66,7 @@
 #include <QStorageInfo>
 #include <QStyle>
 #include <QStyleOptionSlider>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -84,6 +86,21 @@ extern "C" {
 }
 
 namespace {
+
+// Long screenshots can be tens of megapixels. Keep compression and the
+// atomic file commit off the UI thread, even if the user exits mid-write.
+class ScreenshotWriter final : public QThread {
+ public:
+  ScreenshotWriter(const QImage& image, const QString& path)
+      : QThread(qApp), image(image), path(path) {}
+  ~ScreenshotWriter() override { wait(); }
+  const QImage image;
+  const QString path;
+  QString error;
+
+ private:
+  void run() override { error = MediaFiles::writeImage(image, path); }
+};
 
 // QSlider's drawable track does not span its complete widget width: native
 // styles reserve space for the handle at both ends. Use the same geometry as
@@ -1934,6 +1951,11 @@ void MainWindow::createScreenSelectionOverlay() {
           });
   connect(screenSelectionOverlay_, &ScreenSelectionOverlay::screenshotSaveAsRequested, this,
           [this](const QImage& image) {
+            if (screenSelectionOverlay_->isLongScreenshot()) {
+              const auto path = PinnedScreenshot::chooseDestination(screenSelectionOverlay_);
+              if (!path.isEmpty()) saveLongScreenshot(image, path, false);
+              return;
+            }
             const auto path = PinnedScreenshot::saveAs(screenSelectionOverlay_, image);
             if (path.isEmpty()) return;
             imageModel_->prependFiles({path}, false, true);
@@ -1981,6 +2003,10 @@ void MainWindow::handleScreenShot(const QImage& shot) {
   const QString path = QDir(directory).filePath(
       QStringLiteral("AsterViewX Screenshot %1.png")
           .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss-zzz")));
+  if (screenSelectionOverlay_ && screenSelectionOverlay_->isLongScreenshot()) {
+    saveLongScreenshot(shot, path, true);
+    return;
+  }
   const QString error = MediaFiles::writeImage(shot, path);
   if (!error.isEmpty()) {
     QMessageBox::warning(owner, tr("Screenshot"), error);
@@ -1990,6 +2016,28 @@ void MainWindow::handleScreenShot(const QImage& shot) {
   imageModel_->prependFiles({path}, false, true);
   finishScreenShot();
   showRecordNotice(tr("Screenshot saved and copied to clipboard"));
+}
+
+void MainWindow::saveLongScreenshot(const QImage& image, const QString& path, bool copy) {
+  const QPointer<ScreenSelectionOverlay> overlay(screenSelectionOverlay_);
+  overlay->hide();
+  auto* writer = new ScreenshotWriter(image, path);
+  connect(writer, &QThread::finished, this, [this, writer, overlay, copy] {
+    if (!overlay || overlay != screenSelectionOverlay_) return;
+    if (!writer->error.isEmpty()) {
+      overlay->show();
+      overlay->raise();
+      overlay->activateWindow();
+      QMessageBox::warning(overlay, tr("Screenshot"), writer->error);
+      return;
+    }
+    if (copy) QApplication::clipboard()->setImage(writer->image);
+    imageModel_->prependFiles({writer->path}, false, true);
+    finishScreenShot();
+    showRecordNotice(copy ? tr("Screenshot saved and copied to clipboard") : tr("Screenshot saved"));
+  });
+  connect(writer, &QThread::finished, writer, &QObject::deleteLater);
+  writer->start();
 }
 
 void MainWindow::finishScreenShot() {

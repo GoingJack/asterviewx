@@ -100,9 +100,20 @@ add_library(asterviewx_core STATIC
   src/ScreenshotPicker.h
   src/ScreenshotToolbar.cpp
   src/ScreenshotToolbar.h
+  src/ScrollStitcher.cpp
+  src/ScrollStitcher.h
+  src/ScrollAlignment.cpp
+  src/ScrollAlignment.h
+  src/ScrollCapture.cpp
+  src/ScrollCapture.h
+  src/ScrollCapturePanel.cpp
+  src/ScrollCapturePanel.h
+  src/ScrollWheel.cpp
+  src/ScrollWheel.h
   src/PinnedScreenshot.cpp
   src/PinnedScreenshot.h
   src/ScreenSelectionOverlay.cpp
+  src/ScreenSelectionOverlay_scroll.cpp
   src/ScreenSelectionOverlay.h
   src/VideoEngine.cpp
   src/VideoEngine.h
@@ -253,6 +264,14 @@ if(BUILD_TESTING)
   find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
   add_executable(asterviewx_tests tests/MediaTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_executable(asterviewx_scroll_tests tests/ScrollTests.cpp resources/player-icons.qrc)
+  target_link_libraries(asterviewx_scroll_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME scroll COMMAND asterviewx_scroll_tests)
+  set_tests_properties(scroll PROPERTIES TIMEOUT 90 ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+  if(WIN32)
+    set_property(TEST scroll APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+  endif()
   add_executable(asterviewx_clipboard_tests tests/ClipboardTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_clipboard_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   add_test(NAME clipboard COMMAND asterviewx_clipboard_tests)
@@ -287,11 +306,15 @@ if(BUILD_TESTING)
   endif()
   add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
+  set_tests_properties(scroll_output PROPERTIES TIMEOUT 60 ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests
     clipboardHistoryIntegration settingsPageTabs)
   set_tests_properties(clipboard_integration PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   if(WIN32)
+    set_property(TEST scroll_output APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     set_property(TEST clipboard_integration APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)
   endif()

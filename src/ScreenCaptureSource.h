@@ -43,6 +43,10 @@ class ScreenCaptureSource {
   virtual QString poll(QImage& image, std::vector<AudioBlock>& audio) = 0;
   virtual void close() = 0;
 
+  // Set before open() for still images. Preserve the original screenshot's
+  // native selection, including odd dimensions and exact control boundaries.
+  void setPixelCrop(QRect pixels) { pixelCrop_ = pixels; }
+
   static QRect physicalArea(const QRect& logical, const QSize& display, const QSize& pixels) {
     if (logical.isEmpty() || display.isEmpty() || pixels.isEmpty()) return {};
     const double sx = double(pixels.width()) / display.width();
@@ -56,4 +60,13 @@ class ScreenCaptureSource {
         QRect(left, top, right - left, bottom - top).intersected(QRect(QPoint(), pixels));
     return QRect(area.topLeft(), QSize(area.width() & ~1, area.height() & ~1));
   }
+
+ protected:
+  QRect captureArea(const QRect& logical, const QSize& display, const QSize& pixels) const {
+    if (pixelCrop_.isEmpty()) return physicalArea(logical, display, pixels);
+    return QRect(QPoint(), pixels).contains(pixelCrop_) ? pixelCrop_ : QRect();
+  }
+
+ private:
+  QRect pixelCrop_;
 };

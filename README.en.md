@@ -32,12 +32,21 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 - **[Extract text](#copy-text-from-images).** Click **OCR** in the image viewer or press `E` after selecting a screenshot region. Copy a few words or save the full text as a TXT file.
 - **[Clipboard history](#clipboard-history).** Press `Ctrl+Alt+V` to find copied text, links, or file names. Select a copied image to extract text.
 - **Annotate a screenshot.** Hover over a window or control and click to select it, or drag to select an area. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
+- **[Take a scrolling screenshot](#scrolling-screenshots).** Press `S` after selecting a region to capture a whole conversation, document, or web page.
 - **Record your screen.** Capture a region or the entire screen. MP4 supports 30 or 60 fps for up to 30 minutes, with optional system and microphone audio. Silent GIFs run at 10 fps for up to 3 minutes.
 
 <p>
   <img src="docs/images/annotation-en.png" width="58%" alt="Screenshot annotations pointing to the button that opens a new window">
   <img src="docs/images/record-en.png" width="40%" alt="Screen recording settings for capture area, format, audio, and destination">
 </p>
+
+## Scrolling screenshots
+
+Press `Ctrl+Shift+A` (`⌘⇧A` on macOS), select the content, then click **Scroll** or press `S`. Move the pointer inside and scroll up or down. Press `A` to start or stop automatic scrolling. The green outline tracks the visible part of the image.
+
+<img src="docs/images/scroll-en.png" width="720" alt="Three days of events in a single screenshot with the second day outlined in green in the live preview">
+
+Scroll back to review what you have captured. Press `J` to trim everything above the current view, `K` to trim below, or `Ctrl+Z` (`⌘Z` on macOS) to undo. If the outline turns amber, return to a section you already captured. Resume when the outline turns green. Press `Enter` to save and copy a PNG, or click the preview to inspect and annotate it.
 
 ## Clipboard history
 
@@ -79,6 +88,8 @@ macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline
 | Play / Pause | `Space` | `Space` |
 | Previous / Next frame | `D` / `F` | `D` / `F` |
 | Take a screenshot | `Ctrl+Shift+A` | `⌘⇧A` |
+| Start scrolling capture after selecting an area / Toggle auto scroll | `S` / `A` | `S` / `A` |
+| Trim above / Trim below / Undo trim while capturing | `J` / `K` / `Ctrl+Z` | `J` / `K` / `⌘Z` |
 | Open recording setup / Stop and save | `Ctrl+Shift+R` | `⌘⇧R` |
 | Application settings | `Ctrl+,` | `⌘,` |
 

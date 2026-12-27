@@ -10,6 +10,7 @@ class PinnedScreenshot final : public QWidget {
 
  public:
   PinnedScreenshot(const QImage& image, const QRect& globalRect);
+  static QString chooseDestination(QWidget* parent);
   static QString saveAs(QWidget* parent, const QImage& image);
 
  signals:

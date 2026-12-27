@@ -91,7 +91,7 @@ class WindowsCapture final : public ScreenCaptureSource {
       return hresultMessage(QObject::tr("Unable to select the display for recording"), result);
 
     const auto size = captureItem_.Size();
-    crop_ = physicalArea(logicalCrop_, logicalScreenSize_, QSize(size.Width, size.Height));
+    crop_ = captureArea(logicalCrop_, logicalScreenSize_, QSize(size.Width, size.Height));
     if (crop_.width() < 2 || crop_.height() < 2)
       return QObject::tr("The selected recording area is too small.");
 

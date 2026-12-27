@@ -143,6 +143,9 @@ ScreenshotToolbar::ScreenshotToolbar(QWidget* parent) : QWidget(parent) {
   actions->addSpacing(5);
   actions->addWidget(separator(actions_), 0, Qt::AlignVCenter);
   actions->addSpacing(5);
+  scroll_ = action("shot-scroll", tr("Scrolling screenshot"), "S", &ScreenshotToolbar::scrollRequested);
+  scroll_->setText(tr("Scroll"));
+  scroll_->setFixedWidth(scroll_->fontMetrics().horizontalAdvance(scroll_->text()) + 42);
   action("ocr", tr("Extract text (OCR)"), "E", &ScreenshotToolbar::ocrRequested);
   action("shot-pin", tr("Pin to screen"), "Ctrl+T", &ScreenshotToolbar::pinRequested);
   action("download", tr("Save as…"), "Ctrl+S", &ScreenshotToolbar::saveAsRequested);
@@ -225,10 +228,17 @@ ScreenshotToolbar::ScreenshotToolbar(QWidget* parent) : QWidget(parent) {
 }
 
 void ScreenshotToolbar::reset() {
+  setReview(false);
   styles_.fill(Editor::Style{});
   styles_[Editor::Highlighter].color = swatches[2];
   setHistory(false, false);
   selectTool(Editor::Select);
+}
+
+void ScreenshotToolbar::setReview(bool review) {
+  review_ = review;
+  scroll_->setVisible(!review);
+  userPosition_ = {};
 }
 
 void ScreenshotToolbar::setHistory(bool canUndo, bool canRedo) {
@@ -310,6 +320,15 @@ void ScreenshotToolbar::place(const QRect& selection) {
   options_->layout()->activate();
   stack_->activate();
   resize(sizeHint());
+  if (review_) {
+    stack_->setDirection(QBoxLayout::TopToBottom);
+    moveInsideCanvas(userPosition_.isNull()
+                         ? QPoint((canvas.width() - width()) / 2, canvas.height() - height() - 12)
+                         : userPosition_);
+    show();
+    raise();
+    return;
+  }
   const int x = selection.right() - width() + 1;
   int y = selection.bottom() + 12;
   const int above = selection.top() - height() - 12;

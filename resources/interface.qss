@@ -538,6 +538,34 @@ QDialog#clipboardHistory { background: #1b1f2b; }
 #screenshotToolbar QPushButton#captureAction { background: #485fdf; color: white; font-size: 14px; }
 #screenshotToolbar QPushButton#captureAction:hover { background: #6075ee; }
 #screenshotToolbar QPushButton#screenshot-close:hover { background: #bc3e54; }
+#scrollCapturePanel {
+  background: #202635;
+  border: 1px solid #52617c;
+  border-radius: 12px;
+}
+#scrollCapturePanel QLabel { color: #eef2ff; font-size: 13px; background: transparent; }
+#scrollCapturePanel #scrollTitle { font-weight: 600; }
+#scrollCapturePanel #scrollSize { color: #8fe6cc; font-weight: 600; }
+#scrollCapturePanel #scrollMessage { font-size: 12px; }
+#scrollCapturePanel QPushButton {
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #eff4ff;
+  font-size: 13px;
+}
+#scrollCapturePanel #scrollAuto { background: #333e59; }
+#scrollCapturePanel #scrollAuto:checked { background: #235b54; }
+#scrollCapturePanel QPushButton:hover, #scrollCapturePanel #scrollAuto:hover { background: #414f6d; }
+#scrollCapturePanel #scrollCopy { background: #485fdf; font-weight: 600; }
+#scrollCapturePanel #scrollCopy:hover { background: #6075ee; }
+#scrollCapturePanel #scrollClose:hover { background: #bc3e54; }
+#scrollCapturePanel QPushButton:disabled { color: #8c99b5; }
+#scrollReviewBar:vertical { background: #202635; width: 13px; border-radius: 6px; margin: 0; }
+#scrollReviewBar::handle:vertical { background: #647695; border-radius: 6px; min-height: 30px; }
+#scrollReviewBar::handle:vertical:hover { background: #8b9dc1; }
+#scrollReviewBar::add-line:vertical, #scrollReviewBar::sub-line:vertical { height: 0; }
+#scrollReviewBar::add-page:vertical, #scrollReviewBar::sub-page:vertical { background: transparent; }
 QPlainTextEdit#annotationText {
   border: 1px dashed #7892ff;
   border-radius: 4px;

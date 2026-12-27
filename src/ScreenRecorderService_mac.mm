@@ -341,7 +341,7 @@ class AppleCapture final : public ScreenCaptureSource {
     const QSize pixels{int(CGDisplayModeGetPixelWidth(mode)),
                        int(CGDisplayModeGetPixelHeight(mode))};
     CGDisplayModeRelease(mode);
-    samples_->crop = physicalArea(area_, screenSize_, pixels);
+    samples_->crop = captureArea(area_, screenSize_, pixels);
     if (samples_->crop.isEmpty()) return QObject::tr("Recording area too small.");
 
     SCStreamConfiguration* config = [[SCStreamConfiguration alloc] init];

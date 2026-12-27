@@ -4,6 +4,7 @@
 #include "ScreenCaptureSource.h"
 #include "ScreenshotPicker.h"
 #include "ScreenshotToolbar.h"
+#include "ScrollCapturePanel.h"
 
 #include <QCloseEvent>
 #include <QFontMetrics>
@@ -20,6 +21,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollBar>
 #include <QStyle>
 #include <QTextDocument>
 #include <QTimer>
@@ -186,6 +188,7 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
                   ? Qt::IBeamCursor : Qt::CrossCursor);
     setFocus(Qt::MouseFocusReason);
     updateToolbar();
+    if (reviewScroll_) update();
   });
   connect(screenshotTools_, &ScreenshotToolbar::styleChanged, this, [this] {
     if (textEdit_->isVisible()) {
@@ -196,6 +199,8 @@ ScreenSelectionOverlay::ScreenSelectionOverlay(QWidget* parent) : QWidget(parent
   });
   connect(screenshotTools_, &ScreenshotToolbar::undoRequested, this, &ScreenSelectionOverlay::undo);
   connect(screenshotTools_, &ScreenshotToolbar::redoRequested, this, &ScreenSelectionOverlay::redo);
+  connect(screenshotTools_, &ScreenshotToolbar::scrollRequested, this,
+          &ScreenSelectionOverlay::startScrolling);
   connect(screenshotTools_, &ScreenshotToolbar::copyRequested, this, [this] { finishScreenshot(); });
   connect(screenshotTools_, &ScreenshotToolbar::saveAsRequested, this,
           [this] { finishScreenshot(Output::SaveAs); });
@@ -235,6 +240,7 @@ ScreenSelectionOverlay::~ScreenSelectionOverlay() {
 }
 
 void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
+  resetScrolling();
   mode_ = Mode::Recording;
   delete picker_;
   picker_ = nullptr;
@@ -273,6 +279,7 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
 }
 
 void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source, bool detectRegions) {
+  resetScrolling();
   mode_ = Mode::Screenshot;
   delete picker_;
   picker_ = nullptr;
@@ -317,14 +324,21 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
 }
 
 void ScreenSelectionOverlay::finishScreenshot(Output output) {
-  if (mode_ != Mode::Screenshot || selection_.isEmpty() || drawing_ || selecting_) return;
+  if (mode_ != Mode::Screenshot || scrollPanel_ || selection_.isEmpty() || drawing_ || selecting_) return;
   finishText(true);
-  const QImage image = selectionPixels_.isEmpty() ? editor_.selection(selection_)
-                                                  : editor_.image().copy(selectionPixels_);
+  const auto pixels = selectionPixels_.isEmpty() ? editor_.pixelRect(selection_) : selectionPixels_;
+  if (pixels.isEmpty()) return;
+  const QImage image = pixels == editor_.image().rect() ? editor_.image() : editor_.image().copy(pixels);
   if (image.isNull()) return;
-  if (output == Output::Pin)
-    emit screenshotPinRequested(image, QRect(mapToGlobal(selection_.topLeft()), selection_.size()));
-  else if (output == Output::SaveAs)
+  if (output == Output::Pin) {
+    QRect geometry(mapToGlobal(selection_.topLeft()), selection_.size());
+    if (reviewScroll_) {
+      const auto bounds = selection_.size().boundedTo(size() * .85);
+      geometry.setSize(selection_.size().scaled(bounds, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+      geometry.moveCenter(mapToGlobal(rect().center()));
+    }
+    emit screenshotPinRequested(image, geometry);
+  } else if (output == Output::SaveAs)
     emit screenshotSaveAsRequested(image);
   else if (output == Output::Ocr)
     emit screenshotOcrRequested(image);
@@ -391,7 +405,7 @@ void ScreenSelectionOverlay::updateStroke(const QPoint& position, Qt::KeyboardMo
   if (stroke_.tool == ScreenshotEditor::Pen || stroke_.tool == ScreenshotEditor::Highlighter)
     stroke_.points.push_back(stroke_.end);
   stroke_.end = point;
-  update(selection_);
+  update(selection_.translated(canvasOrigin()));
 }
 
 void ScreenSelectionOverlay::layoutText() {
@@ -419,13 +433,14 @@ void ScreenSelectionOverlay::layoutText() {
                              selection_.right() - extent.width() + 1),
                       qBound(selection_.top(), stroke_.start.y() - 3,
                              selection_.bottom() - extent.height() + 1));
-  textEdit_->setGeometry(QRect(corner, extent));
+  textOrigin_ = corner + QPoint(3, 3);
+  textEdit_->setGeometry(QRect(corner + canvasOrigin(), extent));
 }
 
 void ScreenSelectionOverlay::finishText(bool commit) {
   if (textEdit_->isHidden()) return;
   stroke_.text = textEdit_->toPlainText();
-  stroke_.start = textEdit_->pos() + QPoint(3, 3);
+  stroke_.start = textOrigin_;
   textEdit_->hide();
   if (commit) editor_.add(stroke_);
   setFocus(Qt::OtherFocusReason);
@@ -525,6 +540,18 @@ void ScreenSelectionOverlay::setRecording(bool recording) {
 void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
+  if (scrollPanel_) {
+    p.setCompositionMode(QPainter::CompositionMode_Source);
+    p.fillRect(rect(), QColor(5, 9, 20, 116));
+    p.fillRect(selection_.adjusted(-2, -2, 2, 2), Qt::transparent);
+    p.setPen(QPen(QColor("#728bff"), 2));
+    p.drawRect(selection_.adjusted(-3, -3, 3, 3));
+    return;
+  }
+  if (reviewScroll_) {
+    paintReview(p);
+    return;
+  }
   if (mode_ == Mode::Screenshot) {
     p.drawImage(rect(), editor_.image());
     if (drawing_) editor_.paintPreview(p, stroke_);
@@ -634,12 +661,14 @@ bool ScreenSelectionOverlay::event(QEvent* event) {
 }
 
 void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
-  if (recording_ || starting_ || countdownValue_ > 0) return;
+  if (scrollPanel_ || recording_ || starting_ || countdownValue_ > 0) return;
   const bool screenshot = mode_ == Mode::Screenshot;
   if (event->button() == Qt::RightButton) {
     if (screenshot && screenshotTools_->tool() != ScreenshotEditor::Select && !drawing_)
       screenshotTools_->selectTool(ScreenshotEditor::Select);
-    else if (screenshot && picker_ && !selection_.isEmpty() && !selecting_) {
+    else if (reviewScroll_ && selection_ != canvasRect()) {
+      updateSelection(canvasRect());
+    } else if (screenshot && picker_ && !selection_.isEmpty() && !selecting_) {
       updateSelection({});
       setCursor(Qt::CrossCursor);
       updateHover(event->pos());
@@ -649,17 +678,21 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
     return;
   }
   if (event->button() != Qt::LeftButton) return;
+  const auto point = event->pos() - canvasOrigin();
+  if (reviewScroll_ && (!reviewViewport().contains(event->pos()) ||
+                        (!canvasRect().contains(point) && hitTest(point) == DragMode::None)))
+    return;
   loupe_->hide();
   if (screenshot && screenshotTools_->tool() != ScreenshotEditor::Select) {
     if (textEdit_->isVisible()) {
       finishText(true);
       return;
     }
-    if (selection_.contains(event->pos())) startStroke(event->pos());
+    if (selection_.contains(point)) startStroke(point);
     event->accept();
     return;
   }
-  origin_ = event->pos();
+  origin_ = point;
   dragMode_ = hitTest(origin_);
   dragStartSelection_ = selection_;
   pendingRect_ = {};
@@ -671,12 +704,14 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
   if (picker_) picker_->pause();
   if (dragMode_ == DragMode::None) {
     selecting_ = true;
-    if (pendingRect_.isEmpty()) updateSelection({});
+    if (pendingRect_.isEmpty() && !reviewScroll_) updateSelection({});
   }
   grabMouse();
   event->accept();
 }
 void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
+  if (scrollPanel_) return;
+  const auto point = event->pos() - canvasOrigin();
   if (mode_ == Mode::Screenshot && selection_.isEmpty() && !selecting_) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     updateHover(event->position());
@@ -686,15 +721,24 @@ void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
     return;
   }
   if (mode_ == Mode::Screenshot && screenshotTools_->tool() != ScreenshotEditor::Select) {
-    if (drawing_) updateStroke(event->pos(), event->modifiers());
+    if (drawing_) updateStroke(point, event->modifiers());
     return;
   }
+  if (reviewPan_ && (selecting_ || dragMode_ != DragMode::None)) {
+    reviewPointer_ = event->pos();
+    const auto view = reviewViewport();
+    if (reviewPointer_.y() <= view.top() + 16 || reviewPointer_.y() >= view.bottom() - 16) {
+      if (!reviewPan_->isActive()) reviewPan_->start();
+    } else {
+      reviewPan_->stop();
+    }
+  }
   if (selecting_) {
-    if (!pendingRect_.isEmpty() && (event->pos() - origin_).manhattanLength() < 4) return;
+    if ((!pendingRect_.isEmpty() || reviewScroll_) && (point - origin_).manhattanLength() < 4) return;
     pendingRect_ = {};
-    updateSelection(ScreenshotEditor::dragRect(origin_, event->pos()));
+    updateSelection(ScreenshotEditor::dragRect(origin_, point));
   } else if (dragMode_ != DragMode::None) {
-    updateSelection(resizedSelection(event->pos()));
+    updateSelection(resizedSelection(point));
     switch (dragMode_) {
       case DragMode::Move:
         setCursor(Qt::SizeAllCursor);
@@ -719,7 +763,7 @@ void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
         break;
     }
   } else {
-    const auto mode = hitTest(event->pos());
+    const auto mode = hitTest(point);
     switch (mode) {
       case DragMode::Move:
         setCursor(Qt::SizeAllCursor);
@@ -747,10 +791,10 @@ void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
   }
 }
 void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
-  if (event->button() != Qt::LeftButton || recording_ || starting_) return;
+  if (scrollPanel_ || event->button() != Qt::LeftButton || recording_ || starting_) return;
   if (mouseGrabber() == this) releaseMouse();
   if (drawing_) {
-    updateStroke(event->pos(), event->modifiers());
+    updateStroke(event->pos() - canvasOrigin(), event->modifiers());
     drawing_ = false;
     if (stroke_.start != stroke_.end || stroke_.tool == ScreenshotEditor::Pen ||
         stroke_.tool == ScreenshotEditor::Highlighter)
@@ -760,6 +804,7 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
   }
   if (!selecting_ && dragMode_ == DragMode::None) return;
   mouseMoveEvent(event);
+  if (reviewPan_) reviewPan_->stop();
   selecting_ = false;
   if (!pendingRect_.isEmpty()) {
     updateSelection(pendingRect_, pendingPixels_);
@@ -775,7 +820,7 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
 
 void ScreenSelectionOverlay::mouseDoubleClickEvent(QMouseEvent* event) {
   if (mode_ == Mode::Screenshot && event->button() == Qt::LeftButton &&
-      screenshotTools_->tool() == ScreenshotEditor::Select && selection_.contains(event->pos())) {
+      screenshotTools_->tool() == ScreenshotEditor::Select && selection_.contains(event->pos() - canvasOrigin())) {
     finishScreenshot();
     return;
   }
@@ -783,6 +828,13 @@ void ScreenSelectionOverlay::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void ScreenSelectionOverlay::wheelEvent(QWheelEvent* event) {
+  if (scrollPanel_) return;
+  if (reviewScroll_ && !drawing_ && !selecting_ && dragMode_ == DragMode::None) {
+    const int delta = event->pixelDelta().isNull() ? event->angleDelta().y() : event->pixelDelta().y();
+    reviewScroll_->setValue(reviewScroll_->value() - delta);
+    event->accept();
+    return;
+  }
   if (mode_ == Mode::Screenshot && !drawing_ && event->angleDelta().y()) {
     if (picker_ && selection_.isEmpty() && !selecting_)
       picker_->step(event->angleDelta().y() > 0 ? 1 : -1);
@@ -795,6 +847,10 @@ void ScreenSelectionOverlay::wheelEvent(QWheelEvent* event) {
 }
 
 void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
+  if (scrollPanel_) {
+    scrollPanel_->key(event);
+    return;
+  }
   if (event->key() == Qt::Key_Escape) {
     if (drawing_) {
       drawing_ = false;
@@ -811,7 +867,7 @@ void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
   }
   if (drawing_ || selecting_ || dragMode_ != DragMode::None) return;
   if (event->matches(QKeySequence::SelectAll)) {
-    updateSelection(rect());
+    updateSelection(canvasRect());
     return;
   }
   if (event->key() == Qt::Key_C && event->modifiers() == Qt::NoModifier && loupe_->isVisible()) {
@@ -832,6 +888,13 @@ void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
     finishScreenshot(Output::Pin);
   } else if (key == Qt::Key_E && mods == Qt::NoModifier) {
     finishScreenshot(Output::Ocr);
+  } else if (key == Qt::Key_S && mods == Qt::NoModifier && !event->isAutoRepeat()) {
+    startScrolling();
+  } else if (reviewScroll_ && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) {
+    reviewScroll_->triggerAction(key == Qt::Key_PageUp ? QAbstractSlider::SliderPageStepSub
+                                                       : QAbstractSlider::SliderPageStepAdd);
+  } else if (reviewScroll_ && (key == Qt::Key_Home || key == Qt::Key_End)) {
+    reviewScroll_->setValue(key == Qt::Key_Home ? 0 : reviewScroll_->maximum());
   } else if (key == Qt::Key_Enter || key == Qt::Key_Return || event->matches(QKeySequence::Copy)) {
     finishScreenshot();
   } else if (mods == Qt::NoModifier && (key == Qt::Key_BracketLeft || key == Qt::Key_BracketRight)) {
@@ -843,7 +906,7 @@ void ScreenSelectionOverlay::keyPressEvent(QKeyEvent* event) {
     QRect moved = selection_;
     if (mods == Qt::ShiftModifier) moved.setBottomRight(moved.bottomRight() + step);
     else moved.translate(step);
-    if (moved.isValid() && rect().contains(moved)) updateSelection(moved);
+    if (moved.isValid() && canvasRect().contains(moved)) updateSelection(moved);
   } else if (mods != Qt::NoModifier || !screenshotTools_->handleToolKey(key)) {
     QWidget::keyPressEvent(event);
   }
@@ -862,8 +925,13 @@ QRect ScreenSelectionOverlay::selection() const {
 void ScreenSelectionOverlay::updateSelection(const QRect& rect, const QRect& exactPixels) {
   if (picker_) picker_->pause();
   hoverRect_ = {};
-  selection_ = rect.intersected(this->rect());
+  selection_ = rect.intersected(canvasRect());
   selectionPixels_ = exactPixels;
+  if (reviewScroll_) {
+    layoutReview();
+    update();
+    return;
+  }
   if (!selection_.isNull()) {
     loupe_->hide();
     const QSize size = !exactPixels.isEmpty() ? exactPixels.size() :
@@ -879,6 +947,11 @@ void ScreenSelectionOverlay::updateSelection(const QRect& rect, const QRect& exa
   update();
 }
 void ScreenSelectionOverlay::updateToolbar() {
+  if (scrollPanel_) return;
+  if (reviewScroll_) {
+    layoutReview();
+    return;
+  }
   if (mode_ == Mode::Screenshot) {
     screenshotTools_->place(selection_);
     return;
@@ -972,6 +1045,7 @@ void ScreenSelectionOverlay::completeCountdown() {
   update();
 }
 void ScreenSelectionOverlay::cancel() {
+  resetScrolling();
   countdownTimer_->stop();
   durationTimer_->stop();
   toolbarWindow_->hide();
@@ -1002,11 +1076,13 @@ ScreenSelectionOverlay::DragMode ScreenSelectionOverlay::hitTest(const QPoint& p
     return DragMode::Left;
   if (right && point.y() >= selection_.top() && point.y() <= selection_.bottom())
     return DragMode::Right;
-  if (selection_.contains(point)) return DragMode::Move;
+  if (selection_.contains(point) && (!reviewScroll_ || selection_ != canvasRect()))
+    return DragMode::Move;
   return DragMode::None;
 }
 
 QRect ScreenSelectionOverlay::resizedSelection(const QPoint& point) const {
+  const auto canvas = canvasRect();
   const int kMinSize = mode_ == Mode::Screenshot ? 0 : 91;
   QRect result = dragStartSelection_;
   const QPoint delta = point - origin_;
@@ -1026,8 +1102,8 @@ QRect ScreenSelectionOverlay::resizedSelection(const QPoint& point) const {
   if (dragMode_ == DragMode::Move) {
     if (result.left() < 0) result.moveLeft(0);
     if (result.top() < 0) result.moveTop(0);
-    if (result.right() >= width()) result.moveRight(width() - 1);
-    if (result.bottom() >= height()) result.moveBottom(height() - 1);
+    if (result.right() >= canvas.width()) result.moveRight(canvas.right());
+    if (result.bottom() >= canvas.height()) result.moveBottom(canvas.bottom());
   }
-  return result.intersected(rect());
+  return result.intersected(canvas);
 }

@@ -7,6 +7,8 @@
 
 class QPainter;
 
+enum class ScreenshotOutput { Copy, SaveAs, Pin, Ocr, Edit };
+
 // Strokes use screen coordinates. Preview, undo and export share a single
 // renderer that works in the captured image's physical pixels.
 class ScreenshotEditor {

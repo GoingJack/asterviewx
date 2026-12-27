@@ -31,7 +31,7 @@ PinnedScreenshot::PinnedScreenshot(const QImage& image, const QRect& globalRect)
   setGeometry(globalRect);
 }
 
-QString PinnedScreenshot::saveAs(QWidget* parent, const QImage& image) {
+QString PinnedScreenshot::chooseDestination(QWidget* parent) {
   const auto folder = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
   const auto name = QStringLiteral("AsterViewX %1")
                         .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss-zzz"));
@@ -46,6 +46,12 @@ QString PinnedScreenshot::saveAs(QWidget* parent, const QImage& image) {
                             tr("Replace the existing file?\n%1").arg(destination),
                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
     return {};
+  return destination;
+}
+
+QString PinnedScreenshot::saveAs(QWidget* parent, const QImage& image) {
+  const QString destination = chooseDestination(parent);
+  if (destination.isEmpty()) return {};
   const QString error = MediaFiles::writeImage(image, destination);
   if (!error.isEmpty()) {
     QMessageBox::warning(parent, tr("Save screenshot as…"), error);

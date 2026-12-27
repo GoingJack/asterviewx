@@ -93,6 +93,12 @@
 </context>
 <context>
   <name>ScreenSelectionOverlay</name>
+  <message><source>Undo annotations first. You can annotate the finished image.</source><translation>请先撤销标注，拼接完成后可在长图上标注。</translation></message>
+  <message><source>Select a larger area for scrolling (at least %1 × %2 pixels).</source><translation>请扩大选区，长截图至少需要 %1 × %2 像素。</translation></message>
+  <message><source>Select a smaller area for scrolling.</source><translation>选区过大，请缩小长截图范围。</translation></message>
+  <message><source>Leave space above or below the selection for the controls.</source><translation>请在选区上方或下方留出工具栏的位置。</translation></message>
+  <message><source>%1 × %2   ·   Scroll to review   ·   Drag to crop   ·   Ctrl+A for all</source><translation>%1 × %2   ·   滚动查看   ·   拖动裁剪   ·   Ctrl+A 选取全图</translation></message>
+  <message><source>Partial capture. Check before saving.   ·   %1 × %2   ·   Enter to save and copy</source><translation>仅保留已拼接的部分，请检查   ·   %1 × %2   ·   回车保存并复制</translation></message>
   <message><source>Window</source><translation>窗口</translation></message>
   <message><source>Control</source><translation>控件</translation></message>
   <message><source>%1 · %2 × %3 · Click to select · Tab to switch</source><translation>%1 · %2 × %3 · 单击选中 · Tab 切换</translation></message>
@@ -235,7 +241,62 @@
   <message><source>Playback speed %1×</source><translation>播放速度 %1×</translation></message>
 </context>
 <context>
+  <name>ScrollCapturePanel</name>
+  <message><source>Scrolling screenshot</source><translation>滚动长截图</translation></message>
+  <message><source>Review and annotate</source><translation>查看、裁剪与标注</translation></message>
+  <message><source>Cancel (Esc)</source><translation>取消 (Esc)</translation></message>
+  <message><source>Auto scroll (A)</source><translation>自动滚动 (A)</translation></message>
+  <message><source>Auto scroll</source><translation>自动滚动</translation></message>
+  <message><source>Stop scrolling</source><translation>停止滚动</translation></message>
+  <message><source>Stop scrolling (A)</source><translation>停止滚动 (A)</translation></message>
+  <message><source>Trim above this view (J)</source><translation>裁掉当前画面上方的内容 (J)</translation></message>
+  <message><source>Trim below this view (K)</source><translation>裁掉当前画面下方的内容 (K)</translation></message>
+  <message><source>Undo trim (%1)</source><translation>撤销裁剪 (%1)</translation></message>
+  <message><source>Cut top</source><translation>裁上方</translation></message>
+  <message><source>Cut end</source><translation>裁下方</translation></message>
+  <message><source>Point inside</source><translation>移入选区</translation></message>
+  <message><source>Waiting…</source><translation>等待页面…</translation></message>
+  <message><source>Page keeps changing. Scroll manually</source><translation>页面持续变化，请手动滚动</translation></message>
+  <message><source>Scroll back</source><translation>滚回黄框</translation></message>
+  <message><source>Size limit</source><translation>已达上限</translation></message>
+  <message><source>Check preview</source><translation>请检查预览</translation></message>
+  <message><source>Stopped</source><translation>滚动已停止</translation></message>
+  <message><source>Scroll slowly</source><translation>请手动慢滚</translation></message>
+  <message><source>Keep scrolling</source><translation>已找回位置</translation></message>
+  <message><source>Check edges</source><translation>检查边缘遮挡</translation></message>
+  <message><source>Trimmed %1 px</source><translation>收窄 %1 像素</translation></message>
+  <message><source>Enter to finish</source><translation>回车完成</translation></message>
+  <message><source>Scroll inside</source><translation>在选区内滚动</translation></message>
+  <message><source>Press Esc</source><translation>按 Esc 退出</translation></message>
+  <message><source>Extract text (E)</source><translation>提取文字 (E)</translation></message>
+  <message><source>Pin to screen</source><translation>贴到屏幕</translation></message>
+  <message><source>Save as…</source><translation>另存为…</translation></message>
+  <message><source>Save and copy (Enter)</source><translation>保存并复制 (Enter)</translation></message>
+  <message><source>Save and copy</source><translation>保存并复制</translation></message>
+  <message><source>Copy</source><translation>复制</translation></message>
+  <message><source>Preparing…</source><translation>正在准备…</translation></message>
+  <message><source>Move the pointer inside</source><translation>鼠标移入选区后开始滚动</translation></message>
+  <message><source>No more movement</source><translation>页面未移动，已停止自动滚动</translation></message>
+  <message><source>Scroll manually here</source><translation>请在选区内手动滚动</translation></message>
+  <message><source>Scrolling down</source><translation>正在向下滚动</translation></message>
+  <message><source>Scrolling up</source><translation>正在向上滚动</translation></message>
+  <message><source>Scroll back to the amber frame</source><translation>请滚回黄框所示位置</translation></message>
+  <message><source>Back on track. Keep scrolling</source><translation>已找回位置，可继续滚动</translation></message>
+  <message><source>Enlarge selection or scroll slowly</source><translation>请扩大选区或手动慢滚</translation></message>
+  <message><source>Waiting for page…</source><translation>正在等待页面稳定…</translation></message>
+  <message><source>Floating control at edge. Check preview</source><translation>边缘有悬浮遮挡，请检查预览</translation></message>
+  <message><source>Aligned edges. Trimmed %1 px</source><translation>已对齐，边缘收窄 %1 像素</translation></message>
+  <message><source>Size limit reached. Finish to keep this image.</source><translation>已达尺寸上限，可保存已有长图</translation></message>
+  <message><source>Capture stopped. Check the preview.</source><translation>采集中断，请检查已拼接的部分</translation></message>
+  <message><source>Scroll or press Enter to finish</source><translation>继续滚动，或按回车完成</translation></message>
+  <message><source>Scroll up or down inside the selection</source><translation>在选区内向上或向下滚动</translation></message>
+  <message><source>Finishing…</source><translation>正在生成长图…</translation></message>
+  <message><source>Capture failed. Press Esc to cancel.</source><translation>采集失败，按 Esc 退出</translation></message>
+</context>
+<context>
   <name>ScreenshotToolbar</name>
+  <message><source>Scrolling screenshot</source><translation>滚动长截图</translation></message>
+  <message><source>Scroll</source><translation>长截图</translation></message>
   <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Drag to move the toolbar</source><translation>拖动调整工具栏位置</translation></message>
   <message><source>Select</source><translation>选区</translation></message>

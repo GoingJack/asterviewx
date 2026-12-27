@@ -22,6 +22,7 @@ class ScreenshotToolbar final : public QWidget {
   void reset();
   void place(const QRect& selection);
   void setHistory(bool canUndo, bool canRedo);
+  void setReview(bool review);
   Tool tool() const { return tool_; }
   const ScreenshotEditor::Style& styleForTool() const { return styles_[tool_]; }
   void selectTool(Tool tool);
@@ -33,6 +34,7 @@ class ScreenshotToolbar final : public QWidget {
   void styleChanged();
   void undoRequested();
   void redoRequested();
+  void scrollRequested();
   void pinRequested();
   void ocrRequested();
   void saveAsRequested();
@@ -70,4 +72,6 @@ class ScreenshotToolbar final : public QWidget {
   QPushButton* fill_ = nullptr;
   QPushButton* undo_ = nullptr;
   QPushButton* redo_ = nullptr;
+  QPushButton* scroll_ = nullptr;
+  bool review_ = false;
 };

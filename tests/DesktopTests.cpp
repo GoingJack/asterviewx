@@ -96,6 +96,32 @@ class TestCard final : public QWidget {
   }
 };
 
+// Only the inside of this synthetic page is selected. No clipboard access or
+// disk screenshots are necessary to exercise the actual desktop frame source.
+class ScrollCard final : public QWidget {
+ public:
+  ScrollCard() : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint) {
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setAttribute(Qt::WA_OpaquePaintEvent);
+  }
+  QImage page;
+  int offset = 0;
+  int step = 101;
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter painter(this);
+    painter.scale(1 / devicePixelRatioF(), 1 / devicePixelRatioF());
+    painter.drawImage(0, -offset, page);
+  }
+
+  void wheelEvent(QWheelEvent* event) override {
+    offset = qBound(0, offset + (event->angleDelta().y() < 0 ? step : -step), step * 5);
+    update();
+    event->accept();
+  }
+};
+
 bool solid(const QImage& image, int channel) {
   if (image.isNull()) return false;
   const auto color = image.pixelColor(image.width() / 2, image.height() / 2);
@@ -1853,6 +1879,160 @@ class DesktopTests final : public QObject {
     QCOMPARE(target.state(), QProcess::Running);
   }
 #endif
+
+  void scrollingScreenshotOutput() {
+    if (QGuiApplication::platformName() != "offscreen")
+      QSKIP("Requires the private offscreen clipboard");
+    const auto native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restore = qScopeGuard([native] {
+      QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+    });
+    auto* screen = QGuiApplication::primaryScreen();
+    auto* clipboard = QApplication::clipboard();
+    MainWindow window;
+    QImage page(1441, 9123, QImage::Format_RGB32);
+    QPainter paint(&page);
+    for (int y = 0; y < page.height(); y += 40) {
+      paint.fillRect(0, y, page.width(), 40, QColor::fromHsv(y % 360, 160, 240));
+      paint.drawText(20, y + 24, QString::number(y));
+    }
+    paint.end();
+    const auto edit = [&] {
+      window.createScreenSelectionOverlay();
+      auto* overlay = window.screenSelectionOverlay_;
+      overlay->beginScreenshot(screen, page.copy(0, 0, 1441, 640), false);
+      drag(overlay, {30, 45}, {570, 256});
+      overlay->reviewScroll(page, ScreenshotOutput::Edit, false);
+      return overlay;
+    };
+    auto* overlay = edit();
+    QElapsedTimer clock;
+    clock.start();
+    QTest::keyClick(overlay, Qt::Key_Return);
+    const auto dispatchMs = clock.elapsed();
+    QVERIFY(!overlay->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!window.screenSelectionOverlay_, 10000);
+    qInfo() << "1441x9123 PNG dispatch ms" << dispatchMs << "completion ms" << clock.elapsed();
+    QCOMPARE(clipboard->image().convertToFormat(page.format()), page);
+    QDir folder(QSettings().value("paths/pictures").toString() + "/AsterViewX Screenshots");
+    const auto files = folder.entryList({"*.png"}, QDir::Files);
+    QCOMPARE(files.size(), 1);
+    QCOMPARE(QImage(folder.filePath(files.first())).convertToFormat(page.format()), page);
+    QCOMPARE(window.imageModel_->rowCount(), 1);
+
+    clipboard->setText("keep");
+    overlay = edit();
+    answerFileDialog({});
+    QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
+    QVERIFY(overlay->isVisible());
+    QCOMPARE(overlay, window.screenSelectionOverlay_);
+    const auto path = profile_.filePath("scroll-output.png");
+    answerFileDialog(path);
+    QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.screenSelectionOverlay_, 10000);
+    QCOMPARE(QImage(path).convertToFormat(page.format()), page);
+    QCOMPARE(window.imageModel_->rowCount(), 2);
+    QCOMPARE(clipboard->text(), QString("keep"));
+
+    overlay = edit();
+    QTimer closeWarning;
+    connect(&closeWarning, &QTimer::timeout, this, [] {
+      if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) dialog->accept();
+    });
+    closeWarning.start(40);
+    window.saveLongScreenshot(page, profile_.filePath("missing/image.png"), true);
+    QTRY_VERIFY_WITH_TIMEOUT(overlay->isVisible(), 3000);
+    QCOMPARE(window.screenSelectionOverlay_, overlay);
+    QCOMPARE(clipboard->text(), QString("keep"));
+    QCOMPARE(window.imageModel_->rowCount(), 2);
+    QTest::keyClick(overlay, Qt::Key_Escape);
+    QVERIFY(!window.screenSelectionOverlay_);
+  }
+
+  void scrollingScreenshotNative() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    const auto logical = screen->geometry();
+    if (logical.width() < 720 || logical.height() < 420) QSKIP("Larger display required");
+    const auto cursor = QCursor::pos() - logical.topLeft();
+    const QPoint base(qBound(24, cursor.x() - 240, logical.width() - 504) / 8 * 8,
+                      qBound(24, cursor.y() - 160, logical.height() - 344) / 8 * 8);
+    ScrollCard card;
+    card.winId();
+    card.windowHandle()->setScreen(screen);
+    card.setGeometry(QRect(logical.topLeft() + base, QSize(480, 320)));
+    const qreal scale = screen->devicePixelRatio();
+    card.page = QImage(card.size() * scale + QSize(0, card.step * 5), QImage::Format_RGB32);
+    QRandomGenerator rng(12);
+    QPainter paint(&card.page);
+    for (int y = 0; y < card.page.height(); y += 29) {
+      paint.fillRect(0, y, card.page.width(), 29, QColor::fromHsv(rng.bounded(360), 170, 200));
+      paint.drawText(64, y + 20, QStringLiteral("AsterViewX  %1").arg(y));
+    }
+    paint.end();
+    card.show();
+    card.raise();
+    QVERIFY(QTest::qWaitForWindowExposed(&card));
+    QTest::qWait(160);
+    QImage surface(screen->size() * scale, QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    const QPoint pixels = base * scale;
+    QPainter(&surface).drawImage(pixels, card.page);
+    const QRect area(base + QPoint(24, 24), QSize(402, 242));
+    ScreenshotEditor reference;
+    reference.reset(surface, logical.size());
+    const QRect crop = reference.pixelRect(area).translated(-pixels);
+    const auto dimensions = [&](int offset) {
+      return QString("%1 × %2").arg(crop.width()).arg(crop.height() + offset);
+    };
+    ScreenSelectionOverlay overlay;
+    QSignalSpy saved(&overlay, &ScreenSelectionOverlay::screenshotRequested);
+    overlay.beginScreenshot(screen, surface, false);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    drag(&overlay, area.topLeft(), area.bottomRight());
+    QElapsedTimer timer;
+    timer.start();
+    QTest::keyClick(&overlay, Qt::Key_S);
+    auto* panel = overlay.findChild<QWidget*>("scrollCapturePanel");
+    QVERIFY(panel);
+    auto* toggle = panel->findChild<QPushButton*>("scrollAuto");
+    auto* size = panel->findChild<QLabel*>("scrollSize");
+    auto* message = panel->findChild<QLabel*>("scrollMessage");
+    QVERIFY(toggle && size && message);
+    const auto starting = message->text();
+    QTRY_VERIFY2_WITH_TIMEOUT(message->text() != starting && toggle->isEnabled(),
+                             qPrintable(message->text() + message->toolTip()), 6500);
+    QCOMPARE(size->text(), dimensions(0));
+    qInfo() << "Native capture ready in ms" << timer.elapsed() << "DPR" << scale << crop.size();
+    for (int offset : {101, 202, 101, 303}) {
+      card.offset = offset;
+      card.repaint();
+      if (offset == 101 && size->text() == dimensions(202)) QTest::qWait(180);
+      else QTRY_COMPARE_WITH_TIMEOUT(size->text(), dimensions(offset), 2200);
+    }
+#ifdef Q_OS_WIN
+    POINT mouse{};
+    // Never move the system pointer. Only exercise native wheel delivery if
+    // the pointer is already over our own window through the overlay's hole.
+    if (area.contains(QCursor::pos() - logical.topLeft()) && overlay.isActiveWindow() &&
+        GetCursorPos(&mouse) && WindowFromPoint(mouse) == reinterpret_cast<HWND>(card.winId())) {
+      QTest::keyClick(&overlay, Qt::Key_A);
+      QTRY_COMPARE_WITH_TIMEOUT(size->text(), dimensions(505), 3000);
+      QTRY_VERIFY_WITH_TIMEOUT(!toggle->isChecked(), 3000);
+      qInfo() << "Automatic scrolling and bottom stop verified";
+    } else {
+      qInfo() << "Automatic scrolling omitted. Pointer or focus is outside the test page.";
+    }
+#endif
+    timer.restart();
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QTRY_COMPARE_WITH_TIMEOUT(saved.count(), 1, 3500);
+    const auto image = saved.first().first().value<QImage>();
+    qInfo() << "Native completion in ms" << timer.elapsed() << image.size();
+    QCOMPARE(image, card.page.copy(crop.adjusted(0, 0, 0, card.offset)));
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+  }
 
   void screenshotSelection() {
     auto* screen = QGuiApplication::primaryScreen();
