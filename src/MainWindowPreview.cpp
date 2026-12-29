@@ -221,7 +221,5 @@ void MainWindow::showPreviewWindow(CommonWindow* window, QWidget* source) {
   previews_.insert(window);
   window->resize(size);
   window->move(position);
-  window->show();
-  window->raise();
-  window->activateWindow();
+  window->showAndActivate();
 }

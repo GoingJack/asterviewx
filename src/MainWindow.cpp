@@ -1,7 +1,6 @@
 #include "MainWindow.h"
 
 #include "AppMenu.h"
-#include "AppStartup.h"
 #include "ImageViewerWindow.h"
 #include "MediaFiles.h"
 #include "PinnedScreenshot.h"
@@ -166,6 +165,7 @@ QString formattedFileSize(qint64 bytes) {
 }  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
+  setMinimumSize(640, 560);
   buildUi();
   connectSignals();
   setAcceptDrops(true);
@@ -939,9 +939,7 @@ void MainWindow::openTranscription(const QString& path) {
   auto* owner = previewOwner_ ? previewOwner_ : this;
   for (auto* dialog : owner->findChildren<SpeechDialog*>(QString(), Qt::FindDirectChildrenOnly)) {
     if (dialog->isVisible() && (path.isEmpty() || path == dialog->source())) {
-      if (dialog->isMinimized()) dialog->showNormal();
-      dialog->raise();
-      dialog->activateWindow();
+      dialog->showAndActivate();
       return;
     }
   }

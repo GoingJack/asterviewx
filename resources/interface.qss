@@ -30,24 +30,29 @@ QMenu#rateMenu::item { padding: 7px 20px 7px 16px; }
 QMenu#rateMenu::item:checked { color: #c5d2ff; background: #364576; }
 QMenu#rateMenu::item:checked:selected { background: #46578e; }
 
+/* Keep dialog-specific button padding and label styles out of the frame. */
+#commonWindowShell { background: #000000; border: none; }
+#commonWindowShell[windowSquare="false"] { border: 1px solid #303542; border-radius: 12px; }
 #commonTitleBar {
   background: #161922;
   border-bottom: 1px solid #292e3a;
 }
-#commonTitleLabel {
+#commonTitleBar #commonTitleLabel {
   color: #e1e5ef;
   background: transparent;
   font-size: 14px;
 }
-QPushButton[windowControl="true"] {
+#commonTitleBar QPushButton[windowControl="true"] {
   border: none;
+  border-radius: 0;
+  padding: 0;
   background: transparent;
   color: #d4d9e6;
   min-width: 46px;
   min-height: 41px;
 }
-QPushButton[windowControl="true"]:hover { background: #303541; }
-QPushButton#closeWindowButton:hover { background: #ce384a; color: white; }
+#commonTitleBar QPushButton[windowControl="true"]:hover { background: #303541; }
+#commonTitleBar QPushButton#closeWindowButton:hover { background: #ce384a; color: white; }
 
 QWidget#welcome {
   background: qradialgradient(cx:0.5, cy:0.35, radius:0.7, fx:0.5, fy:0.35,
@@ -456,7 +461,6 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   color: #eef2fc;
   font-size: 14px;
 }
-#recordSetup QLabel#title { color: #ffffff; font-size: 20px; font-weight: 600; }
 #settingsPanel QLabel#title { color: #ffffff; font-size: 16px; font-weight: 600; }
 #recordSetup QLabel#label, #settingsPanel QLabel#label { color: #bec8dc; }
 #recordSetup QLabel#formatHint, #recordSetup QLabel#keyHint { color: #aebad4; font-size: 13px; }
@@ -471,8 +475,8 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
 }
 #recordSetup QPushButton:hover, #appSettings QPushButton:hover { background: #373f54; }
 #recordSetup QPushButton:pressed, #appSettings QPushButton:pressed { background: #222839; }
-#recordSetup QPushButton#gear { min-height: 0; border-color: transparent; background: transparent; padding: 0; }
-#recordSetup QPushButton#gear:hover { background: #30394f; }
+#recordSetup > QPushButton#gear { min-height: 0; border-color: transparent; background: transparent; padding: 0; }
+#recordSetup > QPushButton#gear:hover { background: #30394f; }
 #recordSetup QPushButton#mode { font-size: 15px; border-radius: 9px; min-height: 42px; }
 #recordSetup QPushButton#mode:checked { color: white; background: #303f76; border-color: #748bff; }
 #recordSetup QPushButton#mode:checked:hover { background: #384984; }

@@ -1,8 +1,7 @@
 #pragma once
 
 #include "ClipboardPlatform.h"
-
-#include <QDialog>
+#include "CommonWindow.h"
 
 class ClipboardHistory;
 class QBoxLayout;
@@ -14,7 +13,7 @@ class QPlainTextEdit;
 class QPushButton;
 class ImagePreview;
 
-class ClipboardDialog final : public QDialog {
+class ClipboardDialog final : public CommonDialog {
   Q_OBJECT
  public:
   explicit ClipboardDialog(ClipboardHistory* history, bool popup = false);
@@ -59,5 +58,6 @@ class ClipboardDialog final : public QDialog {
   QPlainTextEdit* text_;
   ImagePreview* image_;
   QLabel *metadata_, *stamp_, *status_, *hint_, *message_, *emptyTitle_, *description_;
-  QPushButton *layoutButton_, *pause_, *clear_, *enable_, *expand_, *pin_, *ocr_, *more_, *paste_;
+  QPushButton *layoutButton_ = nullptr, *clear_ = nullptr;
+  QPushButton *pause_, *enable_, *expand_, *pin_, *ocr_, *more_, *paste_;
 };

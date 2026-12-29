@@ -577,6 +577,18 @@ class ClipboardTests final : public QObject {
     QVERIFY(dialog.findChild<QWidget*>("historyImage")->isVisible());
     snapshot(&dialog, "expanded");
     click("historyLayout");
+#ifndef Q_OS_MACOS
+    QTest::mouseDClick(dialog.titleBar(), Qt::LeftButton);
+    QTRY_VERIFY(dialog.isMaximized());
+    const auto maximized = dialog.size();
+    for (int i = 0; i < 2; ++i) {
+      click("historyLayout");
+      QVERIFY(dialog.isMaximized());
+      QCOMPARE(dialog.size(), maximized);
+    }
+    QTest::mouseDClick(dialog.titleBar(), Qt::LeftButton);
+    QTRY_VERIFY(!dialog.isMaximized());
+#endif
     const auto filters = dialog.findChildren<QPushButton*>("historyFilter");
     QCOMPARE(filters.size(), 5);
     filters.at(4)->click();

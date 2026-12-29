@@ -423,6 +423,7 @@ if(BUILD_TESTING)
     screenshotKeepsPlayerVisible screenshotHoverColors)
   add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
   add_test(NAME playback_settings COMMAND asterviewx_desktop_tests playbackSettings)
+  add_test(NAME window_frame COMMAND asterviewx_desktop_tests commonWindowFrame)
   if(TARGET asterviewx_file_index)
     add_test(NAME file_search_player COMMAND asterviewx_desktop_tests fileSearchIntegration)
     set_tests_properties(file_search_player PROPERTIES TIMEOUT 45 ENVIRONMENT
@@ -432,7 +433,7 @@ if(BUILD_TESTING)
     endif()
   endif()
   add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests ${clipboard_integration_tests})
-  set_tests_properties(screenshot_visibility scroll_output playback_settings clipboard_integration
+  set_tests_properties(screenshot_visibility scroll_output playback_settings clipboard_integration window_frame
     PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   if(QT_PACKAGE STREQUAL "Qt5")
@@ -448,7 +449,7 @@ if(BUILD_TESTING)
     set_tests_properties(menu_work_area PROPERTIES TIMEOUT 30
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests"
       ENVIRONMENT "QT_QPA_PLATFORM=${menu_platform};QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
-    set_property(TEST screenshot_visibility scroll_output playback_settings clipboard_integration
+    set_property(TEST screenshot_visibility scroll_output playback_settings clipboard_integration window_frame
       APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)
   endif()

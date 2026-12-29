@@ -3,7 +3,6 @@
 #include "AppToolTip.h"
 
 #include <QApplication>
-#include <QDialog>
 #include <QFile>
 #include <QIcon>
 #include <QSurfaceFormat>
@@ -11,7 +10,6 @@
 #ifdef Q_OS_WIN
 #include <QFontDatabase>
 #include <windows.h>
-#include <dwmapi.h>
 #endif
 #ifdef ASTER_X11
 #include <X11/Xlib.h>
@@ -85,18 +83,4 @@ void configureInterface() {
   QFile styles(QStringLiteral(":/player-icons/interface.qss"));
   if (styles.open(QIODevice::ReadOnly)) qApp->setStyleSheet(QString::fromUtf8(styles.readAll()));
   AppToolTip::install();
-}
-
-void styleSettingsTitleBar(QDialog* dialog) {
-#ifdef Q_OS_WIN
-  // Only the Windows platform plugin supplies real HWNDs. Forcing native
-  // widgets on an offscreen surface can also steal focus from a modal dialog.
-  if (QGuiApplication::platformName() != QStringLiteral("windows")) return;
-  // Older Windows SDKs lack the DWMWA_USE_IMMERSIVE_DARK_MODE constant.
-  constexpr auto darkMode = static_cast<DWMWINDOWATTRIBUTE>(20);
-  const BOOL enabled = TRUE;
-  DwmSetWindowAttribute(reinterpret_cast<HWND>(dialog->winId()), darkMode, &enabled, sizeof(enabled));
-#else
-  Q_UNUSED(dialog);
-#endif
 }

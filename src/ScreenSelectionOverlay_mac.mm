@@ -90,9 +90,8 @@ void setScreenRecordingOverlayClickThrough(WId windowId, bool enabled) {
   if (window && window.ignoresMouseEvents != enabled) window.ignoresMouseEvents = enabled;
 }
 
-// The recording setup is a transient dialog. It exposes only
-// the close traffic-light, so hide minimize and zoom after Qt creates the
-// native NSWindow (showEvent guarantees that lifecycle point).
+// Fixed-size dialogs expose only the close traffic light. The common frame
+// calls this after Qt creates the native NSWindow.
 void setMacWindowCloseOnly(WId windowId) {
   NSView* view = reinterpret_cast<NSView*>(windowId);
   NSWindow* window = view ? view.window : nil;

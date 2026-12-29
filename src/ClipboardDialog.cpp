@@ -2,7 +2,6 @@
 
 #include "AppItemView.h"
 #include "AppMenu.h"
-#include "AppStartup.h"
 #include "AppToolTip.h"
 #include "ClipboardHistory.h"
 #include "PinnedScreenshot.h"
@@ -216,15 +215,13 @@ class ImagePreview final : public QWidget {
 };
 
 ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
-    : QDialog(nullptr, popup ? Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint
-                             : Qt::Window | Qt::WindowTitleHint | Qt::WindowCloseButtonHint |
-                                   Qt::WindowMinimizeButtonHint),
+    : CommonDialog(popup ? Mode::QuickPopup : Mode::Window),
       history_(history), popup_(popup) {
   setObjectName("clipboardHistory");
   setWindowTitle(tr("Clipboard history") + QStringLiteral(" — AsterViewX"));
   setAttribute(Qt::WA_QuitOnClose, false);
   compact_ = !popup_ && QSettings().value("clipboard/compact", false).toBool();
-  QWidget* surface = this;
+  auto* root = contentLayout();
   if (popup_) {
     setProperty("quick", true);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -233,52 +230,13 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
     connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* window) {
       if (isVisible() && window != windowHandle()) dismissIfUnfocused();
     });
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(0, 0, 0, 0);
-    surface = new QFrame(this);
+    auto* surface = new QFrame(this);
     surface->setObjectName("quickPanel");
-    outer->addWidget(surface);
+    root->addWidget(surface);
+    root = new QVBoxLayout(surface);
   }
-  auto* root = new QVBoxLayout(surface);
   root->setContentsMargins(popup_ ? QMargins(7, 7, 7, 5) : QMargins(14, 12, 14, 12));
   root->setSpacing(popup_ ? 5 : 9);
-  auto* header = new QWidget;
-  auto* bar = new QHBoxLayout(header);
-  bar->setContentsMargins(0, 0, 0, 0);
-  bar->setSpacing(5);
-  auto* logo = new QLabel;
-  logo->setPixmap(icon("clipboard").pixmap(22, 22));
-  bar->addWidget(logo);
-  auto* title = new QLabel(tr("Clipboard history"));
-  title->setObjectName("historyTitle");
-  bar->addWidget(title, 1);
-  pause_ = action("historyPause", "pause", tr("Pause"), !popup_);
-  layoutButton_ = action("historyLayout", "columns", {});
-  clear_ = action("historyClear", "clear", tr("Clear unpinned history"));
-  auto* settings = action("historyPreferences", "record-settings", tr("Clipboard settings"));
-  if (!popup_) bar->addWidget(pause_);
-  bar->addWidget(layoutButton_);
-  bar->addWidget(clear_);
-  if (!popup_) bar->addWidget(settings);
-  root->addWidget(header);
-  header->setVisible(!popup_);
-  connect(settings, &QPushButton::clicked, this, &ClipboardDialog::settingsRequested);
-  connect(pause_, &QPushButton::clicked, this,
-          [this] { history_->setPaused(!history_->paused()); });
-  connect(clear_, &QPushButton::clicked, this, [this] {
-    if (QMessageBox::question(this, tr("Clear history"),
-                              tr("Delete all unpinned records? Pinned records and the system "
-                                 "clipboard will be kept."),
-                              QMessageBox::Yes | QMessageBox::No,
-                              QMessageBox::No) == QMessageBox::Yes)
-      history_->clearUnpinned();
-  });
-  connect(layoutButton_, &QPushButton::clicked, this, [this] {
-    compact_ = !compact_;
-    QSettings().setValue("clipboard/compact", compact_);
-    expand_->setChecked(false);
-    updateLayout();
-  });
 
   search_ = new QLineEdit;
   search_->setObjectName("historySearch");
@@ -287,15 +245,40 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
   search_->setAccessibleName(search_->placeholderText());
   search_->addAction(icon("search"), QLineEdit::LeadingPosition);
   search_->installEventFilter(this);
+  auto* bar = new QHBoxLayout;
+  bar->setSpacing(5);
+  bar->addWidget(search_, 1);
+  root->addLayout(bar);
+  auto* settings = action("historyPreferences", "record-settings", tr("Clipboard settings"));
+  connect(settings, &QPushButton::clicked, this, &ClipboardDialog::settingsRequested);
+  pause_ = action("historyPause", "pause", tr("Pause"), !popup_);
+  connect(pause_, &QPushButton::clicked, this,
+          [this] { history_->setPaused(!history_->paused()); });
   if (popup_) {
-    auto* top = new QHBoxLayout;
-    top->addWidget(search_, 1);
-    top->addWidget(settings, 0, Qt::AlignRight);
-    root->addLayout(top);
     settings->setFocusPolicy(Qt::NoFocus);
   } else {
-    root->addWidget(search_);
+    layoutButton_ = action("historyLayout", "columns", {});
+    clear_ = action("historyClear", "clear", tr("Clear unpinned history"));
+    bar->addWidget(pause_);
+    bar->addWidget(layoutButton_);
+    bar->addWidget(clear_);
+    connect(clear_, &QPushButton::clicked, this, [this] {
+      if (QMessageBox::question(this, tr("Clear history"),
+                                tr("Delete all unpinned records? Pinned records and the system "
+                                   "clipboard will be kept."),
+                                QMessageBox::Yes | QMessageBox::No,
+                                QMessageBox::No) == QMessageBox::Yes)
+        history_->clearUnpinned();
+    });
+    connect(layoutButton_, &QPushButton::clicked, this, [this] {
+      compact_ = !compact_;
+      QSettings().setValue("clipboard/compact", compact_);
+      expand_->setChecked(false);
+      updateLayout();
+    });
   }
+  if (!addTitleBarButton(settings)) bar->addWidget(settings, 0, Qt::AlignRight);
+
   tabs_ = new QWidget;
   tabs_->setObjectName("historyFilters");
   auto* tabs = new QHBoxLayout(tabs_);
@@ -460,10 +443,7 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
   });
   connect(new QShortcut(QKeySequence::Close, this), &QShortcut::activated, this,
           &ClipboardDialog::reject);
-  if (!popup_) {
-    updateLayout();
-    styleSettingsTitleBar(this);
-  }
+  if (!popup_) updateLayout();
 }
 
 void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> target) {
@@ -477,7 +457,7 @@ void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> ta
   filters_->button(All)->setChecked(true);
   expand_->setChecked(false);
   refresh(false);
-  if (!isVisible()) {
+  if (!isVisible() && !isMaximized()) {
     auto* screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen) screen = QGuiApplication::primaryScreen();
     if (screen) {
@@ -503,12 +483,9 @@ void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> ta
 #else
   constexpr bool nonActivatingPanel = false;
 #endif
-  showNormal();
   // Cocoa makes the panel key on show. Raising it also fronts the player.
-  if (!nonActivatingPanel) {
-    raise();
-    activateWindow();
-  }
+  if (nonActivatingPanel) show();
+  else showAndActivate();
   if (history_->options().enabled)
     search_->setFocus();
   else
@@ -517,12 +494,12 @@ void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> ta
 
 void ClipboardDialog::reject() {
   auto restore = std::move(restoreFocus_);
-  QDialog::reject();
+  CommonDialog::reject();
   if (restore) restore();
 }
 
 void ClipboardDialog::hideEvent(QHideEvent* event) {
-  QDialog::hideEvent(event);
+  CommonDialog::hideEvent(event);
   target_.reset();
   restoreFocus_ = {};
   if (popup_) AppToolTip::hideText();
@@ -537,7 +514,7 @@ void ClipboardDialog::hideEvent(QHideEvent* event) {
 }
 
 void ClipboardDialog::changeEvent(QEvent* event) {
-  QDialog::changeEvent(event);
+  CommonDialog::changeEvent(event);
   if (event->type() == QEvent::ActivationChange && (target_ || popup_) && !isActiveWindow()) {
     target_.reset();
     restoreFocus_ = {};
@@ -569,6 +546,8 @@ void ClipboardDialog::updateLayout() {
   updatePreview();
   const auto center = frameGeometry().center();
   setMinimumSize(compact_ ? 426 : 670, 375);
+  // Changing the presentation must not resize a maximized native window.
+  if (isMaximized()) return;
   resize(compact_ ? 456 : 802, isVisible() ? height() : 522);
   if (isVisible()) {
     auto* display = QGuiApplication::screenAt(center);
@@ -594,7 +573,6 @@ void ClipboardDialog::refresh(bool keepSelection) {
   pause_->setIcon(icon(paused ? "play" : "pause"));
   search_->setVisible(enabled);
   tabs_->setVisible(enabled && !popup_);
-  clear_->setVisible(enabled);
   message_->hide();
   const auto query = search_->text().trimmed();
   const int filter = filters_->checkedId();
@@ -644,7 +622,11 @@ void ClipboardDialog::refresh(bool keepSelection) {
       item->setData(Symbol, icon(e.kind() == Kind::Files ? "folder" : "shot-text"));
     }
   }
-  clear_->setEnabled(unpinned);
+  if (!popup_) {
+    layoutButton_->setVisible(enabled);
+    clear_->setVisible(enabled);
+    clear_->setEnabled(unpinned);
+  }
   const bool empty = list_->count() == 0;
   panel_->setVisible(!empty);
   empty_->setVisible(empty);
@@ -831,5 +813,5 @@ bool ClipboardDialog::eventFilter(QObject* watched, QEvent* event) {
       }
     }
   }
-  return QDialog::eventFilter(watched, event);
+  return CommonDialog::eventFilter(watched, event);
 }

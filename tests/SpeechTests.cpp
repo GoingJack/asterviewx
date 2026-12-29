@@ -15,12 +15,14 @@
 #include <QFile>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -210,6 +212,31 @@ class SpeechTests final : public QObject {
     auto* video = window.findChild<SpeechDialog*>();
     QVERIFY(video && video->source() == "another.mp4");
     video->close();
+  }
+
+  void closeEditedTranscript() {
+    SpeechDialog dialog({});
+    dialog.show();
+    dialog.appendSegment(100, 200, "Original");
+    dialog.table_->item(0, 1)->setText("Edited");
+    QVERIFY(dialog.edited_);
+    auto* close = dialog.titleBar()->findChild<QPushButton*>("closeWindowButton");
+#ifndef Q_OS_MACOS
+    QVERIFY(close);
+#endif
+    for (const auto answer : {QMessageBox::Cancel, QMessageBox::Discard}) {
+      bool asked = false;
+      QTimer::singleShot(0, &dialog, [&] {
+        auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!question) return;
+        asked = true;
+        question->button(answer)->click();
+      });
+      if (close) close->click();
+      else dialog.close();
+      QVERIFY(asked);
+      QCOMPARE(dialog.isVisible(), answer == QMessageBox::Cancel);
+    }
   }
 
   void sortedTranscript() {

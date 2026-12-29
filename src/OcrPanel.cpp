@@ -1,7 +1,7 @@
 #include "OcrPanel.h"
 
 #include "AppMenu.h"
-#include "AppStartup.h"
+#include "CommonWindow.h"
 #include "MediaFiles.h"
 #include "OcrJob.h"
 #include "OcrOverlay.h"
@@ -9,7 +9,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDialog>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGraphicsView>
@@ -420,12 +419,13 @@ void OcrPanel::saveText(QWidget* parent, const QString& text) {
 
 void OcrPanel::editCopy() {
   // Keep corrections separate from the scan so offsets always refer to the original image.
-  QDialog dialog(this);
+  CommonDialog dialog(CommonDialog::Mode::Resizable, this);
   dialog.setObjectName("ocrEditor");
   dialog.setWindowTitle(tr("Edit a copy"));
   dialog.resize(540, 400);
-  styleSettingsTitleBar(&dialog);
-  auto* body = new QVBoxLayout(&dialog);
+  auto* body = dialog.contentLayout();
+  body->setContentsMargins(12, 12, 12, 12);
+  body->setSpacing(10);
   auto* editor = new QPlainTextEdit(text_->toPlainText(), &dialog);
   body->addWidget(editor);
   auto* actions = new QHBoxLayout;

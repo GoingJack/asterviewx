@@ -3,7 +3,6 @@
 #include "AppItemView.h"
 #include "AppMenu.h"
 #include "AppSettings.h"
-#include "AppStartup.h"
 #include "PlaylistModel.h"
 
 #include <QAbstractTableModel>
@@ -30,6 +29,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QTableView>
 #include <QTextLayout>
 #include <QUrl>
@@ -264,22 +264,20 @@ class FileResults final : public QAbstractTableModel {
 };
 
 FileSearchDialog::FileSearchDialog(QString cacheDirectory)
-    : engine_(nullptr, std::move(cacheDirectory)) {
+    : CommonDialog(Mode::Window), engine_(nullptr, std::move(cacheDirectory)) {
   const QSettings settings;
   persist_ = settings.value("fileSearch/persist", true).toBool();
   if (persist_) folder_ = settings.value("fileSearch/folder").toString();
   volume_ = settings.value("fileSearch/volume", false).toBool();
   setObjectName("fileSearch");
   setWindowTitle(tr("File search — AsterViewX"));
-  setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowCloseButtonHint |
-                 Qt::WindowMinMaxButtonsHint | Qt::WindowSystemMenuHint);
   setMinimumSize(680, 390);
   auto size = QSize(930, 617);
   if (auto* screen = QGuiApplication::primaryScreen())
     size = size.boundedTo(screen->availableGeometry().size() - QSize(30, 50));
   resize(size);
 
-  auto* outer = new QVBoxLayout(this);
+  auto* outer = contentLayout();
   outer->setContentsMargins(0, 0, 0, 0);
   outer->setSpacing(0);
   auto* tools = new QHBoxLayout;
@@ -480,25 +478,30 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
           &FileSearchDialog::rebuild);
   connect(new QShortcut(QKeySequence::Close, this), &QShortcut::activated, this,
           &FileSearchDialog::reject);
-  styleSettingsTitleBar(this);
   updateResults();
 }
 
 void FileSearchDialog::present() {
-  release_.stop();
-  engine_.setActive(true);
+  showAndActivate();
   if (!engine_.isRunning()) startSearch();
-  if (isMinimized()) showNormal();
-  show();
-  raise();
-  activateWindow();
   search_->setFocus();
   search_->selectAll();
 }
 
+void FileSearchDialog::showEvent(QShowEvent* event) {
+  CommonDialog::showEvent(event);
+  // Restoring from the taskbar bypasses present(). Resume a released
+  // index, but leave a search the user stopped alone.
+  release_.stop();
+  engine_.setActive(true);
+  if (resumeOnShow_ && !engine_.isRunning()) startSearch();
+  resumeOnShow_ = false;
+}
+
 void FileSearchDialog::hideEvent(QHideEvent* event) {
-  QDialog::hideEvent(event);
+  CommonDialog::hideEvent(event);
   returnTimer_.stop();
+  resumeOnShow_ = engine_.isRunning();
   engine_.setActive(false);
   release_.start();
 }
@@ -761,7 +764,7 @@ bool FileSearchDialog::eventFilter(QObject* obj, QEvent* event) {
       return true;
     }
   }
-  return QDialog::eventFilter(obj, event);
+  return CommonDialog::eventFilter(obj, event);
 }
 
 QString FileSearchDialog::selectedPath() const {

@@ -261,6 +261,8 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 
 可在下面的倍速测试命令中追加界面用例名。这些用例均使用临时配置。
 
+- `commonWindowFrame` 对比主窗口与文件搜索、剪贴板历史、转写、应用设置和录屏窗口的标题栏及按钮，检查全屏切换、双击还原和关闭行为。CTest 的 `window_frame` 使用离屏插件。用 Windows 原生插件运行同一用例，还会检查边角缩放、最大化工作区和关闭后重新打开的还原尺寸。
+- `fileSearchIntegration` 在临时文件夹内检查文件搜索入口、最小化后还原、继续筛选和按回车打开结果。设置 `ASTERVIEWX_TEST_UI` 可导出 `file-search.png`。
 - `minimumWindowSize` 覆盖主窗口收起、展开、再次收起侧栏，Windows 下检查实际的 `WM_GETMINMAXINFO` 并尝试将原生窗口缩到 120 × 80，再验证四边及四角的拖动命中区域。可设置 `QT_SCALE_FACTOR` 验证不同缩放倍率。
 - `singleInstance` 启动独立进程唤起最小化和隐藏的窗口，转发带空格的中文路径，并发启动四次检查请求是否各送达一次。`concurrentLaunch` 让四个进程同时首次启动，检查只有一个主实例，并验证异常退出后可重新获取锁。使用临时目录隔离测试和正式应用。
 - `independentImages`、`previewMenus`、`independentVideos` 验证工具栏快捷键、列表和文件夹右键菜单、同一张图同时打开十个窗口、同一视频同时播放、静音与进度隔离、关闭和资源回收。视频测试需要 `ASTERVIEWX_TEST_MEDIA`。

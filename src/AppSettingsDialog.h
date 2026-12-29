@@ -1,8 +1,7 @@
 #pragma once
 
 #include "AppSettings.h"
-
-#include <QDialog>
+#include "CommonWindow.h"
 
 class QButtonGroup;
 class QCheckBox;
@@ -13,7 +12,7 @@ class QSpinBox;
 class QTabBar;
 class ShortcutEdit;
 
-class AppSettingsDialog final : public QDialog {
+class AppSettingsDialog final : public CommonDialog {
   Q_OBJECT
 
  public:
@@ -23,11 +22,7 @@ class AppSettingsDialog final : public QDialog {
 
 #ifdef Q_OS_WIN
  protected:
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-  bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
-#else
-  bool nativeEvent(const QByteArray& eventType, void* message, long* result) override;
-#endif
+  bool nativeEvent(const QByteArray& type, void* message, WindowEventResult* result) override;
 #endif
 
  private:

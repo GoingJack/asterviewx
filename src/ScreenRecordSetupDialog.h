@@ -1,27 +1,22 @@
 #pragma once
 
+#include "CommonWindow.h"
 #include "ScreenRecordOptions.h"
-
-#include <QDialog>
 
 class QButtonGroup;
 class QFrame;
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QShowEvent;
 class ScreenRecordRadioButton;
 class ScreenRecordCheckBox;
 
-class ScreenRecordSetupDialog final : public QDialog {
+class ScreenRecordSetupDialog final : public CommonDialog {
   Q_OBJECT
 
  public:
   explicit ScreenRecordSetupDialog(QWidget* parent = nullptr);
   ScreenRecordOptions options() const;
-
- protected:
-  void showEvent(QShowEvent* event) override;
 
  signals:
   void recordingConfigured(const ScreenRecordOptions& options);

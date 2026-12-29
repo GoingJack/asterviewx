@@ -1,7 +1,6 @@
 #include "SpeechDialog.h"
 
 #include "AppItemView.h"
-#include "AppStartup.h"
 #include "MediaFiles.h"
 #include "PlaylistModel.h"
 #include "SpeechAudio.h"
@@ -67,15 +66,13 @@ QString SpeechDialog::audioPatterns() { return "*." + audioExtensions.join(" *."
 
 QString SpeechDialog::actionText() { return tr("Transcribe audio or video…"); }
 
-SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(parent) {
+SpeechDialog::SpeechDialog(const QString& path, QWidget* parent)
+    : CommonDialog(Mode::Window, parent) {
   setObjectName("speechDialog");
   setWindowTitle(tr("Offline transcription"));
-  setWindowFlag(Qt::WindowContextHelpButtonHint, false);
-  setWindowFlag(Qt::WindowMaximizeButtonHint, true);
   setAcceptDrops(true);
   resize(720, 510);
-  styleSettingsTitleBar(this);
-  auto* layout = new QVBoxLayout(this);
+  auto* layout = contentLayout();
   layout->setContentsMargins(20, 18, 20, 18);
   layout->setSpacing(12);
   auto* file = new QHBoxLayout;
@@ -222,11 +219,11 @@ SpeechDialog::~SpeechDialog() {
 }
 
 void SpeechDialog::resizeEvent(QResizeEvent* event) {
-  QDialog::resizeEvent(event);
+  CommonDialog::resizeEvent(event);
   if (!options_) return;
   const int needed = options_->itemAt(0)->minimumSize().width() +
                      options_->itemAt(1)->minimumSize().width() + options_->spacing();
-  const auto margins = layout()->contentsMargins();
+  const auto margins = contentLayout()->contentsMargins();
   options_->setDirection(width() - margins.left() - margins.right() >= needed + 20
                              ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
 }
@@ -246,7 +243,7 @@ void SpeechDialog::reject() {
   if (!canReplace()) return;
   if (probeCancel_) *probeCancel_ = true;
   if (job_) job_->cancel();
-  QDialog::reject();
+  CommonDialog::reject();
 }
 
 bool SpeechDialog::canReplace() {

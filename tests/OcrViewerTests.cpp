@@ -1,4 +1,5 @@
 #include "AppStartup.h"
+#include "CommonWindow.h"
 #include "ImageViewerWindow.h"
 #include "MediaFiles.h"
 #include "OcrJob.h"
@@ -384,9 +385,12 @@ class OcrViewerTests final : public QObject {
       QCOMPARE(QApplication::clipboard()->text(), QString("9374"));
     }
     const auto path = dir_.filePath("OCR 校对副本.txt");
-    QTimer::singleShot(80, &viewer, [path] {
+    bool framed = false;
+    QTimer::singleShot(80, &viewer, [path, &framed] {
       auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       if (!dialog) return;
+      auto* copy = qobject_cast<CommonDialog*>(dialog);
+      framed = copy && copy->titleBar() && copy->minimumSize() != copy->maximumSize();
       auto* editor = dialog->findChild<QPlainTextEdit*>();
       if (!editor) return dialog->reject();
       QTest::keySequence(editor, QKeySequence::SelectAll);
@@ -397,6 +401,7 @@ class OcrViewerTests final : public QObject {
       dialog->reject();
     });
     viewer.findChild<QPushButton*>("ocrEdit")->click();
+    QVERIFY(framed);
     QFile saved(path);
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QCOMPARE(saved.readAll(), QStringLiteral("9374\n校对完成").toUtf8());

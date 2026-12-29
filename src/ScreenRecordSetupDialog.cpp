@@ -1,5 +1,4 @@
 #include "ScreenRecordSetupDialog.h"
-#include "AppStartup.h"
 #include "ScreenRecordRadioButton.h"
 #include "ScreenRecordCheckBox.h"
 
@@ -16,7 +15,6 @@
 #include <QFileDialog>
 #include <QScreen>
 #include <QGuiApplication>
-#include <QShowEvent>
 #include <QStyleOptionFrame>
 #include <QStylePainter>
 #include <QVBoxLayout>
@@ -56,40 +54,25 @@ QPushButton* optionButton(const QString& text, QWidget* parent) {
 }
 }  // namespace
 
-#ifdef Q_OS_MACOS
-void setMacWindowCloseOnly(WId windowId);
-#endif
-
-ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(parent) {
-  setWindowTitle(tr("Record screen"));
+ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent)
+    : CommonDialog(Mode::Fixed, parent) {
+  setWindowTitle(tr("Screen recording"));
   setModal(true);
-  setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-  setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint |
-                 Qt::WindowCloseButtonHint);
   setObjectName("recordSetup");
 
-  auto* root = new QVBoxLayout(this);
+  auto* root = contentLayout();
   root->setContentsMargins(24, 18, 24, 22);
-  root->setSizeConstraint(QLayout::SetFixedSize);
   root->setSpacing(14);
   // Keep the same usable width when sound controls disappear in GIF mode.
   root->addStrut(424);
-  auto* titleRow = new QHBoxLayout;
-  auto* title = new QLabel(tr("Screen recording"), this);
-  title->setObjectName("title");
-  titleRow->addWidget(title);
-  titleRow->addStretch();
   settings_ = new QPushButton(this);
   settings_->setObjectName("gear");
   settings_->setIcon(QIcon(":/player-icons/record-settings.svg"));
   settings_->setIconSize(QSize(20, 20));
-  settings_->setFixedSize(34, 34);
   settings_->setAutoDefault(false);
   settings_->setCursor(Qt::PointingHandCursor);
   settings_->setAccessibleName(tr("Recording settings"));
   settings_->setToolTip(tr("Recording settings"));
-  titleRow->addWidget(settings_);
-  root->addLayout(titleRow);
 
   auto* modes = new QHBoxLayout;
   modes->setSpacing(12);
@@ -105,6 +88,10 @@ ScreenRecordSetupDialog::ScreenRecordSetupDialog(QWidget* parent) : QDialog(pare
   modeGroup->addButton(fullScreen_);
   modes->addWidget(area_);
   modes->addWidget(fullScreen_);
+  if (!addTitleBarButton(settings_)) {
+    settings_->setFixedSize(34, 34);
+    modes->addWidget(settings_);
+  }
   root->addLayout(modes);
 
   const auto fieldLabel = [](const QString& text, QWidget* parent) {
@@ -280,14 +267,6 @@ ScreenRecordOptions ScreenRecordSetupDialog::options() const {
   result.microphone = !result.gif() && microphone_->isChecked();
   result.outputDirectory = QDir::fromNativeSeparators(directory_->text().trimmed());
   return result;
-}
-
-void ScreenRecordSetupDialog::showEvent(QShowEvent* event) {
-  QDialog::showEvent(event);
-  styleSettingsTitleBar(this);
-#ifdef Q_OS_MACOS
-  setMacWindowCloseOnly(winId());
-#endif
 }
 
 void ScreenRecordSetupDialog::showSettings() {

@@ -10,6 +10,9 @@
 #endif
 #include "ClipboardDialog.h"
 #include "ClipboardHistory.h"
+#ifdef ASTER_SPEECH
+#include "SpeechDialog.h"
+#endif
 #include "TestCapture.h"
 #include <QSystemTrayIcon>
 #include "MediaFiles.h"
@@ -266,6 +269,124 @@ class DesktopTests final : public QObject {
     settings.setValue("player/volume", 0);
   }
 
+  void commonWindowFrame() {
+    MainWindow player;
+    player.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&player));
+    auto* bar = player.titleBar();
+    QVERIFY(bar);
+#ifndef Q_OS_MACOS
+    auto* referenceClose = bar->findChild<QPushButton*>("closeWindowButton");
+    QVERIFY(referenceClose && referenceClose->isVisible());
+    player.showFullScreen();
+    QTRY_VERIFY(bar->isHidden());
+    player.showNormal();
+    QTRY_VERIFY(bar->isVisible());
+    QTest::mouseDClick(bar, Qt::LeftButton);
+    QTRY_VERIFY(player.isMaximized());
+    QTest::mouseDClick(bar, Qt::LeftButton);
+    QTRY_VERIFY(!player.isMaximized());
+#endif
+    ClipboardDialog history(player.history_);
+    ClipboardDialog popup(player.history_, true);
+    QVERIFY(!popup.titleBar());
+    QCOMPARE(popup.windowType(), Qt::Tool);
+    AppSettingsDialog settings(player.settings_, true, &player);
+    ScreenRecordSetupDialog recording(&player);
+    QList<CommonDialog*> dialogs{&history, &settings, &recording};
+#ifdef ASTER_FILE_SEARCH
+    FileSearchDialog search(profile_.filePath("frame-index"));
+    dialogs.append(&search);  // show() alone never starts disk indexing.
+#endif
+#ifdef ASTER_SPEECH
+    SpeechDialog speech({}, &player);
+    dialogs.append(&speech);
+#endif
+    for (auto* dialog : dialogs) {
+      const bool fixed = dialog == &settings || dialog == &recording;
+      dialog->show();
+      QVERIFY(QTest::qWaitForWindowExposed(dialog));
+      auto* title = dialog->titleBar();
+      QVERIFY(title);
+      QCOMPARE(dialog->minimumSize() == dialog->maximumSize(), fixed);
+      QCOMPARE(title->isVisible(), bar->isVisible());
+#ifdef Q_OS_MACOS
+      QVERIFY(title->isHidden());
+      QVERIFY(!dialog->windowFlags().testFlag(Qt::FramelessWindowHint));
+      dialog->close();
+#else
+      QVERIFY2(dialog->windowFlags().testFlag(Qt::FramelessWindowHint),
+               qPrintable(dialog->objectName()));
+      QCOMPARE(title->height(), bar->height());
+      QCOMPARE(title->width(), dialog->width());
+      const auto* label = title->findChild<QLabel*>("commonTitleLabel");
+      const auto* reference = bar->findChild<QLabel*>("commonTitleLabel");
+      QVERIFY(label && reference);
+      QCOMPARE(label->font().pixelSize(), reference->font().pixelSize());
+      QCOMPARE(label->text(), dialog->windowTitle());
+      auto* close = title->findChild<QPushButton*>("closeWindowButton");
+      QVERIFY(close && !close->autoDefault() && !close->isDefault());
+      QCOMPARE(close->size(), referenceClose->size());
+      auto controls = title->findChildren<QPushButton*>("windowButton");
+      QCOMPARE(controls.size(), fixed ? 0 : 2);
+      for (auto* button : controls) {
+        QCOMPARE(button->focusPolicy(), Qt::NoFocus);
+        QVERIFY(!button->autoDefault() && !button->isDefault());
+      }
+#ifdef Q_OS_WIN
+      if (QGuiApplication::platformName() == "windows") {
+        auto hwnd = reinterpret_cast<HWND>(dialog->winId());
+        const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        QCOMPARE(bool(style & WS_THICKFRAME), !fixed);
+        QCOMPARE(bool(style & WS_MAXIMIZEBOX), !fixed);
+        QCOMPARE(bool(style & WS_MINIMIZEBOX), !fixed);
+        POINT point{1, 1};
+        QVERIFY(ClientToScreen(hwnd, &point));
+        const auto hit = SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y));
+        QCOMPARE(int(hit), fixed ? HTCLIENT : HTTOPLEFT);
+      }
+#endif
+      const auto normalSize = dialog->size();
+      QTest::mouseDClick(title, Qt::LeftButton);
+      QTRY_COMPARE(dialog->isMaximized(), !fixed);
+      if (!fixed) {
+#ifdef Q_OS_WIN
+        if (QGuiApplication::platformName() == "windows") {
+          const auto hwnd = reinterpret_cast<HWND>(dialog->winId());
+          MONITORINFO info{sizeof(MONITORINFO)};
+          QVERIFY(GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info));
+          RECT client{};
+          POINT origin{};
+          QVERIFY(GetClientRect(hwnd, &client) && ClientToScreen(hwnd, &origin));
+          OffsetRect(&client, origin.x, origin.y);
+          QVERIFY(EqualRect(&client, &info.rcWork));
+          // Qt can recreate an HWND on close. A reusable dialog must keep
+          // both the full work area and its previous restore dimensions.
+          const auto maximizedSize = dialog->size();
+          dialog->close();
+          QVERIFY(!dialog->isVisible());
+          dialog->showAndActivate();
+          QVERIFY(QTest::qWaitForWindowExposed(dialog));
+          QTRY_VERIFY(dialog->isMaximized());
+          QTRY_COMPARE(dialog->size(), maximizedSize);
+        }
+#endif
+        auto* maximize = controls.last();
+        QCOMPARE(maximize->accessibleName(), CommonWindow::tr("Restore"));
+        maximize->click();
+        QTRY_VERIFY(!dialog->isMaximized());
+        QTRY_COMPARE(dialog->size(), normalSize);
+        QCOMPARE(maximize->accessibleName(), CommonWindow::tr("Maximize"));
+      }
+      QSignalSpy rejected(dialog, &QDialog::rejected);
+      close->click();
+      QCOMPARE(rejected.count(), 1);
+#endif
+      QVERIFY(!dialog->isVisible());
+      QVERIFY(player.isVisible() && !player.isMaximized());
+    }
+  }
+
 #ifdef ASTER_FILE_SEARCH
   void fileSearchIntegration() {
     QSettings().setValue("fileSearch/persist", false);
@@ -293,6 +414,30 @@ class DesktopTests final : public QObject {
     auto* table = search->findChild<QTableView*>("fileResults");
     QVERIFY(table && input);
     QTRY_COMPARE(table->model()->rowCount(), 1);
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty())
+      QVERIFY(search->grab().save(QDir(screenshots).filePath("file-search.png")));
+#ifndef Q_OS_MACOS
+    const auto controls = search->titleBar()->findChildren<QPushButton*>("windowButton");
+    QCOMPARE(controls.size(), 2);
+    search->resize(search->minimumSize());
+    QTRY_COMPARE(search->size(), search->minimumSize());
+    controls.last()->click();
+    QTRY_VERIFY(search->isMaximized());
+    controls.first()->click();
+    QTRY_VERIFY(search->isMinimized());
+    search->setWindowState(search->windowState() & ~Qt::WindowMinimized);
+    QTRY_VERIFY(!search->isMinimized());
+    QTRY_VERIFY(search->isMaximized());
+    controls.last()->click();
+    QTRY_VERIFY(!search->isMaximized());
+    QTRY_COMPARE(search->size(), search->minimumSize());
+    input->setText("no-such-file");
+    QTRY_COMPARE(table->model()->rowCount(), 0);
+    input->clear();
+    QTRY_COMPARE(table->model()->rowCount(), 1);
+    QTRY_COMPARE(table->model()->index(0, 0).data().toString(), QFileInfo(path).fileName());
+#endif
     QTest::keyClick(input, Qt::Key_Escape);
     QTRY_VERIFY(!search->isVisible());
     window.activateWindow();
@@ -1196,7 +1341,11 @@ class DesktopTests final : public QObject {
     QVERIFY(shot && record && close && message && save && reset);
     QVERIFY(close->isChecked());
     QVERIFY(!message->isVisible());
-    QVERIFY(dialog.width() <= 600 && dialog.height() <= 500);
+    // The title bar and the tab strip are now part of the client area.
+    // Keep the page compact and all actions reachable on this screen.
+    QVERIFY(dialog.width() <= 600 && general->height() <= 500);
+    const auto workArea = dialog.windowHandle()->screen()->availableGeometry();
+    QVERIFY(dialog.frameGeometry().height() <= workArea.height());
     QCOMPARE(shot->width(), record->width());
     QVERIFY(!shot->geometry().intersects(record->geometry()));
     if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
@@ -1217,9 +1366,12 @@ class DesktopTests final : public QObject {
     auto* choose = record->findChild<QAction*>("chooseKeys");
     QVERIFY(choose);
     bool picked = false;
+    bool framed = false;
     QTimer::singleShot(100, &dialog, [&] {
       auto* popup = qobject_cast<QDialog*>(QApplication::activeModalWidget());
       if (!popup || popup == &dialog) return;
+      auto* chooser = qobject_cast<CommonDialog*>(popup);
+      framed = chooser && chooser->titleBar() && chooser->minimumSize() == chooser->maximumSize();
       if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
         popup->grab().save(images.filePath("choose-keys.png"));
       for (auto* button : popup->findChildren<QPushButton*>()) {
@@ -1232,6 +1384,7 @@ class DesktopTests final : public QObject {
       popup->reject();
     });
     choose->trigger();
+    QVERIFY(framed);
     QVERIFY(picked);
     QCOMPARE(record->text(), QKeySequence("Ctrl+Shift+F7").toString(QKeySequence::NativeText));
     QVERIFY(!message->isVisible());

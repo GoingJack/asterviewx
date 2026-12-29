@@ -1,8 +1,7 @@
 #pragma once
 
+#include "CommonWindow.h"
 #include "Engine.h"
-
-#include <QDialog>
 
 class FileResults;
 class QButtonGroup;
@@ -10,9 +9,10 @@ class QHideEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QShowEvent;
 class QTableView;
 
-class FileSearchDialog final : public QDialog {
+class FileSearchDialog final : public CommonDialog {
   Q_OBJECT
  public:
   explicit FileSearchDialog(QString cacheDirectory = FileSearch::Cache::defaultDirectory());
@@ -24,6 +24,7 @@ class FileSearchDialog final : public QDialog {
 
  protected:
   bool eventFilter(QObject* object, QEvent* event) override;
+  void showEvent(QShowEvent* event) override;
   void hideEvent(QHideEvent* event) override;
 
  private:
@@ -48,6 +49,7 @@ class FileSearchDialog final : public QDialog {
   QString folder_;
   bool persist_ = true;
   bool volume_ = false;
+  bool resumeOnShow_ = false;
   bool resetSelection_ = false;
   bool explicitSelection_ = false;
   bool pending_ = false;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QDialog>
+#include "CommonWindow.h"
 
 #include <atomic>
 #include <memory>
@@ -14,7 +14,7 @@ class QPushButton;
 class QTableWidget;
 class SpeechJob;
 
-class SpeechDialog final : public QDialog {
+class SpeechDialog final : public CommonDialog {
   Q_OBJECT
 
  public:

@@ -1,6 +1,5 @@
 #include "AppSettingsDialog.h"
 
-#include "AppStartup.h"
 #include "GlobalShortcut.h"
 #include "ScreenRecordCheckBox.h"
 
@@ -247,15 +246,12 @@ void ShortcutEdit::recoverShortcut(const QKeySequence& chord, const AppSettings*
 // A system-wide shortcut owned by another app may never reach a key event
 // handler. Let users check it without triggering the other app or using hooks.
 void ShortcutEdit::chooseKeys() {
-  QDialog popup(this);
+  CommonDialog popup(CommonDialog::Mode::Fixed, this);
   popup.setWindowTitle(AppSettingsDialog::tr("Choose shortcut"));
   popup.setObjectName("appSettings");
-  popup.setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::CustomizeWindowHint |
-                       Qt::WindowCloseButtonHint);
-  auto* layout = new QVBoxLayout(&popup);
+  auto* layout = popup.contentLayout();
   layout->setContentsMargins(18, 16, 18, 18);
   layout->setSpacing(9);
-  layout->setSizeConstraint(QLayout::SetFixedSize);
   layout->addWidget(new QLabel(AppSettingsDialog::tr("Select modifiers, then click a key."), &popup));
   int current = 0;
   if (!sequence_.isEmpty()) {
@@ -319,20 +315,16 @@ void ShortcutEdit::chooseKeys() {
     row->addStretch();
     layout->addLayout(row);
   }
-  styleSettingsTitleBar(&popup);
   popup.exec();
 }
 
 AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, QWidget* parent)
-    : QDialog(parent), settings_(settings) {
+    : CommonDialog(Mode::Fixed, parent), settings_(settings) {
   setWindowTitle(tr("Application settings"));
   setObjectName("appSettings");
-  setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::CustomizeWindowHint |
-                 Qt::WindowCloseButtonHint);
-  auto* layout = new QVBoxLayout(this);
+  auto* layout = contentLayout();
   layout->setContentsMargins(24, 10, 24, 12);
   layout->setSpacing(8);
-  layout->setSizeConstraint(QLayout::SetFixedSize);
   layout->addStrut(484);
   tabs_ = new QTabBar(this);
   tabs_->setObjectName("settingsTabs");
@@ -643,7 +635,6 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
           [this] { captureRegisteredKey(settings_->values().recording); });
   connect(settings_, &AppSettings::clipboardRequested, this,
           [this] { captureRegisteredKey(settings_->values().clipboardKey); });
-  styleSettingsTitleBar(this);
 }
 
 void AppSettingsDialog::showClipboardSettings() {
@@ -652,11 +643,7 @@ void AppSettingsDialog::showClipboardSettings() {
 }
 
 #ifdef Q_OS_WIN
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, qintptr* result) {
-#else
-bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, long* result) {
-#endif
+bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, WindowEventResult* result) {
   // A registered hotkey can consume WM_KEYDOWN. Windows still sends the
   // release to the foreground dialog, but Qt drops the unpaired key-up.
   const auto* msg = static_cast<MSG*>(message);
@@ -668,7 +655,7 @@ bool AppSettingsDialog::nativeEvent(const QByteArray& type, void* message, long*
       }
     }
   }
-  return QDialog::nativeEvent(type, message, result);
+  return CommonDialog::nativeEvent(type, message, result);
 }
 #endif
 

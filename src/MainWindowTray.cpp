@@ -158,8 +158,5 @@ void MainWindow::showPlayer() {
   }
   if (quitting_ || screenshotStarting_ || (screenSelectionOverlay_ && !screenRecorder_.isActive()))
     return;
-  setWindowState(windowState() & ~Qt::WindowMinimized);
-  show();
-  raise();
-  activateWindow();
+  showAndActivate();
 }
