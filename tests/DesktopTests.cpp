@@ -2034,6 +2034,36 @@ class DesktopTests final : public QObject {
     QTest::keyClick(&overlay, Qt::Key_Escape);
   }
 
+  void screenshotToolbarDuringSelection() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size(), QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    ScreenSelectionOverlay overlay;
+    overlay.beginScreenshot(screen, surface, false);
+    auto* bar = overlay.findChild<ScreenshotToolbar*>();
+    QVERIFY(bar && !bar->isVisible());
+    struct Drag { QPoint start, end; QRect expected; };
+    const Drag gestures[] = {
+        {{50, 50}, {249, 149}, {50, 50, 200, 100}},    // New selection
+        {{249, 100}, {279, 100}, {50, 50, 230, 100}},  // Edge
+        {{279, 149}, {299, 189}, {50, 50, 250, 140}},  // Corner
+        {{420, 260}, {340, 180}, {340, 180, 81, 81}},  // Select again in reverse
+    };
+    for (const auto& [start, end, expected] : gestures) {
+      QTest::mousePress(&overlay, Qt::LeftButton, {}, start);
+      QVERIFY(!bar->isVisible());
+      QMouseEvent move(QEvent::MouseMove, QPointF(end), QPointF(overlay.mapToGlobal(end)),
+                       Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+      QCoreApplication::sendEvent(&overlay, &move);
+      QCOMPARE(overlay.selection(), expected);
+      QVERIFY(!bar->isVisible());
+      QTest::mouseRelease(&overlay, Qt::LeftButton, {}, end);
+      QVERIFY(bar->isVisible());
+      QCOMPARE(overlay.selection(), expected);
+    }
+  }
+
   void screenshotSelection() {
     auto* screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);

@@ -173,7 +173,6 @@ void ScreenSelectionOverlay::layoutReview() {
   sizeLabel_->adjustSize();
   sizeLabel_->move((width() - sizeLabel_->width()) / 2, 8);
   sizeLabel_->show();
-  screenshotTools_->place(selection_);
 }
 
 void ScreenSelectionOverlay::panReview() {

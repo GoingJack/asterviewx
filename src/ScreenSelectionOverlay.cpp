@@ -706,6 +706,7 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
     selecting_ = true;
     if (pendingRect_.isEmpty() && !reviewScroll_) updateSelection({});
   }
+  if (screenshot) updateToolbar();
   grabMouse();
   event->accept();
 }
@@ -812,10 +813,12 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
   }
   dragMode_ = DragMode::None;
   const int minimum = mode_ == Mode::Screenshot ? 1 : 92;
-  if (selection_.width() < minimum || selection_.height() < minimum)
+  if (selection_.width() < minimum || selection_.height() < minimum) {
     updateSelection({});
-  else
+  } else {
+    if (mode_ == Mode::Screenshot) updateToolbar();
     mouseMoveEvent(event);
+  }
 }
 
 void ScreenSelectionOverlay::mouseDoubleClickEvent(QMouseEvent* event) {
@@ -928,7 +931,7 @@ void ScreenSelectionOverlay::updateSelection(const QRect& rect, const QRect& exa
   selection_ = rect.intersected(canvasRect());
   selectionPixels_ = exactPixels;
   if (reviewScroll_) {
-    layoutReview();
+    updateToolbar();
     update();
     return;
   }
@@ -948,12 +951,13 @@ void ScreenSelectionOverlay::updateSelection(const QRect& rect, const QRect& exa
 }
 void ScreenSelectionOverlay::updateToolbar() {
   if (scrollPanel_) return;
-  if (reviewScroll_) {
-    layoutReview();
-    return;
-  }
   if (mode_ == Mode::Screenshot) {
-    screenshotTools_->place(selection_);
+    if (reviewScroll_) layoutReview();
+    const bool resizing = dragMode_ != DragMode::None && dragMode_ != DragMode::Move;
+    if (selecting_ || resizing)
+      screenshotTools_->hide();
+    else
+      screenshotTools_->place(selection_);
     return;
   }
   bool ready = !selection_.isEmpty() && !countdownValue_;

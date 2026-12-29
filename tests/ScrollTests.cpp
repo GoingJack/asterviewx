@@ -383,7 +383,9 @@ class ScrollTests final : public QObject {
                      Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(&overlay, &move);
     QTRY_VERIFY_WITH_TIMEOUT(overlay.reviewScroll_->value() > 130, 1200);
+    QVERIFY(!overlay.screenshotTools_->isVisible());
     QTest::mouseRelease(&overlay, Qt::LeftButton, {}, edge);
+    QVERIFY(overlay.screenshotTools_->isVisible());
     QVERIFY(!overlay.reviewPan_->isActive());
     QCOMPARE(overlay.selection_.top(), 40);
     QCOMPARE(overlay.selection_.width(), 191);
