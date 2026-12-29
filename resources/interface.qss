@@ -81,11 +81,67 @@ QWidget#welcome QPushButton#openMedia {
 QWidget#welcome QPushButton#openMedia:hover { background: #586eea; }
 QWidget#welcome QPushButton#openMedia:pressed { background: #3b4ec4; }
 QWidget#welcome QPushButton:focus { border-color: #a2b7ff; }
-QWidget#welcome QPushButton#welcomeSpeech {
+QWidget#welcome QPushButton#welcomeSpeech,
+QWidget#welcome QPushButton#welcomeFileSearch {
   color: #b8c8ff; background: transparent; min-height: 30px; border-color: transparent;
 }
 QWidget#welcome QPushButton#welcomeSpeech:hover,
+QWidget#welcome QPushButton#welcomeFileSearch:hover,
+QWidget#welcome QPushButton#welcomeFileSearch:focus,
 QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3656; }
+
+/* File search */
+QDialog#fileSearch { background: #1b202d; }
+#fileSearch QLabel { color: #b7c4de; background: transparent; font-size: 13px; }
+#fileSearch QLineEdit#fileQuery {
+  color: #f4f6ff; background: #111622; border: 1px solid #424e68; border-radius: 9px;
+  min-height: 40px; padding: 0 10px; font-size: 16px; selection-background-color: #394f99;
+}
+#fileSearch QLineEdit#fileQuery:focus { border-color: #89a2ff; }
+#fileSearch QPushButton {
+  background: #292f40; color: #e2e9fc; font-size: 13px; min-height: 32px;
+  padding: 0 13px; border: 1px solid #404960; border-radius: 7px;
+}
+#fileSearch QPushButton#fileScope { min-height: 40px; padding: 0 24px 0 13px; }
+#fileSearch QPushButton#fileScope::menu-indicator {
+  image: url(:/player-icons/tree-expanded.svg); width: 12px; height: 12px;
+  subcontrol-origin: padding; subcontrol-position: right center; right: 9px;
+}
+#fileSearch QPushButton#refreshFiles { min-height: 40px; min-width: 40px; padding: 0; }
+#fileSearch QPushButton#fileFilter, #fileSearch QPushButton#fileTips {
+  border-color: transparent; background: transparent; min-height: 27px;
+  color: #b9c5df; padding: 0 10px;
+}
+#fileSearch QPushButton#fileTips { min-width: 26px; padding: 0; font-weight: 600; }
+#fileSearch QPushButton#fileFilter:hover, #fileSearch QPushButton#fileTips:hover,
+#fileSearch QPushButton:hover { color: white; background: #333e58; }
+#fileSearch QPushButton#fileFilter:checked { background: #314476; color: #e7eeff; }
+#fileSearch QPushButton#fileOpen { color: white; min-width: 52px; background: #485fdf; border-color: #7889fa; }
+#fileSearch QPushButton#fileOpen:hover { background: #596ff3; }
+#fileSearch QPushButton:disabled, #fileSearch QPushButton#fileOpen:disabled {
+  background: #222837; color: #8290ac; border-color: #343e54;
+}
+#fileSearch QPushButton:focus, #fileSearch QPushButton#fileFilter:focus,
+#fileSearch QPushButton#fileTips:focus { border-color: #98acff; }
+#fileSearch #fileBody { background: #141925; }
+#fileSearch #fileMessage { color: #edf1ff; font-size: 17px; font-weight: 600; }
+#fileSearch #fileHint { font-size: 14px; }
+#fileSearch QTableView {
+  border: none; outline: none; background: #141925; color: #b7c4df; font-size: 13px;
+  selection-background-color: #2b3c68; selection-color: #e2ebff;
+}
+#fileSearch QTableView::item { border: 0; padding: 0 9px; }
+#fileSearch QTableView::item:hover:!selected { background: #21293c; }
+#fileSearch QTableView::item:selected { background: #2b3c68; color: #e2ebff; }
+#fileSearch QHeaderView { background: #1c2332; }
+#fileSearch QHeaderView::section {
+  background: #202737; color: #aab8d1; height: 30px; padding-left: 12px;
+  border: none; border-right: 1px solid #343e53; font-size: 12px;
+}
+#fileSearch QScrollBar:vertical { background: #141925; width: 9px; margin: 0; }
+#fileSearch QScrollBar::handle:vertical { background: #4b5773; border-radius: 4px; min-height: 26px; }
+#fileSearch QScrollBar::add-line:vertical, #fileSearch QScrollBar::sub-line:vertical { height: 0; }
+#fileSearch QScrollBar::add-page:vertical, #fileSearch QScrollBar::sub-page:vertical { background: transparent; }
 
 /* Offline transcription */
 #speechDialog { background: #1b1f2b; }

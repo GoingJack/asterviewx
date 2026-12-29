@@ -8,6 +8,7 @@
     <file alias="restore.svg">icons/restore.svg</file>
     <file alias="new-window.svg">icons/new-window.svg</file>
     <file alias="search.svg">icons/search.svg</file>
+    <file alias="refresh.svg">icons/refresh.svg</file>
     <file alias="check.svg">icons/check.svg</file>
     <file alias="area.svg">icons/area.svg</file>
     <file alias="exit-fullscreen.svg">icons/exit-fullscreen.svg</file>

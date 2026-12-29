@@ -1,0 +1,460 @@
+#include "Engine.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QRunnable>
+
+#include <map>
+
+using namespace FileSearch;
+namespace {
+class Task final : public QRunnable {
+ public:
+  explicit Task(std::function<void()> job) : job_(std::move(job)) {}
+  void run() override { job_(); }
+ private:
+  std::function<void()> job_;
+};
+
+bool under(const std::string& path, const std::string& root) {
+  return !root.empty() && !path.compare(0, root.size(), root) &&
+      (path.size() == root.size() || root.back() == '/' || path[root.size()] == '/');
+}
+
+struct Changes {
+  struct Pending {
+    bool recursive = false, all = false;
+    Names names;
+  };
+  std::map<std::string, Pending> folders;
+  size_t names = 0;
+  bool lost = false;
+
+  void add(std::string path, Change kind, size_t limit) {
+    if (lost) return;
+    if (path.empty() || folders.size() >= limit) {
+      lost = true;
+      folders.clear();
+      return;
+    }
+    std::string name;
+    if (kind == Change::Entry) {
+      const auto slash = path.rfind('/');
+      if (slash == path.npos || slash + 1 == path.size()) return;
+      name = path.substr(slash + 1);
+      path.resize(slash ? slash : 1);
+#ifdef Q_OS_WIN
+      if (path.size() == 2 && path[1] == ':') path += '/';
+#endif
+    }
+    auto& change = folders[std::move(path)];
+    if (kind == Change::Subtree) change.recursive = true;
+    if (change.all) return;
+    if (kind == Change::Entry && change.names.size() < 128 && names < limit * 2) {
+      if (change.names.insert(std::move(name)).second) ++names;
+    } else {
+      change.all = true;
+      names -= change.names.size();
+      change.names.clear();
+    }
+  }
+
+  bool apply(Index& index, const std::atomic_bool& cancel, std::vector<std::string>& retry) const {
+    bool changed = false;
+    std::string subtree;
+    for (const auto& [path, change] : folders) {
+      if (cancel) break;
+      if (under(path, subtree)) continue;
+      changed |= index.refresh(path, cancel, change.recursive, &retry,
+                               change.all ? nullptr : &change.names);
+      if (change.recursive) subtree = path;
+    }
+    return changed;
+  }
+};
+}  // namespace
+
+struct FileSearchEngine::Session {
+  struct Volume {
+    Root root;
+    std::unique_ptr<Cache> cache;
+    bool dirty = false;
+  };
+  Catalogs indexes;
+  std::vector<Volume> volumes;
+  std::vector<std::string> ignored;
+  std::atomic_bool cancel{false}, stale{false}, needsSave{false};
+  std::atomic_bool volume{false}, directory{false};
+  std::atomic_bool restored{false}, scanned{false}, verified{false}, cacheFailed{false};
+  std::atomic<Phase> phase{Phase::Idle};
+  std::atomic<uint64_t> indexed{0}, skipped{0}, replayed{0};
+  std::atomic<int> failures{0};
+  std::mutex mutex;
+  std::vector<Changes> pending;
+
+  bool within(size_t i, const std::string& path) const {
+    if (path.empty()) return true;  // coverage lost
+    if (!under(path, volumes[i].root.path)) return false;
+    for (const auto& own : ignored)
+      if (under(path, own)) return false;
+    return true;
+  }
+
+  void changed(size_t i, std::string path, Change kind) {
+    if (cancel || !within(i, path)) return;
+    if (path.empty()) stale = true;
+    std::lock_guard<std::mutex> lock(mutex);
+    pending[i].add(std::move(path), kind, 4096);
+  }
+
+  // Capture the *end* of the interval before replay. Never advance a saved
+  // cursor just because the live queue appears empty: a callback may be late.
+  bool synchronize(size_t i, const ChangePoint& now, bool startup, bool lostLive = false) {
+    auto& v = volumes[i];
+    auto& table = *indexes[i];
+    Changes history;
+    bool changed = false;
+    std::vector<std::string> unreadable;
+    const auto collect = [&](std::string path, Change kind) {
+      if (within(i, path)) history.add(std::move(path), kind, 65536);
+    };
+    if (startup) phase = Phase::Updating;
+    if (v.cache) {
+      // Keep transient permission or I/O failures alongside the cursor. One
+      // inaccessible directory must not pin every other change to an old log.
+      for (const auto& path : v.cache->retry()) {
+        if (path != v.root.path) collect(path, Change::Entry);
+        collect(path, Change::Subtree);
+      }
+    }
+    const bool complete = v.cache && replayChanges(v.root, v.cache->saved(), now, cancel, collect)
+                          && !history.lost;
+    if (cancel) return false;
+    auto checkpoint = now;
+    if (complete) {
+      if (startup) replayed += history.folders.size();
+      changed = history.apply(table, cancel, unreadable);
+    } else if (startup || lostLive) {
+      // Volumes without a readable journal, trimmed histories and dropped
+      // notifications need a real comparison, even if the root mtime is equal.
+      if (startup) {
+        verified = true;
+        phase = Phase::Verifying;
+      }
+      changed = table.refresh(v.root.path, cancel, true, &unreadable);
+      if (!now.available()) unreadable.clear();  // always verified at the next launch
+    } else if (v.cache) {
+      // Some volumes allow querying a journal but deny reading it. A periodic
+      // save must neither start a full walk nor move past an unverified gap.
+      checkpoint = v.cache->saved();
+      unreadable = v.cache->retry();
+    }
+    if (cancel) return false;
+    if (startup && complete) skipped += unreadable.size();
+    if (v.cache) {
+      const auto generation = table.generation();
+      if (!v.cache->checkpoint(table, checkpoint, cancel, std::move(unreadable))) {
+        cacheFailed = true;
+        v.cache.reset();
+      }
+      changed |= table.generation() != generation;
+      v.dirty = false;
+    }
+    return changed;
+  }
+
+  void build(Mode mode, const QString& storage, Method method) {
+    uint64_t complete = 0;
+    for (size_t i = 0; i < volumes.size() && !cancel; ++i) {
+      auto& v = volumes[i];
+      auto& table = *indexes[i];
+      ChangePoint point;
+      if (mode != Mode::MemoryOnly) {
+        phase = Phase::Loading;
+        point = changePoint(v.root);
+        v.cache = std::make_unique<Cache>(storage, v.root, method, point);
+        if (!v.cache->valid()) {
+          cacheFailed = true;
+          v.cache.reset();
+        }
+      }
+      Method actual;
+      if (mode == Mode::Reuse && v.cache && v.cache->load(table, cancel)) {
+        restored = true;
+        actual = v.cache->method();
+        skipped += v.cache->skipped();
+        indexed = complete + table.counts().total();
+        synchronize(i, point, true);
+      } else {
+        if (cancel) return;
+        phase = Phase::Scanning;
+        scanned = true;
+        const auto report = scan(v.root, method, workerCount(), cancel, [&](const Batch& batch) {
+          if (cancel) return;
+          table.append(batch);
+          indexed += batch.size();
+        }, [&] {
+          table.reset();
+          indexed = complete;
+        });
+        if (cancel) return;
+        actual = report.method;
+        const auto counts = table.finish();
+        skipped += report.skipped + counts.missing;
+        if (report.error) {
+          ++failures;
+          v.cache.reset();
+        } else if (v.cache) {
+          phase = Phase::Saving;
+          // This cursor precedes enumeration. Changes during a long scan are
+          // covered by both the live watcher and the next journal replay.
+          if (!v.cache->save(table, point, actual, report.skipped + counts.missing, cancel)) {
+            cacheFailed = true;
+            v.cache.reset();
+          }
+        }
+      }
+      if (actual == Method::Volume) volume = true;
+      else directory = true;
+      complete += table.counts().total();
+      indexed = complete;
+    }
+    phase = Phase::Ready;
+  }
+};
+
+FileSearchEngine::FileSearchEngine(QObject* parent, QString cacheDirectory)
+    : QObject(parent), cacheDirectory_(std::move(cacheDirectory)) {
+  scans_.setMaxThreadCount(1);
+  queries_.setMaxThreadCount(1);
+  poll_.setInterval(400);
+  connect(&poll_, &QTimer::timeout, this, &FileSearchEngine::tick);
+}
+
+FileSearchEngine::~FileSearchEngine() {
+  if (session_) session_->cancel = true;
+  if (cancelQuery_) *cancelQuery_ = true;
+  monitors_.clear();
+  scans_.waitForDone();
+  queries_.waitForDone();
+}
+
+void FileSearchEngine::stop() {
+  poll_.stop();
+  if (session_) session_->cancel = true;
+  if (cancelQuery_) *cancelQuery_ = true;
+  queries_.clear();
+  scans_.clear();
+  monitors_.clear();
+  session_.reset();
+  cancelQuery_.reset();
+  building_ = updating_ = refreshPending_ = reportedStale_ = false;
+  buildTimeMs_ = 0;
+  lastQuerySize_ = 0;
+  publish({});
+  emit statusChanged();
+}
+
+bool FileSearchEngine::clearIndex() {
+#ifdef Q_OS_WIN
+  std::vector<std::weak_ptr<Index>> views;
+  if (session_) views.assign(session_->indexes.begin(), session_->indexes.end());
+#endif
+  stop();
+#ifdef Q_OS_WIN
+  // DeleteFile may report success while leaving a mapped file pending deletion.
+  // Only an explicit clear drains cancelled work and releases queued views.
+  scans_.waitForDone();
+  queries_.waitForDone();
+  for (const auto& view : views)
+    if (auto table = view.lock()) table->reset();
+#endif
+  return Cache::clear(cacheDirectory_);
+}
+
+void FileSearchEngine::start(const QString& folder, bool preferVolume, Mode mode) {
+  stop();
+  timer_.start();
+  auto s = session_ = std::make_shared<Session>();
+  std::vector<Root> roots;
+  if (folder.isEmpty()) roots = localRoots();
+  else {
+    const QFileInfo info(folder);
+    const auto path = info.isDir() ? info.canonicalFilePath() : QString();
+    if (!path.isEmpty()) roots.push_back({path.toUtf8().toStdString(), false});
+  }
+  if (roots.empty()) {
+    ++s->failures;
+    emit statusChanged();
+    return;
+  }
+  if (!cacheDirectory_.isEmpty()) {
+    const auto own = QDir(cacheDirectory_).absolutePath().toUtf8().toStdString();
+    s->ignored.push_back(own);
+#ifdef Q_OS_MACOS
+    s->ignored.push_back(dataVolume + own);
+#endif
+  }
+  s->pending.resize(roots.size());
+  for (const auto& root : roots) {
+    s->volumes.push_back({root, nullptr});
+    s->indexes.push_back(std::make_shared<Index>(root.path));
+  }
+  // Install all listeners before capturing any journal position or snapshot.
+  for (size_t i = 0; i < roots.size(); ++i) {
+    auto watcher = monitor(roots[i], [s, i](std::string dir, Change kind) {
+      s->changed(i, std::move(dir), kind);
+    });
+    if (!watcher) s->stale = true;
+    monitors_.push_back(std::move(watcher));
+  }
+  building_ = true;
+  s->phase = mode == Mode::Reuse ? Phase::Loading : Phase::Scanning;
+  poll_.start();
+  emit statusChanged();
+#ifdef Q_OS_MACOS
+  const auto method = preferVolume ? Method::Automatic : Method::Directory;
+#else
+  Q_UNUSED(preferVolume)
+  const auto method = Method::Automatic;
+#endif
+  scans_.start(new Task([this, s, mode, method, storage = cacheDirectory_] {
+    s->build(mode, storage, method);
+    if (s->cancel) return;
+    QMetaObject::invokeMethod(this, [this, s] {
+      if (session_ != s) return;
+      buildTimeMs_ = timer_.elapsed();
+      building_ = false;
+      checkpointTimer_.start();
+      emit statusChanged();
+      runQuery();
+      tick();
+    }, Qt::QueuedConnection);
+  }));
+}
+
+void FileSearchEngine::setActive(bool active) {
+  if (active_ == active) return;
+  active_ = active;
+  if (!active_ && cancelQuery_) {
+    *cancelQuery_ = true;
+    queries_.clear();
+    cancelQuery_.reset();
+    refreshPending_ = true;
+  } else if (active_ && refreshPending_) {
+    runQuery();
+  }
+}
+
+void FileSearchEngine::find(const QString& text, Kind kind) {
+  query_ = Query(text, kind);
+  runQuery(true);
+}
+
+void FileSearchEngine::publish(Result result) {
+  result_ = std::move(result);
+  emit resultsChanged();
+}
+
+void FileSearchEngine::runQuery(bool changedByUser) {
+  if (!session_) return;
+  // Only new user input supersedes a query. Continuous file activity should
+  // never prevent the current search from producing a result.
+  if (!active_ || (!changedByUser && cancelQuery_)) {
+    refreshPending_ = true;
+    return;
+  }
+  refreshPending_ = false;
+  if (cancelQuery_) *cancelQuery_ = true;
+  cancelQuery_.reset();
+  queries_.clear();
+  lastQuerySize_ = indexed();
+  if (query_.empty() && building_ && !restored()) {
+    publish({});
+    return;
+  }
+  auto cancel = cancelQuery_ = std::make_shared<std::atomic_bool>(false);
+  queries_.start(new Task([this, s = session_, cancel, q = query_] {
+    auto result = std::make_shared<Result>(search(s->indexes, q, *cancel));
+    if (cancel->load()) return;
+    QMetaObject::invokeMethod(this, [this, cancel, result] {
+      if (!cancel->load()) {
+        cancelQuery_.reset();
+        publish(std::move(*result));
+        if (refreshPending_) runQuery();
+      }
+    }, Qt::QueuedConnection);
+  }));
+}
+
+void FileSearchEngine::tick() {
+  auto s = session_;
+  if (!s) return;
+  if (building_) {
+    emit statusChanged();
+    if (active_ && !cancelQuery_ && indexed() != lastQuerySize_ &&
+        (restored() || !query_.empty())) runQuery();
+    return;
+  }
+  if (s->stale && !reportedStale_) {
+    reportedStale_ = true;
+    emit statusChanged();
+  }
+  if (updating_) return;
+  const bool checkpoint = s->needsSave && checkpointTimer_.elapsed() >= 10000;
+  std::vector<Changes> changes(s->indexes.size());
+  bool ready = checkpoint;
+  {
+    std::lock_guard<std::mutex> lock(s->mutex);
+    for (const auto& c : s->pending) ready |= c.lost || !c.folders.empty();
+    if (!ready) return;
+    s->pending.swap(changes);
+  }
+  if (checkpoint) checkpointTimer_.restart();
+  updating_ = true;
+  scans_.start(new Task([this, s, changes = std::move(changes), checkpoint] {
+    bool changed = false, dirty = false;
+    uint64_t count = 0;
+    for (size_t i = 0; i < changes.size(); ++i) {
+      if (s->cancel) return;
+      auto& v = s->volumes[i];
+      auto& table = *s->indexes[i];
+      std::vector<std::string> retry;
+      if (changes[i].apply(table, s->cancel, retry)) {
+        changed = true;
+        if (v.cache) v.dirty = true;
+      }
+      if (!retry.empty() && v.cache) v.dirty = true;
+      if (changes[i].lost || (checkpoint && v.dirty)) {
+        changed |= s->synchronize(i, changePoint(v.root), false, changes[i].lost);
+      }
+      count += table.counts().total();
+      dirty |= v.dirty;
+    }
+    s->needsSave = dirty;
+    s->indexed = count;
+    QMetaObject::invokeMethod(this, [this, s, changed] {
+      if (s != session_) return;
+      updating_ = false;
+      if (changed || s->cacheFailed) emit statusChanged();
+      if (changed) runQuery();
+    }, Qt::QueuedConnection);
+  }));
+}
+
+FileSearchEngine::Phase FileSearchEngine::phase() const {
+  return session_ ? session_->phase.load() : Phase::Idle;
+}
+bool FileSearchEngine::restored() const { return session_ && session_->restored.load(); }
+bool FileSearchEngine::scanned() const { return session_ && session_->scanned.load(); }
+bool FileSearchEngine::verifiedTree() const { return session_ && session_->verified.load(); }
+bool FileSearchEngine::cacheFailed() const { return session_ && session_->cacheFailed.load(); }
+uint64_t FileSearchEngine::replayedDirectories() const {
+  return session_ ? session_->replayed.load() : 0;
+}
+bool FileSearchEngine::stale() const { return session_ && session_->stale.load(); }
+uint64_t FileSearchEngine::indexed() const { return session_ ? session_->indexed.load() : 0; }
+uint64_t FileSearchEngine::skipped() const { return session_ ? session_->skipped.load() : 0; }
+int FileSearchEngine::failures() const { return session_ ? session_->failures.load() : 0; }
+bool FileSearchEngine::usedVolume() const { return session_ && session_->volume.load(); }
+bool FileSearchEngine::usedDirectory() const { return session_ && session_->directory.load(); }

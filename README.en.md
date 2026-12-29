@@ -27,6 +27,7 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 
 ## Quick start
 
+- **Find local files.** Press `Ctrl+Shift+F` on Windows or `⌘⇧F` on macOS. Type part of a file name, select a match with the arrow keys and press Return. File search saves a local name index on first use and checks for changes when reopened. The location menu lets you change folders, turn off local storage or clear the index.
 - **Browse your library.** Drop files or folders into the window. Click a video to preview it or double-click to play. Search by filename, mark favorites, and resume playback. Removing an item from the library leaves the original file on disk.
 - **Control playback.** Hover over the speaker to adjust volume or click to mute. Right-click the video to change playback speed or toggle full screen. Go to **Application settings → Video playback** to choose a renderer, set autoplay, and show the frame rate or video information.
 - **Compare frames.** Press `Ctrl+N` to open the current video or image in a separate window. Open the same file more than once to compare playback positions or zoom levels. You can also change speed, switch audio tracks, and load external subtitles.
@@ -83,6 +84,7 @@ macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | Open files / Search library | `Ctrl+O` / `Ctrl+F` | `⌘O` / `⌘F` |
+| Search local files | `Ctrl+Shift+F` (Windows only) | `⌘⇧F` |
 | Transcribe audio or video | `Ctrl+Shift+T` | `⌘⇧T` |
 | Open in a new window | `Ctrl+N` | `⌘N` |
 | Image OCR / Extract from a clipboard image | `Ctrl+T` / `Ctrl+V` | `⌘T` / `⌘V` |

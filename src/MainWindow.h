@@ -18,6 +18,7 @@ class AppMenu;
 class AppSettings;
 class ClipboardDialog;
 class ClipboardHistory;
+class FileSearchDialog;
 class QAction;
 class QSystemTrayIcon;
 class QCloseEvent;
@@ -101,6 +102,10 @@ class MainWindow final : public CommonWindow {
   void takeScreenShot();
   void openAppSettings();
   void showClipboardHistory();
+#ifdef ASTER_FILE_SEARCH
+  FileSearchDialog* fileSearchDialog();
+  void showFileSearch();
+#endif
 
  private:
   // A detached video uses the same playback pipeline and transport controls
@@ -211,6 +216,10 @@ class MainWindow final : public CommonWindow {
   AppSettings* settings_ = nullptr;
   ClipboardHistory* history_ = nullptr;
   ClipboardDialog* historyDialog_ = nullptr;
+#ifdef ASTER_FILE_SEARCH
+  FileSearchDialog* fileSearch_ = nullptr;
+  QAction* fileSearchAction_ = nullptr;
+#endif
   QSystemTrayIcon* tray_ = nullptr;
   QAction* trayScreenshot_ = nullptr;
   QAction* trayRecording_ = nullptr;

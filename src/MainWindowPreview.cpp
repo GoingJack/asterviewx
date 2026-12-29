@@ -6,6 +6,9 @@
 #include "ClipboardHistory.h"
 #include "ImageViewerWindow.h"
 #include "PlaylistModel.h"
+#ifdef ASTER_FILE_SEARCH
+#include "filesearch/FileSearchDialog.h"
+#endif
 
 #include <QAction>
 #include <QApplication>
@@ -24,6 +27,9 @@ MainWindow::~MainWindow() {
   // hides them. Release them before QApplication (also on session shutdown).
   qApp->removeEventFilter(this);
   delete historyDialog_;
+#ifdef ASTER_FILE_SEARCH
+  delete fileSearch_;
+#endif
   const auto windows = previews_;
   for (auto* window : windows) delete window;
 }

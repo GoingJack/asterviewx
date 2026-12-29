@@ -118,7 +118,77 @@
   <message><source>The recording toolbar will be hidden. Press Ctrl+Alt+Shift+P to pause or resume and Ctrl+Alt+Shift+X to stop.</source><translation>当前系统需要隐藏控制栏。用 Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></message>
 </context>
 <context>
+  <name>FileSearchDialog</name>
+  <message><source>Folders</source><translation>文件夹</translation></message>
+  <message><source>Videos</source><translation>视频</translation></message>
+  <message><source>Images</source><translation>图片</translation></message>
+  <message><source>Audio</source><translation>音频</translation></message>
+  <message><source>Documents</source><translation>文档</translation></message>
+  <message><source>Archives</source><translation>压缩包</translation></message>
+  <message><source>All</source><translation>全部</translation></message>
+  <message><source>Local drives</source><translation>本地磁盘</translation></message>
+  <message><source>Startup disk</source><translation>启动磁盘</translation></message>
+  <message><source>Name</source><translation>名称</translation></message>
+  <message><source>Location</source><translation>所在位置</translation></message>
+  <message><source>Type</source><translation>类型</translation></message>
+  <message><source>Folder</source><translation>文件夹</translation></message>
+  <message><source>File</source><translation>文件</translation></message>
+  <message><source>File search — AsterViewX</source><translation>文件搜索 — AsterViewX</translation></message>
+  <message><source>Search by file name</source><translation>按文件名搜索</translation></message>
+  <message><source>Search files and folders…</source><translation>搜索文件和文件夹…</translation></message>
+  <message><source>Search examples</source><translation>搜索示例</translation></message>
+  <message><source>Search results</source><translation>搜索结果</translation></message>
+  <message><source>Copy path</source><translation>复制路径</translation></message>
+  <message><source>Show in Finder</source><translation>在 Finder 中显示</translation></message>
+  <message><source>Show in Explorer</source><translation>在资源管理器中显示</translation></message>
+  <message><source>Open</source><translation>打开</translation></message>
+  <message><source>Click an example to try it</source><translation>点击示例试一试</translation></message>
+  <message><source>Screen Recording</source><translation>屏幕录制</translation></message>
+  <message><source>Choose search location</source><translation>选择搜索范围</translation></message>
+  <message><source>Home folder</source><translation>个人文件夹</translation></message>
+  <message><source>Choose folder…</source><translation>选择文件夹…</translation></message>
+  <message><source>Choose folder</source><translation>选择文件夹</translation></message>
+  <message><source>Use volume search (searchfs)</source><translation>使用整卷扫描 (searchfs)</translation></message>
+  <message><source>Save index on this device</source><translation>在本机保存索引</translation></message>
+  <message><source>Rebuild index</source><translation>重建索引</translation></message>
+  <message><source>Could not remove the saved index.</source><translation>无法删除本地索引。</translation></message>
+  <message><source>Index not saved</source><translation>索引未保存</translation></message>
+  <message><source>Loading local index…</source><translation>正在加载本地索引…</translation></message>
+  <message><source>Saving local index…</source><translation>正在保存本地索引…</translation></message>
+  <message><source>Syncing file changes…</source><translation>正在同步文件变动…</translation></message>
+  <message><source>Checking folders…</source><translation>正在核对文件夹…</translation></message>
+  <message><source>Local index loaded and updated in %1 s</source><translation>加载并更新本地索引用时 %1 秒</translation></message>
+  <message><source>Change history unavailable. Folders were checked individually.</source><translation>变动日志不可用，已逐个核对文件夹。</translation></message>
+  <message><source>%1 folders checked for changes</source><translation>已复查 %1 个有变动的文件夹</translation></message>
+  <message><source>The local index stores names and paths. File contents are not indexed.</source><translation>本地索引保存文件名和路径，不索引文件内容。</translation></message>
+  <message><source>Clear index and close</source><translation>清除索引并关闭</translation></message>
+  <message><source>Clear index and close (%1)</source><translation>清除索引并关闭（%1）</translation></message>
+  <message><source>Stop indexing</source><translation>停止索引</translation></message>
+  <message><source>Indexing stopped</source><translation>已停止建立索引</translation></message>
+  <message><source>Refresh to start a new search.</source><translation>点击刷新即可重新搜索。</translation></message>
+  <message><source>Indexing files…</source><translation>正在建立索引…</translation></message>
+  <message><source>Start typing now. Matches appear as files are indexed.</source><translation>现在就可以输入关键词，找到的文件会陆续显示。</translation></message>
+  <message><source>Cannot read this location</source><translation>无法读取此位置</translation></message>
+  <message><source>Choose another folder or check its permissions.</source><translation>请选择其他文件夹，或检查访问权限。</translation></message>
+  <message><source>No matching files</source><translation>没有匹配的文件</translation></message>
+  <message><source>Try fewer words, another file type or a different location.</source><translation>试试减少关键词、更改文件类型或切换搜索范围。</translation></message>
+  <message><source>%1 results</source><translation>%1 个结果</translation></message>
+  <message><source>%1 s</source><translation>%1 秒</translation></message>
+  <message><source>Index built in %1 s with %2</source><translation>使用 %2 建立索引，耗时 %1 秒</translation></message>
+  <message><source>Some items could not be read. Results may be incomplete.</source><translation>部分项目无法读取，搜索结果可能不完整。</translation></message>
+  <message><source>Indexing %1…</source><translation>正在索引 %1 项…</translation></message>
+  <message><source>%1 indexed</source><translation>已索引 %1 项</translation></message>
+  <message><source>Refresh recommended</source><translation>建议刷新</translation></message>
+  <message><source>Some locations unavailable</source><translation>部分位置不可用</translation></message>
+  <message><source>%1 skipped</source><translation>已跳过 %1 项</translation></message>
+  <message><source>Only file names and paths are kept in memory.</source><translation>索引只在内存中保存文件名和路径信息。</translation></message>
+  <message><source>File unavailable. Refresh the index.</source><translation>文件不可用，请刷新索引。</translation></message>
+  <message><source>Could not open the selected item.</source><translation>无法打开所选项目。</translation></message>
+  <message><source>Path copied</source><translation>已复制路径</translation></message>
+</context>
+<context>
   <name>MainWindow</name>
+  <message><source>File search</source><translation>文件搜索</translation></message>
   <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
   <message><source>Clipboard history&#9;%1</source><translation>剪贴板历史&#9;%1</translation></message>
   <message><source>Direct paste unavailable. Paste manually from the clipboard.</source><translation>未能直接粘贴，请手动粘贴。</translation></message>

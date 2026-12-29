@@ -68,6 +68,15 @@ void MainWindow::enableSystemTray() {
   trayClipboard_ = menu->addAction(trayMenuGlyph("clipboard"), clipboardActionText(),
                                    this, &MainWindow::showClipboardHistory);
   trayClipboard_->setObjectName("trayClipboard");
+#ifdef ASTER_FILE_SEARCH
+  auto* fileSearch = menu->addAction(trayMenuGlyph("search"), tr("File search"),
+                                     this, &MainWindow::showFileSearch);
+  fileSearch->setObjectName("trayFileSearch");
+  connect(menu, &QMenu::aboutToShow, this, [this, fileSearch] {
+    fileSearch->setEnabled(!QApplication::activeModalWidget() && !quitting_ &&
+                           !closeWhenSaved_ && !screenshotStarting_ && !screenSelectionOverlay_);
+  });
+#endif
   menu->addSeparator();
   traySettings_ = menu->addAction(trayMenuGlyph("record-settings"),
                                   tr("Application settings…"), this, &MainWindow::openAppSettings);

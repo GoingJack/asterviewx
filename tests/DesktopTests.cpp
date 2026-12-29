@@ -4,6 +4,10 @@
 #include "AppMenu.h"
 #include "AppStartup.h"
 #include "AppSettingsDialog.h"
+#ifdef ASTER_FILE_SEARCH
+#include "filesearch/FileSearchDialog.h"
+#include <QTableView>
+#endif
 #include "ClipboardDialog.h"
 #include "ClipboardHistory.h"
 #include "TestCapture.h"
@@ -259,6 +263,46 @@ class DesktopTests final : public QObject {
     settings.setValue("player/autoPlay", false);
     settings.setValue("player/volume", 0);
   }
+
+#ifdef ASTER_FILE_SEARCH
+  void fileSearchIntegration() {
+    QSettings().setValue("fileSearch/persist", false);
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QImage picture(40, 40, QImage::Format_RGB32);
+    picture.fill(Qt::cyan);
+    const auto path = files.filePath("Ocean 海岸.png");
+    QVERIFY(picture.save(path));
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(!window.fileSearch_);
+    const auto* action = window.findChild<QAction*>("openFileSearch");
+    QVERIFY(action);
+    QCOMPARE(action->shortcut(), QKeySequence("Ctrl+Shift+F"));
+    auto* button = window.findChild<QPushButton*>("welcomeFileSearch");
+    QVERIFY(button && button->isVisible());
+    // Set a private scope before opening the window. Tests never index the desktop.
+    auto* search = window.fileSearchDialog();
+    search->setFolder(files.path());
+    button->click();
+    QTRY_VERIFY(search->isVisible());
+    auto* input = search->findChild<QLineEdit*>("fileQuery");
+    auto* table = search->findChild<QTableView*>("fileResults");
+    QVERIFY(table && input);
+    QTRY_COMPARE(table->model()->rowCount(), 1);
+    QTest::keyClick(input, Qt::Key_Escape);
+    QTRY_VERIFY(!search->isVisible());
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(search->isVisible());
+    QTest::keyClick(input, Qt::Key_Return);
+    QTRY_VERIFY(!search->isVisible());
+    QTRY_COMPARE(window.imageModel_->rowCount(), 1);
+    QCOMPARE(window.imageModel_->fileAt(0), QFileInfo(path).canonicalFilePath());
+  }
+#endif
 
   void minimumWindowSize() {
     MainWindow window;

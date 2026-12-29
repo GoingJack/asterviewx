@@ -12,6 +12,9 @@
 #include <QSystemTrayIcon>
 #include "VideoStill.h"
 #include "FolderScanner.h"
+#ifdef ASTER_FILE_SEARCH
+#include "filesearch/FileSearchDialog.h"
+#endif
 #include "PlaylistModel.h"
 #include "PlaylistPanel.h"
 #ifdef ASTER_SPEECH
@@ -176,6 +179,7 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
   // Cocoa also sends ApplicationActive on Dock reopen when already active.
   // Only the primary player should respond, never an independent preview.
   const auto canRestorePlayer = [this] {
+    if (fileSearch_ && fileSearch_->isVisible() && !fileSearch_->isMinimized()) return false;
     return (!isVisible() || isMinimized()) && !quitting_ && !closeWhenSaved_ &&
            !screenshotStarting_ && !screenSelectionOverlay_ && !screenRecorder_.isActive() &&
            !QApplication::activeModalWidget() && !QApplication::activePopupWidget() &&
@@ -296,20 +300,55 @@ void MainWindow::buildWelcomePage() {
       QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText)));
   actions->addStretch();
   welcome->addLayout(actions);
-#ifdef ASTER_SPEECH
+#if defined(ASTER_SPEECH) || defined(ASTER_FILE_SEARCH)
   welcome->addSpacing(12);
+  auto* utilities = new QHBoxLayout;
+  utilities->setSpacing(10);
+  utilities->addStretch();
+#ifdef ASTER_FILE_SEARCH
+  auto* find = new QPushButton(fileSearchAction_->icon(), fileSearchAction_->text(), emptyMediaWidget_);
+  find->setObjectName("welcomeFileSearch");
+  find->setCursor(Qt::PointingHandCursor);
+  connect(fileSearchAction_, &QAction::changed, find, [this, find] {
+    find->setToolTip(fileSearchAction_->shortcut().toString(QKeySequence::NativeText));
+  });
+  connect(find, &QPushButton::clicked, fileSearchAction_, &QAction::trigger);
+  utilities->addWidget(find);
+#endif
+#ifdef ASTER_SPEECH
   auto* speech = new QPushButton(transcribeAction_->icon(), transcribeAction_->text(), emptyMediaWidget_);
   speech->setObjectName("welcomeSpeech");
   speech->setCursor(Qt::PointingHandCursor);
   speech->setToolTip(transcribeAction_->shortcut().toString(QKeySequence::NativeText));
   connect(speech, &QPushButton::clicked, transcribeAction_, &QAction::trigger);
-  welcome->addWidget(speech, 0, Qt::AlignHCenter);
+  utilities->addWidget(speech);
+#endif
+  utilities->addStretch();
+  welcome->addLayout(utilities);
 #endif
   welcome->addSpacing(24);
   welcome->addStretch();
   emptyMediaWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(emptyMediaWidget_, &QWidget::customContextMenuRequested, this, &MainWindow::showVideoMenu);
 }
+
+#ifdef ASTER_FILE_SEARCH
+FileSearchDialog* MainWindow::fileSearchDialog() {
+  if (!fileSearch_) {
+    fileSearch_ = new FileSearchDialog;
+    connect(fileSearch_, &FileSearchDialog::openMedia, this, [this](const QString& path) {
+      handleLaunchRequest({path});
+    });
+  }
+  return fileSearch_;
+}
+
+void MainWindow::showFileSearch() {
+  if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_ || screenshotStarting_ ||
+      screenSelectionOverlay_) return;
+  fileSearchDialog()->present();
+}
+#endif
 
 void MainWindow::buildLibraryControls() {
   settingsSaveTimer_ = new QTimer(this);
@@ -327,6 +366,18 @@ void MainWindow::buildLibraryControls() {
   connect(new QShortcut(QKeySequence::Paste, this), &QShortcut::activated,
           this, &MainWindow::pasteImageForOcr);
   settings_ = new AppSettings(this);
+#ifdef ASTER_FILE_SEARCH
+  // Existing user-defined global shortcuts take precedence over this local action.
+  const auto bindSearch = [this] {
+    const QKeySequence shortcut("Ctrl+Shift+F");
+    const auto& prefs = settings_->values();
+    const bool taken = shortcut == prefs.screenshot || shortcut == prefs.recording ||
+                       shortcut == prefs.clipboardKey;
+    fileSearchAction_->setShortcut(taken ? QKeySequence() : shortcut);
+  };
+  bindSearch();
+  connect(settings_, &AppSettings::preferencesSaved, this, bindSearch);
+#endif
   const auto data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
   history_ = new ClipboardHistory(data.isEmpty() ? QString() : QDir(data).filePath("clipboard"), this);
   history_->configure(settings_->values().clipboard);
@@ -358,6 +409,15 @@ void MainWindow::buildLibraryControls() {
 }
 
 void MainWindow::buildUi() {
+#ifdef ASTER_FILE_SEARCH
+  if (!previewOwner_) {
+    fileSearchAction_ = new QAction(QIcon(":/player-icons/search.svg"), tr("File search"), this);
+    fileSearchAction_->setObjectName("openFileSearch");
+    fileSearchAction_->setAutoRepeat(false);
+    addAction(fileSearchAction_);
+    connect(fileSearchAction_, &QAction::triggered, this, &MainWindow::showFileSearch);
+  }
+#endif
   auto* root = new QWidget(this);
   auto* rootLayout = new QHBoxLayout(root);
   rootLayout->setContentsMargins(0, 0, 0, 0);
@@ -2220,6 +2280,9 @@ void MainWindow::populateVideoMenu(AppMenu& menu) {
     const auto openKey = QKeySequence(QKeySequence::Open).toString(QKeySequence::NativeText);
     menu.addAction(QIcon(":/player-icons/folder.svg"), tr("Open media…\t%1").arg(openKey),
                    this, &MainWindow::openFiles);
+#ifdef ASTER_FILE_SEARCH
+    menu.addAction(fileSearchAction_);
+#endif
     auto* library = menu.addAction(tr("Media list"), this, &MainWindow::togglePlaylistPanel);
     library->setCheckable(true);
     library->setChecked(!playlistPanel_->isHidden());
@@ -2602,6 +2665,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   quitting_ = true;
   screenshotStarting_ = false;
   if (historyDialog_) historyDialog_->hide();
+#ifdef ASTER_FILE_SEARCH
+  if (fileSearch_) fileSearch_->hide();
+#endif
   if (tray_) tray_->hide();
   destroyScreenSelectionOverlay();
   for (FolderScanner* scanner : folderScanners_) scanner->requestInterruption();

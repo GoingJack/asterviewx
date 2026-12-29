@@ -134,6 +134,35 @@ add_executable(asterviewx src/main.cpp resources/player-icons.qrc)
 target_link_libraries(asterviewx PRIVATE asterviewx_core)
 target_include_directories(asterviewx_core PUBLIC src)
 
+if(APPLE OR WIN32)
+  add_library(asterviewx_file_index STATIC
+    src/filesearch/Cache.cpp src/filesearch/Cache.h
+    src/filesearch/Changes.h
+    src/filesearch/Index.cpp src/filesearch/Index.h src/filesearch/IndexMemory.h
+    src/filesearch/Query.cpp src/filesearch/Query.h
+    src/filesearch/Reconcile.cpp
+    src/filesearch/Scanner.cpp src/filesearch/Scanner.h)
+  target_include_directories(asterviewx_file_index PUBLIC src)
+  target_link_libraries(asterviewx_file_index PUBLIC ${QT_PACKAGE}::Core)
+  if(APPLE)
+    target_sources(asterviewx_file_index PRIVATE src/filesearch/Scanner_mac.cpp src/filesearch/Changes_mac.cpp)
+    target_link_libraries(asterviewx_file_index PRIVATE "-framework CoreServices")
+  else()
+    target_sources(asterviewx_file_index PRIVATE
+      src/filesearch/Scanner_win.cpp src/filesearch/Scanner_win.h src/filesearch/Changes_win.cpp)
+    target_compile_definitions(asterviewx_file_index PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+    target_link_libraries(asterviewx_file_index PRIVATE advapi32)
+    if(MSVC)
+      target_compile_options(asterviewx_file_index PRIVATE /utf-8)
+    endif()
+  endif()
+  target_sources(asterviewx_core PRIVATE
+    src/filesearch/Engine.cpp src/filesearch/Engine.h
+    src/filesearch/FileSearchDialog.cpp src/filesearch/FileSearchDialog.h)
+  target_compile_definitions(asterviewx_core PUBLIC ASTER_FILE_SEARCH)
+  target_link_libraries(asterviewx_core PUBLIC asterviewx_file_index)
+endif()
+
 # Keep source strings as a fallback on minimal Qt installations.
 find_package(${QT_PACKAGE}LinguistTools QUIET)
 if(TARGET ${QT_PACKAGE}::lrelease)
@@ -279,6 +308,23 @@ include(cmake/Speech.cmake)
 
 if(BUILD_TESTING)
   find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
+  if(TARGET asterviewx_file_index)
+    add_executable(asterviewx_file_search_tests tests/FileSearchTests.cpp resources/player-icons.qrc)
+    target_link_libraries(asterviewx_file_search_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+    add_test(NAME file_search COMMAND asterviewx_file_search_tests)
+    set_tests_properties(file_search PROPERTIES TIMEOUT 90 ENVIRONMENT
+      "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
+    if(WIN32)
+      set_property(TEST file_search APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+    endif()
+  endif()
+  if(APPLE)
+    # This is a manual benchmark, never run a full-disk scan as a side effect of ctest.
+    add_executable(asterviewx_index_benchmark EXCLUDE_FROM_ALL tests/FileSearchBenchmark.cpp)
+    target_link_libraries(asterviewx_index_benchmark PRIVATE asterviewx_file_index)
+    add_executable(asterviewx_cache_benchmark EXCLUDE_FROM_ALL tests/FileSearchCacheBenchmark.cpp)
+    target_link_libraries(asterviewx_cache_benchmark PRIVATE asterviewx_core)
+  endif()
   if(ASTER_SPEECH)
     add_executable(asterviewx_speech_audio_tests tests/SpeechAudioTests.cpp)
     target_link_libraries(asterviewx_speech_audio_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
@@ -372,6 +418,14 @@ if(BUILD_TESTING)
     screenshotKeepsPlayerVisible screenshotHoverColors)
   add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
   add_test(NAME playback_settings COMMAND asterviewx_desktop_tests playbackSettings)
+  if(TARGET asterviewx_file_index)
+    add_test(NAME file_search_player COMMAND asterviewx_desktop_tests fileSearchIntegration)
+    set_tests_properties(file_search_player PROPERTIES TIMEOUT 45 ENVIRONMENT
+      "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
+    if(WIN32)
+      set_property(TEST file_search_player APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+    endif()
+  endif()
   add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests ${clipboard_integration_tests})
   set_tests_properties(screenshot_visibility scroll_output playback_settings clipboard_integration
     PROPERTIES TIMEOUT 60 ENVIRONMENT
