@@ -1,5 +1,6 @@
 #include "ClipboardDialog.h"
 
+#include "AppItemView.h"
 #include "AppMenu.h"
 #include "AppStartup.h"
 #include "AppToolTip.h"
@@ -339,12 +340,10 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
   columns_->setContentsMargins(0, 0, 0, 0);
   columns_->setSpacing(10);
   list_ = new QListWidget;
+  AppItemView::setupRows(list_);
   list_->setObjectName("historyList");
   list_->setAccessibleName(tr("Clipboard history"));
-  list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  list_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   list_->setUniformItemSizes(true);
-  list_->setMouseTracking(true);
   if (popup_) {
     list_->setItemDelegate(new PopupDelegate(list_));
     list_->setFocusPolicy(Qt::NoFocus);

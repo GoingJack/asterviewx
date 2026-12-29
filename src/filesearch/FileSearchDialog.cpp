@@ -1,6 +1,8 @@
 #include "FileSearchDialog.h"
 
+#include "AppItemView.h"
 #include "AppMenu.h"
+#include "AppSettings.h"
 #include "AppStartup.h"
 #include "PlaylistModel.h"
 
@@ -9,6 +11,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -27,8 +30,6 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
-#include <QStackedWidget>
-#include <QStyledItemDelegate>
 #include <QTableView>
 #include <QTextLayout>
 #include <QUrl>
@@ -36,6 +37,7 @@
 
 #include <algorithm>
 
+using FileSearch::Column;
 using FileSearch::Kind;
 namespace {
 QString kindTitle(Kind k) {
@@ -60,6 +62,12 @@ QString wholeDisk() {
 
 QString keyText(const char* keys) {
   return QKeySequence(keys).toString(QKeySequence::NativeText);
+}
+
+const QLocale& sizeLocale() {
+  static const QLocale locale(AppSettings::activeLanguage() == AppSettings::Language::SimplifiedChinese
+                                  ? QLocale::Chinese : QLocale::English);
+  return locale;
 }
 
 // Avoid native file-icon requests here. Many shell extensions do synchronous
@@ -107,13 +115,16 @@ void glyph(QPainter& p, Kind kind, const QPoint& origin) {
   p.restore();
 }
 
-class NameDelegate final : public QStyledItemDelegate {
+class NameDelegate final : public AppItemView::TableDelegate {
  public:
   explicit NameDelegate(FileSearchEngine* engine, QObject* parent)
-      : QStyledItemDelegate(parent), engine_(engine) {}
-  void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& i) const override {
+      : TableDelegate(parent), engine_(engine) {}
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& i) const override {
+    return {option.fontMetrics.horizontalAdvance(i.data().toString()) + 54, 35};
+  }
+  void paintContents(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& i) const override {
     p->save();
-    p->setClipRect(option.rect);
+    p->setClipRect(option.rect, Qt::IntersectClip);
     const auto rect = option.rect;
     const auto kind = Kind(i.data(Qt::UserRole).toInt());
     glyph(*p, kind, {rect.left() + 15, rect.center().y() - 10});
@@ -147,7 +158,12 @@ class NameDelegate final : public QStyledItemDelegate {
 class FileResults final : public QAbstractTableModel {
  public:
   explicit FileResults(FileSearchEngine* engine, QObject* parent)
-      : QAbstractTableModel(parent), engine_(engine) {}
+      : QAbstractTableModel(parent), engine_(engine) {
+    connect(engine, &FileSearchEngine::detailsChanged, this, [this](int first, int last) {
+      emit dataChanged(index(first, int(Column::Size)), index(last, columnCount() - 1),
+                       {Qt::DisplayRole});
+    });
+  }
   void reload(bool keep, int row) {
     beginResetModel();
     cached_ = -1;
@@ -156,7 +172,10 @@ class FileResults final : public QAbstractTableModel {
     visible_ = int(std::min<size_t>(limit, engine_->result().count));
     endResetModel();
   }
-  int columnCount(const QModelIndex& = {}) const override { return 3; }
+  int columnCount(const QModelIndex& = {}) const override { return int(Column::Count); }
+  void sort(int column, Qt::SortOrder order) override {
+    if (column >= -1 && column < columnCount()) engine_->sort(Column(column), order);
+  }
   int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : visible_; }
   bool canFetchMore(const QModelIndex& parent) const override {
     return !parent.isValid() && size_t(visible_) < engine_->result().count;
@@ -169,12 +188,29 @@ class FileResults final : public QAbstractTableModel {
     endInsertRows();
   }
   QVariant headerData(int column, Qt::Orientation orientation, int role) const override {
-    if (role != Qt::DisplayRole || orientation != Qt::Horizontal) return {};
-    if (column == 0) return FileSearchDialog::tr("Name");
-    if (column == 1) return FileSearchDialog::tr("Location");
-    return FileSearchDialog::tr("Type");
+    if (orientation != Qt::Horizontal) return {};
+    if (role == Qt::ToolTipRole)
+      return FileSearchDialog::tr("Click to sort. Right-click to choose columns.");
+    if (role == Qt::TextAlignmentRole && column == int(Column::Size))
+      return int(Qt::AlignRight | Qt::AlignVCenter);
+    if (role != Qt::DisplayRole) return {};
+    switch (Column(column)) {
+      case Column::Name: return FileSearchDialog::tr("Name");
+      case Column::Location: return FileSearchDialog::tr("Location");
+      case Column::Size: return FileSearchDialog::tr("Size");
+      case Column::Extension: return FileSearchDialog::tr("Extension");
+      case Column::Type: return FileSearchDialog::tr("Type");
+      case Column::Modified: return FileSearchDialog::tr("Date modified");
+      case Column::Created: return FileSearchDialog::tr("Date created");
+      case Column::Accessed: return FileSearchDialog::tr("Date accessed");
+      case Column::Attributes: return FileSearchDialog::tr("Attributes");
+      default: return {};
+    }
   }
   QVariant data(const QModelIndex& index, int role) const override {
+    const auto column = Column(index.column());
+    if (role == Qt::TextAlignmentRole && column == Column::Size)
+      return int(Qt::AlignRight | Qt::AlignVCenter);
     if (!index.isValid() || (role != Qt::DisplayRole && role != Qt::ToolTipRole &&
         role != Qt::UserRole && role != Qt::UserRole + 1)) return {};
     if (cached_ != index.row()) {
@@ -186,11 +222,22 @@ class FileResults final : public QAbstractTableModel {
     if (role == Qt::UserRole) return int(kind_);
     if (role == Qt::UserRole + 1) return path_;
     if (role == Qt::ToolTipRole) return QDir::toNativeSeparators(path_);
-    const QFileInfo file(path_);
-    if (index.column() == 0) return file.fileName().normalized(QString::NormalizationForm_C);
-    if (index.column() == 1) return QDir::toNativeSeparators(file.path());
-    if (kind_ == Kind::Folder) return FileSearchDialog::tr("Folder");
-    return file.suffix().isEmpty() ? FileSearchDialog::tr("File") : file.suffix().toUpper();
+    if (path_.isEmpty()) return {};
+    if (column == Column::Name)
+      return QFileInfo(path_).fileName().normalized(QString::NormalizationForm_C);
+    if (column == Column::Location) return QDir::toNativeSeparators(QFileInfo(path_).path());
+    if (column == Column::Type) return FileSearch::typeName(kind_);
+    if (column == Column::Extension)
+      return kind_ == Kind::Folder ? QString() : QFileInfo(path_).suffix();
+    if (column == Column::Size && kind_ == Kind::Folder) return {};
+    const auto* details = engine_->details(index.row());
+    if (!details) return QStringLiteral("…");
+    if (column == Column::Attributes) return details->attributes;
+    const auto value = details->value(column);
+    if (value == FileSearch::Details::unknown) return QStringLiteral("—");
+    if (column == Column::Size)
+      return sizeLocale().formattedDataSize(value, 1, QLocale::DataSizeTraditionalFormat);
+    return QDateTime::fromMSecsSinceEpoch(value).toString("yyyy/M/d HH:mm");
   }
   Qt::ItemFlags flags(const QModelIndex& index) const override {
     return QAbstractTableModel::flags(index) | Qt::ItemIsDragEnabled;
@@ -291,43 +338,36 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   progress_->setObjectName("fileProgress");
   progress_->setFixedHeight(2);
   outer->addWidget(progress_);
-  body_ = new QStackedWidget(this);
-  body_->setObjectName("fileBody");
-  outer->addWidget(body_, 1);
-
   results_ = new FileResults(&engine_, this);
-  table_ = new QTableView(this);
+  auto* table = new AppItemView::TableView(this);
+  table_ = table;
   table_->setObjectName("fileResults");
   table_->setAccessibleName(tr("Search results"));
   table_->setModel(results_);
-  table_->setShowGrid(false);
+  // Leave a third each for names and paths even with a scrollbar at minimum width.
+  table->setupColumns({{"name", 0, true, true}, {"location", 0}, {"size", 86},
+                       {"extension", 104, false}, {"type", 100, false}, {"modified", 128},
+                       {"created", 128, false}, {"accessed", 128, false}, {"attributes", 104, false}});
   table_->setFrameShape(QFrame::NoFrame);
-  table_->setMouseTracking(true);
+  table_->setWordWrap(false);
   table_->setTextElideMode(Qt::ElideMiddle);
-  table_->setSelectionBehavior(QAbstractItemView::SelectRows);
   table_->setSelectionMode(QAbstractItemView::SingleSelection);
   table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
   table_->setDragEnabled(true);
   table_->setDragDropMode(QAbstractItemView::DragOnly);
   table_->setDefaultDropAction(Qt::CopyAction);
-  table_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-  table_->verticalHeader()->hide();
   table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
   table_->verticalHeader()->setDefaultSectionSize(35);
-  table_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-  table_->horizontalHeader()->setHighlightSections(false);
-  table_->horizontalHeader()->setSectionsClickable(false);
-  table_->horizontalHeader()->setMinimumSectionSize(80);
-  table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-  table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-  table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-  table_->setColumnWidth(2, 88);
   table_->setItemDelegateForColumn(0, new NameDelegate(&engine_, table_));
   table_->setContextMenuPolicy(Qt::CustomContextMenu);
   table_->installEventFilter(this);
-  body_->addWidget(table_);
+  outer->addWidget(table_, 1);
 
-  auto* empty = new QWidget(this);
+  // Leave the header available while indexing and when there are no matches.
+  auto* overlay = new QVBoxLayout(table_->viewport());
+  overlay->setContentsMargins(0, 0, 0, 0);
+  auto* empty = empty_ = new QWidget(table_->viewport());
+  empty->setAttribute(Qt::WA_TransparentForMouseEvents);
   auto* center = new QVBoxLayout(empty);
   auto* glass = new QLabel(empty);
   glass->setPixmap(QIcon(":/player-icons/search.svg").pixmap(42, 42));
@@ -341,7 +381,7 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   center->addWidget(message_, 0, Qt::AlignCenter);
   center->addWidget(hint_, 0, Qt::AlignCenter);
   center->addStretch();
-  body_->addWidget(empty);
+  overlay->addWidget(empty);
 
   auto* bottom = new QHBoxLayout;
   bottom->setContentsMargins(18, 11, 18, 11);
@@ -406,7 +446,19 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   });
   connect(table_, &QTableView::customContextMenuRequested, this, &FileSearchDialog::contextMenu);
   connect(table_, &QTableView::doubleClicked, this, &FileSearchDialog::openSelection);
+  connect(table_, &QTableView::pressed, this, [this] { explicitSelection_ = true; });
   connect(table_->selectionModel(), &QItemSelectionModel::currentChanged, this,
+          [this](const QModelIndex& current, const QModelIndex& previous) {
+    if (current.isValid() && previous.isValid() && current.row() != previous.row())
+      explicitSelection_ = true;
+    selectionChanged();
+  });
+  // A header click also focuses the table. Only follow the file through a
+  // sort if the user chose it, otherwise show the start of the new order.
+  connect(table_->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this, [this] {
+    if (!explicitSelection_) resetSelection_ = true;
+  });
+  connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this,
           &FileSearchDialog::selectionChanged);
   connect(&engine_, &FileSearchEngine::resultsChanged, this, &FileSearchDialog::updateResults);
   connect(&engine_, &FileSearchEngine::statusChanged, this, &FileSearchDialog::status);
@@ -511,7 +563,7 @@ void FileSearchDialog::chooseScope() {
   menu.addAction(tr("Rebuild index"), this, &FileSearchDialog::rebuild);
   const auto bytes = engine_.cacheBytes();
   const auto clearTitle = bytes > 0
-      ? tr("Clear index and close (%1)").arg(QLocale().formattedDataSize(bytes, 1))
+      ? tr("Clear index and close (%1)").arg(sizeLocale().formattedDataSize(bytes, 1))
       : tr("Clear index and close");
   auto* clear = menu.addAction(clearTitle, this, [this] {
     QSettings().remove("fileSearch/folder");
@@ -554,18 +606,23 @@ void FileSearchDialog::updateResults() {
   const auto& result = engine_.result();
   const int previous = table_->currentIndex().row();
   const int scroll = table_->verticalScrollBar()->value();
+  const int horizontal = table_->horizontalScrollBar()->value();
   int row = resetSelection_ ? 0 : std::max(0, previous);
-  if (!resetSelection_ && selection_.id && (previous > 0 || scroll || !search_->hasFocus())) {
+  if (!resetSelection_ && selection_.id && (explicitSelection_ || scroll)) {
     const auto position = result.position(selection_);
     if (position < result.count) row = int(position);
   }
   results_->reload(!resetSelection_, row);
+  if (resetSelection_ || !results_->rowCount()) explicitSelection_ = false;
   if (!debounce_.isActive()) pending_ = false;
   if (results_->rowCount()) {
-    table_->setCurrentIndex(results_->index(std::min(row, results_->rowCount() - 1), 0));
+    row = std::min(row, results_->rowCount() - 1);
+    table_->selectionModel()->setCurrentIndex(results_->index(row, 0),
+        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     if (resetSelection_) table_->scrollToTop();
     else if (previous >= 0)
       table_->verticalScrollBar()->setValue(scroll + (row - previous) * table_->rowHeight(0));
+    table_->horizontalScrollBar()->setValue(horizontal);
   }
   resetSelection_ = false;
   selectionChanged();
@@ -588,7 +645,7 @@ void FileSearchDialog::status() {
     refresh_->setAccessibleName(refresh_->toolTip());
     progress_->setStyleSheet(building ? "background: #637eff" : "background: #343c50");
   }
-  body_->setCurrentIndex(count ? 0 : 1);
+  empty_->setVisible(!count);
   QString task;
   switch (engine_.phase()) {
     case Phase::Loading: task = tr("Loading local index…"); break;
@@ -604,6 +661,9 @@ void FileSearchDialog::status() {
     } else if (building) {
       message_->setText(task.isEmpty() ? tr("Indexing files…") : task);
       hint_->setText(tr("Start typing now. Matches appear as files are indexed."));
+    } else if (engine_.sorting()) {
+      message_->setText(tr("Sorting results…"));
+      hint_->clear();
     } else if (engine_.failures() && !engine_.indexed()) {
       message_->setText(tr("Cannot read this location"));
       hint_->setText(tr("Choose another folder or check its permissions."));
@@ -616,6 +676,7 @@ void FileSearchDialog::status() {
   auto format = [](uint64_t value) { return QLocale().toString(qulonglong(value)); };
   QString text;
   if (!running) text = tr("Indexing stopped");
+  else if (engine_.sorting() && !building) text = tr("Sorting results…");
   else {
     if (!engine_.query().empty() && (count || !building))
       text = tr("%1 results").arg(format(engine_.result().count)) + "   ·   ";
@@ -683,7 +744,9 @@ bool FileSearchDialog::eventFilter(QObject* obj, QEvent* event) {
                        k == Qt::Key_PageDown ? page : -page;
       const int next = table_->currentIndex().row() + step;
       if (next >= results_->rowCount() && results_->canFetchMore({})) results_->fetchMore({});
+      const int horizontal = table_->horizontalScrollBar()->value();
       table_->setCurrentIndex(results_->index(std::clamp(next, 0, results_->rowCount() - 1), 0));
+      table_->horizontalScrollBar()->setValue(horizontal);
       return true;
     }
     if (obj == table_ && key->matches(QKeySequence::Copy)) {
@@ -702,12 +765,14 @@ bool FileSearchDialog::eventFilter(QObject* obj, QEvent* event) {
 }
 
 QString FileSearchDialog::selectedPath() const {
-  if (pending_ || !table_->currentIndex().isValid()) return {};
+  if (pending_ || !table_->selectionModel()->isSelected(table_->currentIndex())) return {};
   return FileSearch::displayPath(engine_.result().item(size_t(table_->currentIndex().row())).path);
 }
 
 void FileSearchDialog::selectionChanged() {
-  selection_ = engine_.result().key(size_t(table_->currentIndex().row()));
+  selection_ = table_->selectionModel()->isSelected(table_->currentIndex())
+                   ? engine_.result().key(size_t(table_->currentIndex().row()))
+                   : FileSearch::Result::Key{};
   const bool selected = !selectedPath().isEmpty();
   for (auto* b : {copy_, reveal_, open_}) b->setEnabled(selected);
 }
@@ -715,7 +780,8 @@ void FileSearchDialog::selectionChanged() {
 void FileSearchDialog::contextMenu(const QPoint& pos) {
   const auto index = table_->indexAt(pos);
   if (!index.isValid() || pending_) return;
-  table_->setCurrentIndex(index);
+  table_->selectionModel()->setCurrentIndex(index,
+      QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
   AppMenu menu(this);
   menu.addAction(open_->text() + '\t' + keyText("Return"), this, &FileSearchDialog::openSelection);
   menu.addAction(reveal_->text() + '\t' + keyText("Ctrl+Return"), this, &FileSearchDialog::reveal);

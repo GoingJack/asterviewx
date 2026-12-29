@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QSettings>
@@ -209,6 +210,57 @@ class SpeechTests final : public QObject {
     auto* video = window.findChild<SpeechDialog*>();
     QVERIFY(video && video->source() == "another.mp4");
     video->close();
+  }
+
+  void sortedTranscript() {
+    SpeechDialog dialog({});
+    dialog.show();
+    dialog.appendSegment(110, 200, "Zulu");
+    dialog.appendSegment(330, 500, "Alpha");
+    auto* table = dialog.table_;
+    auto* header = table->horizontalHeader();
+    QTRY_VERIFY(table->isVisible());
+    QVERIFY(table->isSortingEnabled());
+    QCOMPARE(table->selectionBehavior(), QAbstractItemView::SelectRows);
+    QCOMPARE(header->sectionResizeMode(0), QHeaderView::Interactive);
+    QCOMPARE(header->sectionResizeMode(1), QHeaderView::Interactive);
+    const auto click = [header](int col) {
+      QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
+                        {header->sectionViewportPosition(col) + 14, header->height() / 2});
+    };
+    click(1);
+    QCOMPARE(table->item(0, 1)->text(), QString("Alpha"));
+    dialog.appendSegment(610, 800, "Beta");
+    QCOMPARE(table->item(1, 1)->text(), QString("Beta"));
+    QCOMPARE(table->item(1, 0)->data(Qt::UserRole).toLongLong(), qint64(610));
+    QVERIFY(!dialog.edited_);
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      table->visualItemRect(table->item(0, 1)).center());
+    QVERIFY(table->selectionModel()->isRowSelected(0));
+    QVERIFY(table->item(0, 0)->isSelected());
+    const auto image = table->viewport()->grab().toImage();
+    const auto scale = image.devicePixelRatio();
+    for (int x = 2; x < table->viewport()->width() - 1; x += 4)
+      QCOMPARE(image.pixelColor(qRound(x * scale), qRound(3 * scale)), QColor("#364b94"));
+    QCOMPARE(dialog.transcript(false), QString("Zulu\nAlpha\nBeta"));
+    table->item(0, 0)->setCheckState(Qt::Unchecked);
+    QCOMPARE(dialog.transcript(false), QString("Zulu\nBeta"));
+    click(0);
+    click(0);
+    QCOMPARE(table->item(0, 1)->text(), QString("Beta"));
+    QCOMPARE(table->item(1, 0)->checkState(), Qt::Unchecked);
+    dialog.appendSegment(900, 990, "Last");
+    QCOMPARE(table->item(0, 1)->text(), QString("Last"));
+    QCOMPARE(dialog.transcript(true), QString("1\n00:00:00,110 --> 00:00:00,200\nZulu\n\n"
+                                             "2\n00:00:00,610 --> 00:00:00,800\nBeta\n\n"
+                                             "3\n00:00:00,900 --> 00:00:00,990\nLast\n"));
+    dialog.appendSegment(900, 1100, "Gamma");
+    click(1);
+    auto* text = table->item(1, 1);
+    QCOMPARE(text->text(), QString("Beta"));
+    text->setText("Zoom");
+    QCOMPARE(table->item(text->row(), 0)->data(Qt::UserRole).toLongLong(), qint64(610));
+    QCOMPARE(dialog.transcript(false), QString("Zulu\nZoom\nLast\nGamma"));
   }
 
   void editAndExport() {

@@ -54,10 +54,13 @@ struct Result {
     uint32_t idAt(size_t row) const;
   };
   std::array<std::vector<Group>, 3> ranks;
+  // Empty in relevance order. An explicit sort only permutes result offsets,
+  // keeping the compact ID runs and original index generations intact.
+  IndexBuffer<size_t> order;
   size_t count = 0;
   Key key(size_t row) const;
   size_t position(Key key) const;
-  Item item(size_t row) const;
+  Item item(size_t row, PathPart part = PathPart::Full) const;
 };
 
 Result search(const Catalogs& catalogs, const Query& query, const std::atomic_bool& cancel);

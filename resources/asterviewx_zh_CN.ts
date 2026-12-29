@@ -118,6 +118,13 @@
   <message><source>The recording toolbar will be hidden. Press Ctrl+Alt+Shift+P to pause or resume and Ctrl+Alt+Shift+X to stop.</source><translation>当前系统需要隐藏控制栏。用 Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></message>
 </context>
 <context>
+  <name>AppItemView</name>
+  <message><source>Fit this column</source><translation>按内容调整此列宽度</translation></message>
+  <message><source>Fit all columns</source><translation>自动调整所有列宽</translation></message>
+  <message><source>Restore default order</source><translation>恢复默认排序</translation></message>
+  <message><source>Reset columns</source><translation>恢复默认列设置</translation></message>
+</context>
+<context>
   <name>FileSearchDialog</name>
   <message><source>Folders</source><translation>文件夹</translation></message>
   <message><source>Videos</source><translation>视频</translation></message>
@@ -130,9 +137,21 @@
   <message><source>Startup disk</source><translation>启动磁盘</translation></message>
   <message><source>Name</source><translation>名称</translation></message>
   <message><source>Location</source><translation>所在位置</translation></message>
+  <message><source>Size</source><translation>大小</translation></message>
+  <message><source>Extension</source><translation>扩展名</translation></message>
   <message><source>Type</source><translation>类型</translation></message>
+  <message><source>Date modified</source><translation>修改时间</translation></message>
+  <message><source>Date created</source><translation>创建时间</translation></message>
+  <message><source>Date accessed</source><translation>访问时间</translation></message>
+  <message><source>Attributes</source><translation>属性</translation></message>
+  <message><source>Click to sort. Right-click to choose columns.</source><translation>单击排序，右键选择要显示的列。</translation></message>
+  <message><source>Sorting results…</source><translation>正在排序…</translation></message>
   <message><source>Folder</source><translation>文件夹</translation></message>
   <message><source>File</source><translation>文件</translation></message>
+  <message><source>Video</source><translation>视频</translation></message>
+  <message><source>Image</source><translation>图片</translation></message>
+  <message><source>Document</source><translation>文档</translation></message>
+  <message><source>Archive</source><translation>压缩包</translation></message>
   <message><source>File search — AsterViewX</source><translation>文件搜索 — AsterViewX</translation></message>
   <message><source>Search by file name</source><translation>按文件名搜索</translation></message>
   <message><source>Search files and folders…</source><translation>搜索文件和文件夹…</translation></message>

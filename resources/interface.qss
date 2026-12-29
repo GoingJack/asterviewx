@@ -123,7 +123,6 @@ QDialog#fileSearch { background: #1b202d; }
 }
 #fileSearch QPushButton:focus, #fileSearch QPushButton#fileFilter:focus,
 #fileSearch QPushButton#fileTips:focus { border-color: #98acff; }
-#fileSearch #fileBody { background: #141925; }
 #fileSearch #fileMessage { color: #edf1ff; font-size: 17px; font-weight: 600; }
 #fileSearch #fileHint { font-size: 14px; }
 #fileSearch QTableView {
@@ -131,11 +130,10 @@ QDialog#fileSearch { background: #1b202d; }
   selection-background-color: #2b3c68; selection-color: #e2ebff;
 }
 #fileSearch QTableView::item { border: 0; padding: 0 9px; }
-#fileSearch QTableView::item:hover:!selected { background: #21293c; }
 #fileSearch QTableView::item:selected { background: #2b3c68; color: #e2ebff; }
 #fileSearch QHeaderView { background: #1c2332; }
 #fileSearch QHeaderView::section {
-  background: #202737; color: #aab8d1; height: 30px; padding-left: 12px;
+  background: #202737; color: #aab8d1; height: 30px; padding: 0 12px;
   border: none; border-right: 1px solid #343e53; font-size: 12px;
 }
 #fileSearch QScrollBar:vertical { background: #141925; width: 9px; margin: 0; }
@@ -166,11 +164,34 @@ QDialog#fileSearch { background: #1b202d; }
 #speechDialog QComboBox::down-arrow { image: url(:/player-icons/tree-expanded.svg); width: 13px; height: 13px; }
 #speechDialog QComboBox QAbstractItemView, #speechResults, #speechResults QLineEdit {
   color: #f4f6ff; font-size: 15px; background: #131825; alternate-background-color: #191f2e;
-  selection-background-color: #364b94; selection-color: white; border: 1px solid #37415a;
+  selection-background-color: #364b94; selection-color: white; border: 1px solid #37415a; outline: none;
 }
-#speechResults::item { padding: 5px 8px; }
+#speechResults::item { border: none; padding: 5px 8px; }
+#speechResults::item:selected { background: #364b94; color: white; }
 #speechDialog QHeaderView::section {
-  background: #252c3e; color: #b6c3df; border: none; font-size: 13px; padding: 8px;
+  background: #252c3e; color: #b6c3df; border: none; border-right: 1px solid #3b455d;
+  font-size: 13px; padding: 8px;
+}
+#speechDialog QHeaderView::section:hover, #fileSearch QHeaderView::section:hover {
+  background: #303b54; color: #ecf2ff;
+}
+QTableView[rowTable="true"] QHeaderView::up-arrow {
+  image: url(:/player-icons/sort-up.svg); width: 12px; height: 12px;
+}
+QTableView[rowTable="true"] QHeaderView::down-arrow {
+  image: url(:/player-icons/tree-expanded.svg); width: 12px; height: 12px;
+}
+QTableView[rowTable="true"] QScrollBar:horizontal {
+  background: #141925; height: 10px; margin: 0;
+}
+QTableView[rowTable="true"] QScrollBar::handle:horizontal {
+  background: #4b5773; border-radius: 4px; min-width: 26px;
+}
+QTableView[rowTable="true"] QScrollBar::add-line:horizontal,
+QTableView[rowTable="true"] QScrollBar::sub-line:horizontal { width: 0; }
+QTableView[rowTable="true"] QScrollBar::add-page:horizontal,
+QTableView[rowTable="true"] QScrollBar::sub-page:horizontal {
+  background: transparent;
 }
 #speechDialog QProgressBar { background: #303849; border: none; border-radius: 2px; }
 #speechDialog QProgressBar::chunk { background: #8398ff; border-radius: 2px; }
@@ -328,7 +349,7 @@ QSlider#volumePopup::handle:vertical {
 }
 #playlistPanel QTreeView::item { min-height: 30px; padding: 2px; }
 #playlistPanel QTreeView::item:hover { background: #242a38; }
-#playlistPanel QTreeView::item:selected { background: #2a3459; }
+#playlistPanel QTreeView::item:selected, #playlistPanel QTreeView::branch:selected { background: #2a3459; }
 #playlistPanel QTreeView::branch:closed:has-children { image: url(:/player-icons/tree-collapsed.svg); }
 #playlistPanel QTreeView::branch:open:has-children { image: url(:/player-icons/tree-expanded.svg); }
 #playlistPanel QScrollBar:vertical, #ocrText QScrollBar:vertical, #ocrEditor QScrollBar:vertical {

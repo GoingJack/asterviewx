@@ -204,9 +204,11 @@ uint32_t Index::generation() const {
   return generation_;
 }
 
-Item Index::item(uint32_t row, uint32_t generation) const {
+Item Index::item(uint32_t row, uint32_t generation, PathPart part) const {
   std::lock_guard<std::mutex> lock(mutex_);
   if (generation != generation_ || !row || row >= size_ || at(row).kind == Kind::All) return {};
-  return {absolute(row), at(row).kind};
+  const auto& entry = at(row);
+  if (part == PathPart::Name) return {std::string(name(row)), entry.kind, entry.parent};
+  return {absolute(part == PathPart::Parent ? entry.parent : row), entry.kind, entry.parent};
 }
 }  // namespace FileSearch

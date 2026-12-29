@@ -81,6 +81,7 @@ struct FileSearchEngine::Session {
     bool dirty = false;
   };
   Catalogs indexes;
+  SortCache sortCache;  // owned by the serial query queue
   std::vector<Volume> volumes;
   std::vector<std::string> ignored;
   std::atomic_bool cancel{false}, stale{false}, needsSave{false};
@@ -227,6 +228,9 @@ FileSearchEngine::FileSearchEngine(QObject* parent, QString cacheDirectory)
     : QObject(parent), cacheDirectory_(std::move(cacheDirectory)) {
   scans_.setMaxThreadCount(1);
   queries_.setMaxThreadCount(1);
+  metadata_.setMaxThreadCount(1);
+  batch_.setSingleShot(true);
+  connect(&batch_, &QTimer::timeout, this, &FileSearchEngine::fetchDetails);
   poll_.setInterval(400);
   connect(&poll_, &QTimer::timeout, this, &FileSearchEngine::tick);
 }
@@ -234,9 +238,11 @@ FileSearchEngine::FileSearchEngine(QObject* parent, QString cacheDirectory)
 FileSearchEngine::~FileSearchEngine() {
   if (session_) session_->cancel = true;
   if (cancelQuery_) *cancelQuery_ = true;
+  cancelDetails();
   monitors_.clear();
   scans_.waitForDone();
   queries_.waitForDone();
+  metadata_.waitForDone();
 }
 
 void FileSearchEngine::stop() {
@@ -336,6 +342,7 @@ void FileSearchEngine::start(const QString& folder, bool preferVolume, Mode mode
 void FileSearchEngine::setActive(bool active) {
   if (active_ == active) return;
   active_ = active;
+  if (!active) cancelDetails();
   if (!active_ && cancelQuery_) {
     *cancelQuery_ = true;
     queries_.clear();
@@ -351,9 +358,57 @@ void FileSearchEngine::find(const QString& text, Kind kind) {
   runQuery(true);
 }
 
+void FileSearchEngine::sort(Column column, Qt::SortOrder order) {
+  if (sort_.column == column && sort_.order == order) return;
+  sort_ = {column, order};
+  runQuery(true);
+}
+
 void FileSearchEngine::publish(Result result) {
+  cancelDetails();
   result_ = std::move(result);
   emit resultsChanged();
+}
+
+void FileSearchEngine::cancelDetails() {
+  batch_.stop();
+  if (cancelDetails_) *cancelDetails_ = true;
+  cancelDetails_.reset();
+  metadata_.clear();
+  requested_.clear();
+  details_.clear();
+}
+
+const Details* FileSearchEngine::details(int row) {
+  if (const auto* cached = details_.object(row)) return cached;
+  if (!active_ || size_t(row) >= result_.count) return nullptr;
+  if (!requested_.contains(row)) requested_.insert(row, result_.item(size_t(row)).path);
+  if (!cancelDetails_ && !batch_.isActive()) batch_.start();
+  return nullptr;
+}
+
+// Coalesce all cells requested by a paint pass. A new result set invalidates
+// both the bounded cache and outstanding reads, even if the row numbers match.
+void FileSearchEngine::fetchDetails() {
+  if (requested_.isEmpty()) return;
+  auto cancel = cancelDetails_ = std::make_shared<std::atomic_bool>(false);
+  metadata_.start(new Task([this, cancel, requests = requested_] {
+    QMap<int, Details> values;
+    for (auto it = requests.cbegin(); it != requests.cend(); ++it) {
+      if (*cancel) return;
+      values.insert(it.key(), readDetails(it.value()));
+    }
+    QMetaObject::invokeMethod(this, [this, cancel, values] {
+      if (*cancel) return;
+      for (auto it = values.cbegin(); it != values.cend(); ++it) {
+        requested_.remove(it.key());
+        details_.insert(it.key(), new Details(it.value()));
+      }
+      cancelDetails_.reset();
+      emit detailsChanged(values.firstKey(), values.lastKey());
+      if (!requested_.isEmpty()) batch_.start();
+    }, Qt::QueuedConnection);
+  }));
 }
 
 void FileSearchEngine::runQuery(bool changedByUser) {
@@ -374,8 +429,10 @@ void FileSearchEngine::runQuery(bool changedByUser) {
     return;
   }
   auto cancel = cancelQuery_ = std::make_shared<std::atomic_bool>(false);
-  queries_.start(new Task([this, s = session_, cancel, q = query_] {
+  queries_.start(new Task([this, s = session_, cancel, q = query_, requested = sort_, changedByUser] {
+    if (changedByUser) s->sortCache = {};
     auto result = std::make_shared<Result>(search(s->indexes, q, *cancel));
+    sortResults(*result, requested, *cancel, &s->sortCache);
     if (cancel->load()) return;
     QMetaObject::invokeMethod(this, [this, cancel, result] {
       if (!cancel->load()) {
@@ -385,6 +442,7 @@ void FileSearchEngine::runQuery(bool changedByUser) {
       }
     }, Qt::QueuedConnection);
   }));
+  if (sorting()) emit statusChanged();
 }
 
 void FileSearchEngine::tick() {

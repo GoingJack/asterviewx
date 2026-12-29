@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Cache.h"
-#include "Query.h"
+#include "ResultSort.h"
 
+#include <QCache>
+#include <QMap>
 #include <QObject>
 #include <QElapsedTimer>
 #include <QThreadPool>
@@ -25,6 +27,9 @@ class FileSearchEngine final : public QObject {
   qint64 cacheBytes() const { return FileSearch::Cache::diskBytes(cacheDirectory_); }
   void setActive(bool active);
   void find(const QString& text, FileSearch::Kind kind);
+  void sort(FileSearch::Column column, Qt::SortOrder order);
+  bool sorting() const { return cancelQuery_ && sort_.column != FileSearch::Column::Relevance; }
+  const FileSearch::Details* details(int row);
   bool isRunning() const { return session_ != nullptr; }
   bool building() const { return building_; }
   bool stale() const;
@@ -46,21 +51,29 @@ class FileSearchEngine final : public QObject {
  signals:
   void statusChanged();
   void resultsChanged();
+  void detailsChanged(int first, int last);
 
  private:
   struct Session;
   void tick();
   void runQuery(bool changedByUser = false);
   void publish(FileSearch::Result result);
+  void fetchDetails();
+  void cancelDetails();
   QTimer poll_;
   const QString cacheDirectory_;
   QElapsedTimer timer_;
   QElapsedTimer checkpointTimer_;
-  QThreadPool scans_, queries_;
+  QThreadPool scans_, queries_, metadata_;
+  QTimer batch_;
+  QCache<int, FileSearch::Details> details_{1024};
+  QMap<int, std::string> requested_;
+  std::shared_ptr<std::atomic_bool> cancelDetails_;
   std::shared_ptr<Session> session_;
   std::vector<std::unique_ptr<FileSearch::Monitor>> monitors_;
   std::shared_ptr<std::atomic_bool> cancelQuery_;
   FileSearch::Query query_{QString()};
+  FileSearch::Sort sort_;
   FileSearch::Result result_;
   bool building_ = false;
   bool updating_ = false;

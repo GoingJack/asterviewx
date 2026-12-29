@@ -1,5 +1,6 @@
 #include "SpeechDialog.h"
 
+#include "AppItemView.h"
 #include "AppStartup.h"
 #include "MediaFiles.h"
 #include "PlaylistModel.h"
@@ -26,6 +27,8 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 const QStringList audioExtensions = {"mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
                                      "wma", "aiff", "aif", "amr", "ape", "mka", "ac3", "caf"};
@@ -37,6 +40,16 @@ QString timestamp(qint64 ms, bool precise = false) {
   if (precise) time += QStringLiteral(",%1").arg(ms % 1000, 3, 10, zero);
   return time;
 }
+
+class SegmentStart final : public QTableWidgetItem {
+ public:
+  explicit SegmentStart(qint64 ms) : QTableWidgetItem(timestamp(ms)) {
+    setData(Qt::UserRole, ms);
+  }
+  bool operator<(const QTableWidgetItem& other) const override {
+    return data(Qt::UserRole).toLongLong() < other.data(Qt::UserRole).toLongLong();
+  }
+};
 
 QString droppedFile(const QMimeData* data) {
   const auto urls = data->urls();
@@ -155,22 +168,18 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent) : QDialog(paren
   progress_->setTextVisible(false);
   progress_->setFixedHeight(4);
   layout->addWidget(progress_);
-  table_ = new QTableWidget(0, 2, this);
+  auto* results = new AppItemView::TableWidget(this);
+  table_ = results;
   table_->setObjectName("speechResults");
+  table_->setColumnCount(2);
   table_->setHorizontalHeaderLabels({tr("Include · Start"), tr("Transcript · Double-click to edit")});
   table_->horizontalHeaderItem(0)->setToolTip(
       tr("Only checked rows are copied or saved. Check a skipped row to include it again."));
-  table_->verticalHeader()->hide();
+  results->setupColumns({{"start", qMax(140, table_->horizontalHeader()->sectionSizeHint(0) + 20)},
+                         {"transcript", 0}}, 0);
   table_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
   table_->verticalHeader()->setMinimumSectionSize(38);
-  table_->horizontalHeader()->setStretchLastSection(true);
-  table_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-  table_->horizontalHeader()->setSectionsClickable(false);
-  table_->setColumnWidth(0, qMax(130, table_->horizontalHeader()->sectionSizeHint(0)));
-  table_->setShowGrid(false);
   table_->setAlternatingRowColors(true);
-  table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-  table_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   connect(table_, &QTableWidget::cellChanged, this, [this] {
     edited_ = true;
     updateExportControls(true);
@@ -363,15 +372,18 @@ void SpeechDialog::appendSegment(qint64 startMs, qint64 endMs, const QString& te
   const QSignalBlocker block(table_);
   const int row = table_->rowCount();
   table_->insertRow(row);
-  auto* time = new QTableWidgetItem(timestamp(startMs));
+  auto* time = new SegmentStart(startMs);
   time->setTextAlignment(Qt::AlignCenter);
   time->setFlags((time->flags() & ~Qt::ItemIsEditable) | Qt::ItemIsUserCheckable);
   time->setCheckState(Qt::Checked);
   time->setForeground(QColor("#aebfff"));
-  time->setData(Qt::UserRole, startMs);
   time->setData(Qt::UserRole + 1, endMs);
-  table_->setItem(row, 0, time);
-  table_->setItem(row, 1, new QTableWidgetItem(text));
+  time->setData(Qt::UserRole + 2, row);
+  // QTableWidget can move a row as soon as its sort key is set.
+  QTableWidgetItem* cells[] = {time, new QTableWidgetItem(text)};
+  const int key = table_->horizontalHeader()->sortIndicatorSection() == 1 ? 1 : 0;
+  table_->setItem(row, 1 - key, cells[1 - key]);
+  table_->setItem(row, key, cells[key]);
   if (!row) {
     placeholder_->hide();
     table_->show();
@@ -380,12 +392,23 @@ void SpeechDialog::appendSegment(qint64 startMs, qint64 endMs, const QString& te
 }
 
 QString SpeechDialog::transcript(bool subtitles) const {
-  QStringList lines;
-  int number = 0;
+  // Sorting the view is for proofreading. Export in the original time order,
+  // including the order of segments with identical timestamps.
+  QVector<const QTableWidgetItem*> included;
   for (int row = 0; row < table_->rowCount(); ++row) {
     const auto* time = table_->item(row, 0);
-    if (time->checkState() != Qt::Checked) continue;
-    const QString text = table_->item(row, 1)->text().trimmed();
+    if (time->checkState() == Qt::Checked) included.append(time);
+  }
+  std::sort(included.begin(), included.end(), [](const auto* a, const auto* b) {
+    const auto start = a->data(Qt::UserRole).toLongLong();
+    const auto other = b->data(Qt::UserRole).toLongLong();
+    if (start != other) return start < other;
+    return a->data(Qt::UserRole + 2).toInt() < b->data(Qt::UserRole + 2).toInt();
+  });
+  QStringList lines;
+  int number = 0;
+  for (const auto* time : included) {
+    const QString text = table_->item(time->row(), 1)->text().trimmed();
     if (text.isEmpty()) continue;
     if (subtitles) {
       lines << QString::number(++number)

@@ -290,6 +290,8 @@ uint32_t Result::Group::idAt(size_t row) const {
 }
 
 Result::Key Result::key(size_t row) const {
+  if (row >= count) return {};
+  if (!order.empty()) row = order[row];
   for (const auto& rank : ranks) {
     for (const auto& group : rank) {
       if (row < group.size()) return {group.catalog.get(), group.generation, group.idAt(row)};
@@ -310,7 +312,11 @@ size_t Result::position(Key key) const {
           if (group.idAt(mid) < key.id) lo = mid + 1;
           else hi = mid;
         }
-        if (lo < group.size() && group.idAt(lo) == key.id) return offset + lo;
+        if (lo < group.size() && group.idAt(lo) == key.id) {
+          const auto original = offset + lo;
+          if (order.empty()) return original;
+          return size_t(std::find(order.begin(), order.end(), original) - order.begin());
+        }
       }
       offset += group.size();
     }
@@ -318,8 +324,8 @@ size_t Result::position(Key key) const {
   return count;
 }
 
-Item Result::item(size_t row) const {
+Item Result::item(size_t row, PathPart part) const {
   const auto k = key(row);
-  return k.catalog ? k.catalog->item(k.id, k.generation) : Item{};
+  return k.catalog ? k.catalog->item(k.id, k.generation, part) : Item{};
 }
 }  // namespace FileSearch

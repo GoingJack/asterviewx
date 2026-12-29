@@ -26,6 +26,8 @@ find_package(LibVLC REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindFFmpeg.cmake")
 
 add_library(asterviewx_core STATIC
+  src/AppItemView.cpp
+  src/AppItemView.h
   src/AppMenu.h
   src/AppSettings.cpp
   src/AppSettings.h
@@ -141,6 +143,7 @@ if(APPLE OR WIN32)
     src/filesearch/Index.cpp src/filesearch/Index.h src/filesearch/IndexMemory.h
     src/filesearch/Query.cpp src/filesearch/Query.h
     src/filesearch/Reconcile.cpp
+    src/filesearch/ResultSort.cpp src/filesearch/ResultSort.h
     src/filesearch/Scanner.cpp src/filesearch/Scanner.h)
   target_include_directories(asterviewx_file_index PUBLIC src)
   target_link_libraries(asterviewx_file_index PUBLIC ${QT_PACKAGE}::Core)

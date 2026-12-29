@@ -20,9 +20,11 @@ struct Counts {
 
 struct Query;
 struct Result;
+enum class PathPart { Full, Parent, Name };
 struct Item {
   std::string path;
   Kind kind = Kind::All;
+  uint32_t parent = 0;
 };
 
 // One tree per root. Each row stores a basename once. Parent and sibling links
@@ -37,7 +39,7 @@ class Index {
   Counts counts() const;
   uint32_t generation() const;
   const std::string& root() const { return root_; }
-  Item item(uint32_t row, uint32_t generation) const;
+  Item item(uint32_t row, uint32_t generation, PathPart part = PathPart::Full) const;
 
   // Refresh the immediate children of this directory. Newly arrived
   // subdirectories are followed, existing subtrees keep their IDs.

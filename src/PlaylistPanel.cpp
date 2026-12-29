@@ -1,5 +1,6 @@
 #include "PlaylistPanel.h"
 
+#include "AppItemView.h"
 #include "AppMenu.h"
 #include "PlaylistModel.h"
 #ifdef ASTER_SPEECH
@@ -432,6 +433,7 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   tools->addWidget(sort_);
   layout->addLayout(tools);
   view_ = new MediaList(this);
+  AppItemView::setupRows(view_);
   view_->setObjectName("mediaItems");
   filter_ = new MediaFilter(this);
   filter_->setSourceModel(model_);
@@ -445,17 +447,14 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   view_->setDefaultDropAction(Qt::MoveAction);
   view_->setDropIndicatorShown(true);
   view_->setContextMenuPolicy(Qt::CustomContextMenu);
-  view_->setMouseTracking(true);
-  view_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   view_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
-  view_->setWrapping(false);
   view_->setUniformItemSizes(true);
   view_->setLayoutMode(QListView::Batched);
   view_->setBatchSize(256);
-  view_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   view_->setResizeMode(QListView::Fixed);
   view_->viewport()->installEventFilter(this);
   folderTree_ = new QTreeView(this);
+  AppItemView::setupRows(folderTree_);
   folderModel_ = new FolderTreeModel(this);
   folderTree_->setModel(folderModel_);
   folderTree_->setHeaderHidden(true);
@@ -463,7 +462,6 @@ PlaylistPanel::PlaylistPanel(PlaylistModel* model, QWidget* parent)
   folderTree_->setUniformRowHeights(true);
   folderTree_->setAnimated(false);
   folderTree_->setContextMenuPolicy(Qt::CustomContextMenu);
-  folderTree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   folderTree_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
   // Keep row text and favorites aligned as filtering removes the need to scroll.
   for (auto* bar : {view_->verticalScrollBar(), folderTree_->verticalScrollBar()}) {

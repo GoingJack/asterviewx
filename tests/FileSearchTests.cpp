@@ -2,14 +2,18 @@
 #include "filesearch/FileSearchDialog.h"
 
 #include <QClipboard>
+#include <QContextMenuEvent>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTableView>
@@ -31,6 +35,33 @@ bool touch(const QString& path) {
 }
 
 QString canonical(const QString& path) { return QFileInfo(path).canonicalFilePath(); }
+
+QMenu* columnMenu(QTableView* table, int section) {
+  auto* header = table->horizontalHeader();
+  const QPoint at(header->sectionViewportPosition(section) + 12, header->height() / 2);
+  QContextMenuEvent context(QContextMenuEvent::Mouse, at, header->viewport()->mapToGlobal(at));
+  QApplication::sendEvent(header->viewport(), &context);
+  return qobject_cast<QMenu*>(QApplication::activePopupWidget());
+}
+
+void clickHeader(QTableView* table, Column column) {
+  auto* header = table->horizontalHeader();
+  const QPoint at(header->sectionViewportPosition(int(column)) + 16, header->height() / 2);
+  QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+}
+
+void dragDivider(QTableView* table, Column column, int delta) {
+  auto* header = table->horizontalHeader();
+  auto* viewport = header->viewport();
+  const int edge = header->sectionViewportPosition(int(column)) + header->sectionSize(int(column));
+  const QPoint start(edge - 2, header->height() / 2), end(start.x() + delta, start.y());
+  QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, start);
+  QMouseEvent move(QEvent::MouseMove, end, viewport->mapToGlobal(end), Qt::NoButton,
+                   Qt::LeftButton, Qt::NoModifier);
+  QApplication::sendEvent(viewport, &move);
+  QTest::mouseRelease(viewport, Qt::LeftButton, Qt::NoModifier, end);
+  QApplication::processEvents();
+}
 
 QString indexFile(const QString& path) {
   QDir dir(path);
@@ -61,6 +92,134 @@ class FileSearchTests final : public QObject {
     QVERIFY(QSettings().fileName().startsWith(profile_.path()));
     QSettings().setValue("application/language", qEnvironmentVariable("ASTER_TEST_LANGUAGE", "en"));
     configureInterface();
+  }
+
+  void cleanup() {
+    QSettings().remove("itemViews/fileResults");
+  }
+
+  void sortAcrossCatalogs() {
+    auto first = std::make_shared<Index>("/B");
+    auto second = std::make_shared<Index>("/A");
+    first->append({{0, 0, "clip10.mp4"}, {0, 0, "other-clip.txt"}, {0, 14, "clip2"}});
+    second->append({{0, 0, "Clip1.jpg"}, {0, 0, "clip"}, {0, 0, "clip11.mov"}});
+    first->finish();
+    second->finish();
+    std::atomic_bool cancel{false};
+    for (const auto& term : {"", "clip"}) {
+      auto result = search({first, second}, Query(term), cancel);
+      const auto original = result.key(0);
+      QCOMPARE(result.count, size_t(6));
+      sortResults(result, {Column::Name}, cancel);
+      QCOMPARE(displayPath(result.item(0).path), QString("/A/clip"));
+      QCOMPARE(displayPath(result.item(1).path), QString("/A/Clip1.jpg"));
+      QCOMPARE(displayPath(result.item(2).path), QString("/B/clip2"));
+      QCOMPARE(displayPath(result.item(3).path), QString("/B/clip10.mp4"));
+      for (size_t row = 0; row < result.count; ++row)
+        QCOMPARE(result.position(result.key(row)), row);
+      QVERIFY(!result.key(result.count).catalog);
+      sortResults(result, {Column::Location}, cancel);
+      for (size_t row = 0; row < result.count; ++row)
+        QVERIFY(displayPath(result.item(row).path).startsWith(row < 3 ? "/A/" : "/B/"));
+      sortResults(result, {Column::Extension, Qt::DescendingOrder}, cancel);
+      QCOMPARE(displayPath(result.item(0).path), QString("/B/other-clip.txt"));
+      QCOMPARE(displayPath(result.item(1).path), QString("/B/clip10.mp4"));
+      sortResults(result, {Column::Type}, cancel);
+      for (size_t row = 1; row < result.count; ++row)
+        QVERIFY(typeName(result.item(row - 1).kind) <= typeName(result.item(row).kind));
+      sortResults(result, {}, cancel);
+      QCOMPARE(result.position(original), size_t(0));
+      QVERIFY(result.order.empty());
+    }
+  }
+
+  void metadataOrder() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString path = canonical(temp.path());
+    const auto root = path.toUtf8().toStdString();
+    auto table = std::make_shared<Index>(root);
+    const auto now = QDateTime::currentDateTimeUtc().addDays(-2);
+    const int sizes[] = {1024, 5, 100000};
+    for (int i = 0; i < 3; ++i) {
+      const auto name = QString("file%1.txt").arg(i);
+      QFile file(temp.filePath(name));
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QCOMPARE(file.write(QByteArray(sizes[i], 'a')), qint64(sizes[i]));
+      QVERIFY(file.flush());
+      QVERIFY(file.setFileTime(now.addSecs(-i * 60), QFileDevice::FileModificationTime));
+      file.close();
+      table->append({{0, 0, name.toStdString()}});
+    }
+    QVERIFY(QDir(path).mkdir("folder.part"));
+    table->append({{0, 1, "folder.part"}, {0, 0, "vanished.txt"}});
+    table->finish();
+    std::atomic_bool cancel{false};
+    auto result = search({table}, Query(""), cancel);
+    const auto name = [&](size_t row) { return displayPath(result.item(row, PathPart::Name).path); };
+    sortResults(result, {Column::Size}, cancel);
+    QCOMPARE(name(0), QString("file1.txt"));
+    QCOMPARE(name(1), QString("file0.txt"));
+    QCOMPARE(name(2), QString("file2.txt"));
+    sortResults(result, {Column::Size, Qt::DescendingOrder}, cancel);
+    QCOMPARE(name(0), QString("file2.txt"));
+    QCOMPARE(name(2), QString("file1.txt"));
+    sortResults(result, {Column::Modified}, cancel);
+    QCOMPARE(name(0), QString("file2.txt"));
+    QCOMPARE(name(1), QString("file1.txt"));
+    QCOMPARE(name(2), QString("file0.txt"));
+    QCOMPARE(name(4), QString("vanished.txt"));
+    for (const auto col : {Column::Created, Column::Accessed}) {
+      sortResults(result, {col}, cancel);
+      for (size_t i = 0; i < 4; ++i) {
+        const auto value = readDetails(result.item(i).path).value(col);
+        QVERIFY(value != Details::unknown);
+        if (i > 0) QVERIFY(readDetails(result.item(i - 1).path).value(col) <= value);
+      }
+    }
+    QVERIFY(readDetails(root + "/folder.part").attributes.contains('D'));
+    sortResults(result, {Column::Attributes}, cancel);
+    for (size_t i = 1; i < result.count; ++i)
+      QVERIFY(readDetails(result.item(i - 1).path).attributes <= readDetails(result.item(i).path).attributes);
+  }
+
+  void liveSizeOrder() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = canonical(temp.path()).toUtf8().toStdString();
+    QVERIFY(QDir(temp.path()).mkdir("keep"));
+    for (int bytes : {10, 20, 30, 40}) {
+      QFile file(temp.filePath(QString::number(bytes)));
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QCOMPARE(file.write(QByteArray(bytes, 'x')), qint64(bytes));
+    }
+    // Synthetic children exercise the large-catalog path without creating
+    // thousands of real folders. A shallow refresh keeps these IDs intact.
+    Batch folders{{0, 1, "keep"}};
+    for (uint64_t i = 2; i <= 4100; ++i) folders.push_back({1, i, std::to_string(i)});
+    auto table = std::make_shared<Index>(root);
+    table->append({{0, 0, "30"}, {0, 0, "10"}, {0, 0, "20"}, {0, 0, "40"}});
+    table->append(folders);
+    table->finish();
+    std::atomic_bool cancel{false};
+    SortCache cache;
+    const auto sorted = [&] {
+      auto result = search({table}, Query(""), cancel);
+      sortResults(result, {Column::Size}, cancel, &cache);
+      QStringList names;
+      for (size_t i = 0; i < 4; ++i) names << displayPath(result.item(i, PathPart::Name).path);
+      return names;
+    };
+    QCOMPARE(sorted(), QStringList({"10", "20", "30", "40"}));
+    QVERIFY(!cache.catalogs.empty());
+    QVERIFY(QFile::rename(temp.filePath("10"), temp.filePath("renamed")));
+    QVERIFY(table->refresh(root, cancel));
+    QCOMPARE(sorted(), QStringList({"renamed", "20", "30", "40"}));
+    table->reset();
+    table->append({{0, 0, "20"}, {0, 0, "40"}, {0, 0, "renamed"}, {0, 0, "30"}});
+    table->append(folders);
+    table->finish();
+    QCOMPARE(sorted(), QStringList({"renamed", "20", "30", "40"}));
   }
 
   void parentsAndNames() {
@@ -764,6 +923,296 @@ class FileSearchTests final : public QObject {
     QTRY_VERIFY(!window.isVisible());
     QVERIFY(indexFile(storage).isEmpty());
     QVERIFY(!QSettings().contains("fileSearch/folder"));
+  }
+
+  void resultColumns() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = canonical(temp.path());
+    for (const auto& file : {"clip2.mp4", "clip10.mov", "report.txt", "cover.png"})
+      QVERIFY(touch(temp.filePath(file)));
+    const int location = int(Column::Location), size = int(Column::Size);
+    const int modified = int(Column::Modified), extension = int(Column::Extension);
+    const auto storage = profile_.filePath("column-index");
+    int width = 0;
+    {
+      FileSearchDialog window(storage);
+      window.setFolder(root);
+      window.resize(980, 550);
+      window.present();
+      auto* table = window.findChild<QTableView*>("fileResults");
+      QVERIFY(table);
+      auto* model = table->model();
+      auto* header = table->horizontalHeader();
+      QTRY_COMPARE(model->rowCount(), 4);
+      QCOMPARE(table->selectionBehavior(), QAbstractItemView::SelectRows);
+      QVERIFY(table->isSortingEnabled());
+      QCOMPARE(header->sortIndicatorSection(), -1);
+      QCOMPARE(model->columnCount(), int(Column::Count));
+      for (int i = 0; i < model->columnCount(); ++i)
+        QCOMPARE(header->sectionResizeMode(i), QHeaderView::Interactive);
+      QVERIFY(table->isColumnHidden(extension));
+      QVERIFY(!table->isColumnHidden(size) && !table->isColumnHidden(modified));
+      QTRY_VERIFY(model->index(0, modified).data().toString().contains(':'));
+      QTRY_VERIFY(model->index(0, size).data().toString().contains('0'));
+
+      auto* viewport = table->viewport();
+      const auto checkRow = [table, viewport](int row) {
+        QApplication::processEvents();
+        QCOMPARE(table->currentIndex().row(), row);
+        QVERIFY(table->selectionModel()->isRowSelected(row));
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        // The name delegate, Qt cells and unused area must all paint the
+        // exact same selection, including after focus returns to the query.
+        const auto image = viewport->grab().toImage();
+        const auto scale = image.devicePixelRatio();
+        const int y = qRound((table->rowViewportPosition(row) + 3) * scale);
+        for (int x = 2; x < viewport->width() - 1; x += 3)
+          QCOMPARE(image.pixelColor(qRound(x * scale), y), QColor("#2b3c68"));
+      };
+      checkRow(0);
+      QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, table->visualRect(model->index(2, size)).center());
+      checkRow(2);
+      auto* input = window.findChild<QLineEdit*>("fileQuery");
+      input->setFocus();
+      QTest::keyClick(input, Qt::Key_Up);
+      checkRow(1);
+
+      const int old = table->columnWidth(0);
+      dragDivider(table, Column::Name, -65);
+      width = table->columnWidth(0);
+      QVERIFY(qAbs(width - old + 65) <= 2);
+      const int previous = table->columnWidth(modified);
+      const int left = header->sectionViewportPosition(modified);
+      dragDivider(table, Column::Modified, -20);
+      QVERIFY(qAbs(table->columnWidth(modified) - previous + 20) <= 2);
+      QCOMPARE(header->sectionViewportPosition(modified), left);
+      QCOMPARE(header->sortIndicatorSection(), -1);
+      auto* menu = columnMenu(table, location);
+      QVERIFY(menu && menu->objectName() == "columnMenu");
+      const auto* name = menu->findChild<QAction*>("name");
+      auto* show = menu->findChild<QAction*>("extension");
+      QVERIFY(name && name->isChecked() && !name->isEnabled());
+      QVERIFY(show && show->isEnabled() && !show->isChecked());
+      show->trigger();
+      menu->close();
+      QVERIFY(!table->isColumnHidden(extension));
+      QCOMPARE(table->columnWidth(0), width);
+      checkRow(1);
+      menu = columnMenu(table, 0);
+      QVERIFY(menu);
+      auto* hide = menu->findChild<QAction*>("location");
+      QVERIFY(hide && hide->isChecked());
+      hide->trigger();
+      menu->close();
+      QVERIFY(table->isColumnHidden(location));
+      QVERIFY(header->length() < viewport->width() - 16);
+      const QPoint end(viewport->width() - 8, table->rowViewportPosition(3) + 15);
+      QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, end);
+      checkRow(3);
+      const auto selected = table->currentIndex().data(Qt::UserRole + 1);
+      clickHeader(table, Column::Name);
+      QTRY_COMPARE(model->index(0, 0).data().toString(), QString("clip2.mp4"));
+      QTRY_COMPARE(model->index(1, 0).data().toString(), QString("clip10.mov"));
+      QCOMPARE(table->currentIndex().data(Qt::UserRole + 1), selected);
+      QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+      clickHeader(table, Column::Name);
+      QTRY_COMPARE(model->index(0, 0).data().toString(), QString("report.txt"));
+      QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+      QCOMPARE(table->currentIndex().data(Qt::UserRole + 1), selected);
+      checkRow(table->currentIndex().row());
+      QTRY_VERIFY(model->index(0, modified).data().toString().contains(':'));
+      menu = columnMenu(table, 0);
+      QVERIFY(menu);
+      QSignalSpy restored(model, &QAbstractItemModel::modelReset);
+      menu->actions().at(menu->actions().size() - 2)->trigger();
+      menu->close();
+      QTRY_VERIFY(!restored.isEmpty());
+      QCOMPARE(header->sortIndicatorSection(), -1);
+      QCOMPARE(table->currentIndex().data(Qt::UserRole + 1), selected);
+      QCOMPARE(table->columnWidth(0), width);
+      input->setText("absent");
+      QTRY_COMPARE(model->rowCount(), 0);
+      QVERIFY(header->isVisible());
+    }
+    FileSearchDialog reopened(storage);
+    reopened.setFolder(root);
+    reopened.present();
+    auto* table = reopened.findChild<QTableView*>("fileResults");
+    QTRY_COMPARE(table->model()->rowCount(), 4);
+    QCOMPARE(table->columnWidth(0), width);
+    QVERIFY(!table->isColumnHidden(extension) && table->isColumnHidden(location));
+    auto* menu = columnMenu(table, 0);
+    QVERIFY(menu);
+    menu->actions().last()->trigger();
+    menu->close();
+    QVERIFY(table->isColumnHidden(extension) && !table->isColumnHidden(location));
+    QCOMPARE(table->horizontalHeader()->length(), table->viewport()->width());
+    // Fit one column through a real menu activation. It must leave space
+    // for the custom name icon as well as the full file name.
+    const int original = table->columnWidth(0);
+    menu = columnMenu(table, 0);
+    QVERIFY(menu);
+    auto* fit = menu->actions().first();
+    QSignalSpy activated(fit, &QAction::triggered);
+    const auto point = menu->actionGeometry(fit).center();
+    // QMenu ignores clicks until the pointer has moved after popup. Keep the
+    // motion local to the widget so this test never moves the system cursor.
+    for (int x = 10; x >= 0; --x) {
+      const auto pos = point - QPoint(x, 0);
+      QMouseEvent move(QEvent::MouseMove, pos, menu->mapToGlobal(pos), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent(menu, &move);
+    }
+    QCOMPARE(menu->activeAction(), fit);
+    QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, point);
+    QCOMPARE(activated.count(), 1);
+    QVERIFY(table->columnWidth(0) < original);
+    QVERIFY(table->columnWidth(0) >= table->fontMetrics().horizontalAdvance("clip10.mov") + 54);
+    const int fitted = table->columnWidth(0);
+    table->setColumnWidth(0, original);
+    table->setColumnWidth(size, 222);
+    menu = columnMenu(table, 0);
+    QVERIFY(menu);
+    menu->actions().at(1)->trigger();
+    menu->close();
+    QCOMPARE(table->columnWidth(0), fitted);
+    QVERIFY(table->columnWidth(size) < 222);
+    QVERIFY(table->isColumnHidden(extension));
+    table->setColumnWidth(0, original);
+    auto* header = table->horizontalHeader();
+    QTest::mouseDClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
+                       {original - 1, header->height() / 2});
+    QCOMPARE(table->columnWidth(0), fitted);
+    QCOMPARE(header->sortIndicatorSection(), -1);
+    table->setColumnWidth(0, original);
+    auto* input = reopened.findChild<QLineEdit*>("fileQuery");
+    // The offscreen platform has no window manager to return focus after the menu closes.
+    reopened.activateWindow();
+    input->setFocus();
+    QTRY_VERIFY(input->hasFocus());
+    QTest::keyClick(input, Qt::Key_Plus, Qt::ControlModifier | Qt::KeypadModifier);
+    QCOMPARE(table->columnWidth(0), fitted);
+    QVERIFY(input->text().isEmpty());
+  }
+
+  void horizontalSorting() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    QVERIFY(touch(temp.filePath("two.mp4")));
+    QVERIFY(touch(temp.filePath("one.pdf")));
+    FileSearchDialog window(profile_.filePath("wide-index"));
+    window.resize(710, 402);
+    window.setFolder(temp.path());
+    window.present();
+    auto* table = window.findChild<QTableView*>("fileResults");
+    auto* model = table->model();
+    auto* header = table->horizontalHeader();
+    auto* bar = table->horizontalScrollBar();
+    QTRY_COMPARE(model->rowCount(), 2);
+    for (const auto id : {"extension", "type", "created", "accessed", "attributes"}) {
+      auto* menu = columnMenu(table, 0);
+      QVERIFY(menu);
+      auto* action = menu->findChild<QAction*>(id);
+      QVERIFY(action && !action->isChecked());
+      action->trigger();
+      menu->close();
+    }
+    QTRY_VERIFY(bar->maximum() > 0);
+    for (int col = 0; col < model->columnCount(); ++col) {
+      bar->setValue(header->sectionPosition(col));
+      const int offset = bar->value();
+      QVERIFY(header->sectionViewportPosition(col) >= 0);
+      for (auto direction : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+        QSignalSpy published(model, &QAbstractItemModel::modelReset);
+        clickHeader(table, Column(col));
+        QTRY_VERIFY(!published.isEmpty());
+        QCOMPARE(bar->value(), offset);
+        QCOMPARE(header->sortIndicatorSection(), col);
+        QCOMPARE(header->sortIndicatorOrder(), direction);
+        QVERIFY(table->selectionModel()->isRowSelected(table->currentIndex().row()));
+      }
+    }
+    const int offset = bar->value();
+    QCOMPARE(offset, bar->maximum());
+    auto* input = window.findChild<QLineEdit*>("fileQuery");
+    input->setFocus();
+    const int row = table->currentIndex().row();
+    QTest::keyClick(input, row == 0 ? Qt::Key_Down : Qt::Key_Up);
+    QCOMPARE(table->currentIndex().row(), 1 - row);
+    QCOMPARE(bar->value(), offset);
+    const auto cell = model->index(1 - row, int(Column::Attributes));
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, table->visualRect(cell).center());
+    QCOMPARE(table->currentIndex(), cell);
+    const auto selected = cell.data(Qt::UserRole + 1);
+    auto* menu = columnMenu(table, int(Column::Attributes));
+    QVERIFY(menu);
+    auto* action = menu->findChild<QAction*>("attributes");
+    QVERIFY(action);
+    action->trigger();
+    menu->close();
+    QVERIFY(table->isColumnHidden(int(Column::Attributes)));
+    QVERIFY(!table->isColumnHidden(table->currentIndex().column()));
+    QCOMPARE(table->currentIndex().data(Qt::UserRole + 1), selected);
+    QCOMPARE(header->sortIndicatorSection(), -1);
+    QTRY_COMPARE(bar->value(), bar->maximum());
+  }
+
+  void sortedPagesAndLiveUpdates() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    for (int i = 1; i <= 530; ++i)
+      QVERIFY(touch(temp.filePath(QString("image%1.png").arg(i))));
+    FileSearchDialog window(profile_.filePath("pages-index"));
+    window.resize(window.minimumSize());
+    window.setFolder(temp.path());
+    window.present();
+    auto* table = window.findChild<QTableView*>("fileResults");
+    auto* input = window.findChild<QLineEdit*>("fileQuery");
+    auto* model = table->model();
+    const auto at = [model](int row) { return model->index(row, 0).data().toString(); };
+    QTRY_COMPARE(model->rowCount(), 512);
+    QVERIFY(model->canFetchMore({}));
+    QTRY_VERIFY(table->verticalScrollBar()->isVisible());
+    QVERIFY(table->columnWidth(0) > window.width() / 3);
+    QVERIFY(table->columnWidth(1) > window.width() / 3);
+    QCOMPARE(table->horizontalScrollBar()->maximum(), 0);
+    clickHeader(table, Column::Name);
+    clickHeader(table, Column::Name);
+    QTRY_COMPARE(at(0), QString("image530.png"));
+    QCOMPARE(table->currentIndex().row(), 0);
+    QCOMPARE(table->verticalScrollBar()->value(), 0);
+    QCOMPARE(at(511), QString("image19.png"));
+    model->fetchMore({});
+    QCOMPARE(at(529), QString("image1.png"));
+    // Explicitly choosing that same first row changes the expected behavior:
+    // follow it across the page boundary, even if the query regains focus.
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      table->visualRect(model->index(0, 0)).center());
+    clickHeader(table, Column::Name);
+    input->setFocus();
+    QTRY_COMPARE(at(0), QString("image1.png"));
+    QCOMPARE(table->currentIndex().row(), 529);
+    QVERIFY(table->viewport()->rect().intersects(table->visualRect(model->index(529, 0))));
+    clickHeader(table, Column::Name);
+    QTRY_COMPARE(at(0), QString("image530.png"));
+    QCOMPARE(table->currentIndex().row(), 0);
+    QCOMPARE(table->verticalScrollBar()->value(), 0);
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      table->visualRect(model->index(2, int(Column::Location))).center());
+    const auto selection = table->currentIndex().data(Qt::UserRole + 1);
+    QVERIFY(touch(temp.filePath("image900.png")));
+    QTRY_COMPARE_WITH_TIMEOUT(at(0), QString("image900.png"), 8000);
+    QCOMPARE(table->currentIndex().row(), 3);
+    QCOMPARE(table->currentIndex().data(Qt::UserRole + 1), selection);
+    clickHeader(table, Column::Size);
+    clickHeader(table, Column::Modified);
+    clickHeader(table, Column::Name);
+    input->setText("image52");
+    QTRY_COMPARE(model->rowCount(), 11);
+    QCOMPARE(at(0), QString("image52.png"));
+    QCOMPARE(at(10), QString("image529.png"));
+    QVERIFY(table->selectionModel()->isRowSelected(0));
   }
 
   void dialog() {

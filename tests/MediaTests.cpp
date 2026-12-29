@@ -50,6 +50,7 @@ extern "C" {
 #include <QSlider>
 #include <QStackedWidget>
 #include <QTimer>
+#include <QTreeView>
 #include "VideoPreviewLoader.h"
 
 #include <QBuffer>
@@ -382,6 +383,10 @@ class MediaTests final : public QObject {
     QCOMPARE(panel.sourceRowAt(0), 0);
     QCOMPARE(model.files(), files);
     button(&panel, "Folders")->click();
+    auto* tree = panel.findChild<QTreeView*>();
+    QVERIFY(tree);
+    QCOMPARE(tree->selectionBehavior(), QAbstractItemView::SelectRows);
+    QVERIFY(tree->selectionModel()->isRowSelected(0, tree->currentIndex().parent()));
     QCOMPARE(panel.browseCount(), 3);
     QCOMPARE(panel.sourceRowAt(2), 2);
     button(&panel, "Recordings")->click();
@@ -401,6 +406,8 @@ class MediaTests final : public QObject {
     remove->click();
     QCOMPARE(removed.count(), 1);
     panel.view()->setCurrentIndex(panel.view()->model()->index(1, 0));
+    QCOMPARE(panel.view()->selectionBehavior(), QAbstractItemView::SelectRows);
+    QVERIFY(panel.view()->selectionModel()->isRowSelected(1));
     remove->click();
     QCOMPARE(removed.count(), 2);
     const auto selection = removed.last().first().value<QModelIndexList>();

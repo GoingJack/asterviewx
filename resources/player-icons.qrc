@@ -66,5 +66,6 @@
     <file alias="repeat.svg">icons/repeat.svg</file>
     <file alias="tree-collapsed.svg">icons/tree-collapsed.svg</file>
     <file alias="tree-expanded.svg">icons/tree-expanded.svg</file>
+    <file alias="sort-up.svg">icons/sort-up.svg</file>
   </qresource>
 </RCC>

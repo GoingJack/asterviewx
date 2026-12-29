@@ -486,6 +486,7 @@ class ClipboardTests final : public QObject {
     QVERIFY(!dialog.findChild<QWidget*>("historyDetails")->isVisible());
     QVERIFY(!dialog.findChild<QWidget*>("historyFilters")->isVisible());
     QCOMPARE(list->count(), 6);
+    QCOMPARE(list->selectionBehavior(), QAbstractItemView::SelectRows);
     QTest::keyClick(search, Qt::Key_Down);
     QVERIFY(search->hasFocus());
     QCOMPARE(list->currentRow(), 1);
@@ -557,6 +558,7 @@ class ClipboardTests final : public QObject {
     dialog.hide();
     dialog.present();
     QCOMPARE(list->count(), 5);
+    QCOMPARE(list->selectionBehavior(), QAbstractItemView::SelectRows);
     QVERIFY(button("historyOcr")->isVisible());
     QVERIFY(!button("historyPaste")->isVisible());
     QSignalSpy ocr(&dialog, &ClipboardDialog::previewRequested);

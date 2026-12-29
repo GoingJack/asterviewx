@@ -10,7 +10,6 @@ class QHideEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QStackedWidget;
 class QTableView;
 
 class FileSearchDialog final : public QDialog {
@@ -50,13 +49,14 @@ class FileSearchDialog final : public QDialog {
   bool persist_ = true;
   bool volume_ = false;
   bool resetSelection_ = false;
+  bool explicitSelection_ = false;
   bool pending_ = false;
   bool showingProgress_ = false;
   QLineEdit* search_;
   QButtonGroup* filters_;
   FileResults* results_;
   QTableView* table_;
-  QStackedWidget* body_;
+  QWidget* empty_;
   QLabel *summary_, *message_, *hint_, *progress_;
   QPushButton *scope_, *refresh_, *open_, *reveal_, *copy_;
 };
