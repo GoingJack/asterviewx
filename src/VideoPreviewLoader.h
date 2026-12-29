@@ -25,6 +25,9 @@ class VideoPreviewLoader final : public QThread {
   static VideoFramePtr decode(const QString& path, qint64 timeUs, int direction,
                               const QSize& maximumSize, QString* error,
                               std::atomic_bool* cancelled = nullptr);
+  // Only library covers may substitute a nearby, more representative frame.
+  static VideoFramePtr decodeThumbnail(const QString& path, const QSize& maximumSize,
+                                       std::atomic_bool* cancelled = nullptr);
   void shutdown();
 
  signals:

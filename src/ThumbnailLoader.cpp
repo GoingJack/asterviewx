@@ -49,8 +49,7 @@ void ThumbnailLoader::run() {
     }
     QImage image;
     if (PlaylistModel::isSupportedVideo(path)) {
-      QString error;
-      const auto frame = VideoPreviewLoader::decode(path, 0, 0, QSize(144, 84), &error);
+      const auto frame = VideoPreviewLoader::decodeThumbnail(path, QSize(144, 84), &stopping_);
       if (frame) image = frame->toImage();
     } else {
       QImageReader reader(path);
@@ -60,6 +59,7 @@ void ThumbnailLoader::run() {
         reader.setScaledSize(sourceSize.scaled(kThumbnailSize, Qt::KeepAspectRatio));
       image = reader.read();
     }
+    if (stopping_) return;
     emit thumbnailReady(path, image);
     {
       QMutexLocker lock(&mutex_);

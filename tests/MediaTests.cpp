@@ -542,7 +542,7 @@ class MediaTests final : public QObject {
         frame = next;
       }
     }
-    // A thumbnail must not get stuck at the preceding keyframe.
+    // A timeline preview must not get stuck at the preceding keyframe.
     const auto numbered = fixtures_.filePath("numbered.mp4");
     const auto preview = VideoPreviewLoader::decode(numbered, 278000, 0, {160, 90}, &error);
     QVERIFY2(preview, qPrintable(error));
@@ -550,6 +550,7 @@ class MediaTests final : public QObject {
     QCOMPARE(preview->presentationUs, 266667);
     std::atomic_bool cancelled{true};
     QVERIFY(!VideoPreviewLoader::decode(numbered, 0, 0, {}, &error, &cancelled));
+    QVERIFY(!VideoPreviewLoader::decodeThumbnail(numbered, {144, 84}, &cancelled));
     auto hours = decode("long.mp4", 7323000000LL, 0);
     QVERIFY2(hours, qPrintable(error));
     QCOMPARE(hours->presentationUs, 7323000000LL);
@@ -1328,6 +1329,72 @@ class MediaTests final : public QObject {
     QVERIFY(frame);
     QCOMPARE(frame->size, size);
     QCOMPARE(frame->toImage().size(), size);
+  }
+
+  void videoThumbnailSelection_data() {
+    QTest::addColumn<int>("durationMs");
+    QTest::addColumn<QImage>("opening");
+    QTest::addColumn<QImage>("secondCard");
+    QTest::addColumn<QImage>("later");
+    const auto card = [](Qt::GlobalColor color, bool striped = true) {
+      QImage image(160, 96, QImage::Format_RGB32);
+      image.fill(color);
+      if (striped) {
+        QPainter painter(&image);
+        painter.fillRect(0, 0, 32, 96, Qt::white);
+        painter.fillRect(128, 0, 32, 96, Qt::black);
+      }
+      return image;
+    };
+    const auto green = card(Qt::green);
+    const auto black = card(Qt::black, false);
+    auto title = black;
+    QPainter(&title).fillRect(68, 45, 24, 6, Qt::white);
+    const auto solid = card(Qt::magenta, false);
+    const auto flatGreen = card(Qt::green, false);
+    QTest::newRow("prefer ten percent") << 20000 << card(Qt::red) << green << card(Qt::blue);
+    // At 1.7 s the picture is red, but the nearest keyframe at 2 s is green.
+    QTest::newRow("nearer following keyframe") << 17000 << card(Qt::red) << green << card(Qt::blue);
+    QTest::newRow("skip black") << 20000 << black << black << green;
+    QTest::newRow("skip black with small title") << 20000 << black << title << green;
+    QTest::newRow("skip solid color") << 20000 << solid << solid << green;
+    QTest::newRow("all solid fallback") << 20000 << flatGreen << flatGreen << flatGreen;
+    QTest::newRow("brief recording") << 200 << black << green << green;
+  }
+
+  void videoThumbnailSelection() {
+    QFETCH(int, durationMs);
+    QFETCH(QImage, opening);
+    QFETCH(QImage, secondCard);
+    QFETCH(QImage, later);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath("thumbnail.mp4");
+    const auto error = std::async(std::launch::async, [&]() -> QString {
+                         RecordingWriter writer;
+                         if (!writer.open(path, opening.size(), {})) return writer.error();
+                         // Two-second GOPs at 30 fps. The six-frame clip changes
+                         // after its opening frame to exercise non-keyframe fallback.
+                         const int frames = durationMs * 30 / 1000;
+                         const int changeFrame = frames < 60 ? 1 : 60;
+                         for (int i = 0; i < qMin(frames, 120); ++i) {
+                           const auto& frame = i < changeFrame ? opening : secondCard;
+                           if (!writer.append(frame, (i * 1000000LL + 29) / 30)) return writer.error();
+                         }
+                         if (frames > 120 && !writer.append(later, 4000000)) return writer.error();
+                         if (!writer.finish(durationMs * 1000LL)) return writer.error();
+                         return {};
+                       }).get();
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    ThumbnailLoader loader;
+    QSignalSpy ready(&loader, &ThumbnailLoader::thumbnailReady);
+    loader.request(path);
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+    QCOMPARE(ready.first().at(0).toString(), path);
+    const auto image = ready.first().at(1).value<QImage>();
+    QVERIFY(!image.isNull());
+    const auto center = image.pixelColor(image.rect().center());
+    QVERIFY2(center.green() > 180 && center.red() < 80 && center.blue() < 80, qPrintable(center.name()));
   }
 
   void recordingDimensions_data() {
