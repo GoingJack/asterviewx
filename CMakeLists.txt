@@ -219,6 +219,8 @@ elseif(WIN32)
   # The test runners keep their console entry points.
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
+    src/MenuPosition.cpp
+    src/MenuPosition.h
     src/OcrEngine_win.cpp
     src/ClipboardPlatform_win.cpp
     src/OcrEngine_win.h
@@ -435,6 +437,14 @@ if(BUILD_TESTING)
     set_property(TEST screenshot_visibility APPEND PROPERTY ENVIRONMENT "QT_FONT_DPI=96")
   endif()
   if(WIN32)
+    set(menu_platform offscreen)
+    if(QT_PACKAGE STREQUAL "Qt6" AND Qt6Core_VERSION VERSION_GREATER_EQUAL 6.5)
+      set(menu_platform "offscreen:configfile=virtual-screens.json")
+    endif()
+    add_test(NAME menu_work_area COMMAND asterviewx_desktop_tests menuWorkArea)
+    set_tests_properties(menu_work_area PROPERTIES TIMEOUT 30
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+      ENVIRONMENT "QT_QPA_PLATFORM=${menu_platform};QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
     set_property(TEST screenshot_visibility scroll_output playback_settings clipboard_integration
       APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)

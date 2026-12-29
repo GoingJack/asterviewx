@@ -748,7 +748,7 @@ void ClipboardDialog::imageMenu() {
   const auto* e = history_->find(currentId());
   if (!e || e->image.isNull()) return;
   const auto image = e->image;
-  AppMenu menu(this);
+  AppMenu menu(more_);
   menu.addAction(icon("new-window"), tr("Open in new window"), this,
                  [this, image] { emit previewRequested(image, false); });
   menu.addAction(icon("download"), tr("Save image as…"), this,

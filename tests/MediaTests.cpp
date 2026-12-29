@@ -21,6 +21,9 @@ extern "C" {
 #include "MediaFiles.h"
 #include "PlaylistModel.h"
 #include "MainWindow.h"
+#ifdef Q_OS_WIN
+#include "MenuPosition.h"
+#endif
 #include "PlaylistPanel.h"
 #include "ImageViewerWindow.h"
 #include "VideoEngine.h"
@@ -936,6 +939,74 @@ class MediaTests final : public QObject {
     QCOMPARE(editor.image(), source);
   }
 
+#ifdef Q_OS_WIN
+  void contextMenuPlacement() {
+    const QRect work(-1440, -900, 1440, 852);
+    const QSize size(240, 180);
+    const auto popup = [&](QPoint pos, QRect anchor, QRect parent = {}) {
+      return QRect(MenuPosition::forPopup(work, QRect(pos, size), anchor, parent), size);
+    };
+    const QRect middle(work.center(), QSize(1, 1));
+    QCOMPARE(popup(middle.topLeft(), middle).topLeft(), middle.topLeft());
+
+    // Fits on the monitor, but the last 24 pixels would cover the taskbar.
+    const QRect click(-425, -204, 1, 1);
+    const auto above = popup(click.topLeft(), click);
+    QCOMPARE(above.bottom(), click.top() - 1);
+    QCOMPARE(above.left(), click.left());
+    const QRect button(-500, -105, 94, 34);
+    QCOMPARE(popup(button.bottomLeft(), button).bottom(), button.top() - 1);
+    const QRect side(-216, -600, 1, 1);
+    QCOMPARE(popup(side.topLeft(), side).right(), side.left() - 1);
+
+    const QRect parent(-385, -400, 175, 345);
+    const auto submenu = popup({-216, -190}, {}, parent);
+    QVERIFY(work.contains(submenu));
+    QCOMPARE(submenu.right(), parent.left() - 1);
+    QCOMPARE(submenu.bottom(), work.bottom());
+    const auto keyboard = popup({-220, -190}, {});
+    QCOMPARE(keyboard.bottomRight(), work.bottomRight());
+
+    // At 1600 x 900 and 200% scaling the edit menu can be taller than
+    // either half of the work area. Leave room for the point on one side.
+    const QRect compact(0, 0, 800, 402);
+    const QRect center(399, 191, 1, 1);
+    const QRect tall(399, 1, 165, 233);
+    const QRect edit(MenuPosition::forPopup(compact, tall, center), tall.size());
+    const QSize traySize(264, 233);
+    const QRect tray(MenuPosition::forTray(compact, center, traySize), traySize);
+    for (const auto& rect : {edit, tray}) {
+      QVERIFY(compact.contains(rect));
+      QVERIFY(!rect.intersects(center));
+    }
+  }
+
+  void trayMenuPlacement() {
+    // A secondary display to the left and above the primary, in Qt coordinates.
+    const QRect work(-1440, -900, 1440, 852);
+    const QRect bottom(-400, -48, 32, 48);
+    const QRect top(-400, -948, 32, 48);
+    const QRect left(-1488, -400, 48, 32);
+    const QRect right(0, -400, 48, 32);
+    const QRect overflow(-160, -180, 40, 40);
+    for (QSize size : {QSize(264, 226), QSize(301, 255)}) {
+      const auto menu = [&](QRect icon) {
+        return QRect(MenuPosition::forTray(work, icon, size), size);
+      };
+      for (auto icon : {bottom, top, left, right, overflow, QRect(-32, -48, 32, 48)}) {
+        QVERIFY(work.contains(menu(icon)));
+        QVERIFY(!menu(icon).intersects(icon));
+      }
+      QVERIFY(qAbs(menu(bottom).center().x() - bottom.center().x()) <= 1);
+      QCOMPARE(menu(bottom).bottom(), work.bottom() - 4);
+      QCOMPARE(menu(top).top(), work.top() + 4);
+      QCOMPARE(menu(left).left(), work.left() + 4);
+      QCOMPARE(menu(right).right(), work.right() - 4);
+      QCOMPARE(menu(overflow).bottom(), overflow.top() - 5);
+    }
+  }
+#endif
+
   void appToolTips() {
     const auto visibleTip = []() -> QWidget* {
       for (auto* widget : QApplication::topLevelWidgets())
@@ -1246,7 +1317,10 @@ class MediaTests final : public QObject {
     const QKeySequence history("Ctrl+Alt+Shift+F8");
     QSettings().setValue("clipboard/key", history.toString());
     auto preferences = [&](QKeySequence shot, QKeySequence record, bool tray) {
-      AppSettings::Preferences values{shot, record, tray};
+      AppSettings::Preferences values;
+      values.screenshot = shot;
+      values.recording = record;
+      values.closeToTray = tray;
       values.clipboardKey = history;
       return values;
     };

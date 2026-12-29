@@ -391,7 +391,7 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
     } else rebuild();
   });
   connect(tips, &QPushButton::clicked, this, [this, tips] {
-    AppMenu menu(this);
+    AppMenu menu(tips);
     menu.addAction(tr("Click an example to try it"))->setEnabled(false);
     menu.addSeparator();
     for (const auto& example : {QStringLiteral("2026 report"), QStringLiteral("*.pdf"),

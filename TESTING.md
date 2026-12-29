@@ -256,6 +256,8 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 - `librarySearchWidth` 在常规和最窄窗口下检查图片、视频和文件夹搜索。输入、筛选到一条或零条结果、点击清除、按退格或 Esc 时，侧栏、播放区、搜索框、排序框和列表内容区的位置与大小都应保持不变。
 - `captureShortcutSettings` 检查快捷键、保留键、应用内回退与重启恢复，也检查关闭到托盘默认启用、手动禁用后重启仍生效。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖旧版未勾选全局的配置自动注册、两组快捷键互换、保存失败回退、启动冲突和重试。
 - `settingsLayout` 检查设置入口、键盘与鼠标选键、错误提示、恢复默认和取消操作。`systemTray` 检查默认关闭到托盘、还原窗口、从托盘打开设置、暂停继续，以及退出前完成合成录屏并解码。桌面没有系统托盘时后者会跳过。
+- Windows 的 `trayMenuPlacement` 用负坐标副屏检查任务栏位于四边、图标在屏幕角落或折叠区时的菜单位置。能取得系统托盘图标位置时，`systemTray` 还会在播放器隐藏后弹出菜单，检查菜单留在工作区内且不遮挡图标，按 Esc 后正常关闭。
+- Windows 的 `contextMenuPlacement` 覆盖屏幕边缘、按钮、二级菜单和高缩放下的狭小工作区。`menuWorkArea` 打开播放器菜单、标准菜单和倍速子菜单，验证它们避开任务栏，并在收到工作区或缩放变化通知后关闭。测试只在进程内模拟通知，不修改系统显示设置。
 - `shiftedDigitKeys` 检查 Shift 与数字行 0–9 的组合、数字小键盘区分及 Windows 键盘布局差异。`shortcutEntry` 检查逐键预览、松开修饰键、移开焦点、重复组合和取消编辑。
 - Windows 的 `occupiedShortcutRelease` 在测试对话框内模拟被占用的 `Ctrl+Shift+M` 只收到松开消息的情形，验证先松开修饰键、切换输入框和撤销。交互测试 `occupiedShortcutEntry` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并确保 `Ctrl+Shift+K` 可用。测试会临时占用该组合。在测试输入框按一次该组合，检查提示、保存失败后保留原键位及释放后重试。
 - Windows 交互测试 `digitShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1`，并确保 `Ctrl+Shift+4` 未被占用。在测试设置窗口中依次按住 Ctrl、Shift，再按 4。测试会保存并重新加载临时配置。切换到独立测试窗口后再按一次该组合，验证后台截图入口收到请求，在采集桌面之前取消。

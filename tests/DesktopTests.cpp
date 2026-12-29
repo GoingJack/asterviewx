@@ -71,6 +71,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScopeGuard>
+#include <QScopedPointer>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1599,6 +1600,22 @@ class DesktopTests final : public QObject {
     QVERIFY(!window.close());
     QVERIFY(!window.isVisible() && window.trayAvailable());
     QCOMPARE(exit.count(), 0);
+#ifdef Q_OS_WIN
+    // Dispatch the player's pending deactivation before opening another popup.
+    QCoreApplication::processEvents();
+    const QRect icon = window.tray_->geometry();
+    if (!icon.isEmpty()) {
+      auto* screen = QGuiApplication::screenAt(icon.center());
+      QVERIFY(screen);
+      menu->popup(icon.center());
+      QVERIFY(QTest::qWaitForWindowExposed(menu));
+      QVERIFY(screen->availableGeometry().contains(menu->geometry()));
+      QVERIFY(!menu->geometry().intersects(icon));
+      QVERIFY(!window.isVisible());
+      QTest::keyClick(menu, Qt::Key_Escape);
+      QTRY_VERIFY(!menu->isVisible());
+    }
+#endif
     bool opened = false;
     QTimer::singleShot(0, &window, [&] {
       auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -1645,6 +1662,52 @@ class DesktopTests final : public QObject {
     QVERIFY(!window.tray_->isVisible());
     QVERIFY(VideoPreviewLoader::decode(output, 0, 0, {}, nullptr));
   }
+
+#ifdef Q_OS_WIN
+  void menuWorkArea() {
+    QSettings().setValue("clipboard/enabled", false);
+    MainWindow window;
+    auto* screen = QGuiApplication::primaryScreen();
+    const auto area = screen->availableGeometry();
+    AppMenu video(&window);
+    window.populateVideoMenu(video);
+    window.addPlaybackMenus(video);
+    QLineEdit edit;
+    QScopedPointer<QMenu> standard(edit.createStandardContextMenu());
+    for (auto* display : QGuiApplication::screens()) {
+      const auto work = display->availableGeometry();
+      for (auto* menu : {static_cast<QMenu*>(&video), standard.data()}) {
+        const auto height = menu->sizeHint().height();
+        menu->popup({work.center().x(), work.bottom() - height + 16});
+        QVERIFY(QTest::qWaitForWindowExposed(menu));
+        QVERIFY(work.contains(menu->geometry()));
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->isVisible());
+        QCoreApplication::processEvents();
+      }
+    }
+
+    // The player owns the reusable speed submenu.
+    AppMenu root(&window);
+    auto* speed = window.playbackRateMenu_;
+    root.addMenu(speed);
+    root.popup({area.center().x(), area.bottom() - root.sizeHint().height() - 8});
+    QVERIFY(QTest::qWaitForWindowExposed(&root));
+    root.setActiveAction(speed->menuAction());
+    QTest::keyClick(&root, Qt::Key_Right);
+    QVERIFY(QTest::qWaitForWindowExposed(speed));
+    QVERIFY(area.contains(speed->geometry()));
+    // Simulate the notification without changing the user's display settings.
+    emit screen->availableGeometryChanged(area.adjusted(0, 0, -100, -100));
+    QTRY_VERIFY(!root.isVisible() && !speed->isVisible());
+    QCoreApplication::processEvents();
+    video.popup(area.center());
+    QVERIFY(QTest::qWaitForWindowExposed(&video));
+    emit screen->logicalDotsPerInchChanged(screen->logicalDotsPerInch() * 1.25);
+    QTRY_VERIFY(!video.isVisible());
+    QVERIFY(!window.isVisible());
+  }
+#endif
 
   void menuAppearance() {
     MainWindow window;

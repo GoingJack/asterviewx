@@ -79,6 +79,7 @@
 #include <cmath>
 
 #ifdef Q_OS_WIN
+#include "MenuPosition.h"
 #include <basetsd.h>
 typedef SSIZE_T ssize_t;
 #endif
@@ -2740,6 +2741,13 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+#ifdef Q_OS_WIN
+  // The primary player also sees menus from previews and Qt text editors.
+  if (!previewOwner_ && (event->type() == QEvent::Show || event->type() == QEvent::Hide)) {
+    if (auto* menu = qobject_cast<QMenu*>(watched))
+      MenuPosition::visibilityChanged(menu, tray_, event->type() == QEvent::Show);
+  }
+#endif
   // macOS may send an open-document event directly to an existing app
   // instead of starting a second process with the file on its command line.
   if (watched == qApp && !previewOwner_ && event->type() == QEvent::FileOpen) {
