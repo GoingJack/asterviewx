@@ -10,6 +10,17 @@ qint64 changeCount() {
   return NSPasteboard.generalPasteboard.changeCount;
 }
 
+bool prepareQuickPopup(WId windowId) {
+  if (QGuiApplication::platformName() != "cocoa") return false;
+  NSView* view = (__bridge NSView*)reinterpret_cast<void*>(windowId);
+  NSWindow* panel = view.window;
+  if (![panel isKindOfClass:NSPanel.class]) return false;
+  panel.hidesOnDeactivate = NO;
+  panel.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+  panel.collectionBehavior |= NSWindowCollectionBehaviorMoveToActiveSpace;
+  return true;
+}
+
 std::function<void()> popupFocusRestorer() {
   if (QGuiApplication::platformName() != "cocoa") return {};
   NSRunningApplication* origin = NSWorkspace.sharedWorkspace.frontmostApplication;

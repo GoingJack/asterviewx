@@ -58,7 +58,7 @@ void disableTestWindowAnimation(WId id) {
   reinterpret_cast<NSView*>(id).window.animationBehavior = NSWindowAnimationBehaviorNone;
 }
 
-bool screenshotHasKeyboardFocus(WId id) {
+bool macWindowHasKeyboardFocus(WId id) {
   return reinterpret_cast<NSView*>(id).window.isKeyWindow;
 }
 

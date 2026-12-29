@@ -226,10 +226,6 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
   if (popup_) {
     setProperty("quick", true);
     setAttribute(Qt::WA_TranslucentBackground);
-#ifdef Q_OS_MACOS
-    // Handle deactivation ourselves so AppKit won't restore a dismissed panel.
-    setAttribute(Qt::WA_MacAlwaysShowToolWindow);
-#endif
     // A floating tool and the player can both report isActiveWindow() on
     // macOS. Use the actual key window when focus moves within the app.
     connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* window) {
@@ -502,9 +498,17 @@ void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> ta
       }
     }
   }
+#ifdef Q_OS_MACOS
+  const bool nonActivatingPanel = popup_ && ClipboardPlatform::prepareQuickPopup(winId());
+#else
+  constexpr bool nonActivatingPanel = false;
+#endif
   showNormal();
-  raise();
-  activateWindow();
+  // Cocoa makes the panel key on show. Raising it also fronts the player.
+  if (!nonActivatingPanel) {
+    raise();
+    activateWindow();
+  }
   if (history_->options().enabled)
     search_->setFocus();
   else

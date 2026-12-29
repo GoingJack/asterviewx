@@ -79,7 +79,7 @@ void dragOnMac(WId windowId, QPoint start, QPoint end);
 qreal macTestScale(QScreen* screen);
 bool screenshotCoversDock(WId id);
 bool screenshotPanelMatchesDisplay(WId id, int topInset);
-bool screenshotHasKeyboardFocus(WId id);
+bool macWindowHasKeyboardFocus(WId id);
 qint64 frontmostProcessId();
 void disableTestWindowAnimation(WId id);
 #endif
@@ -1457,6 +1457,18 @@ class DesktopTests final : public QObject {
     activate();
     QVERIFY(window.historyDialog_->isVisible() && !window.isVisible());
     window.historyDialog_->hide();
+    auto preferences = window.settings_->values();
+    preferences.clipboardPopup = true;
+    QVERIFY(window.settings_->save(preferences).isEmpty());
+    emit window.settings_->clipboardRequested();
+    // A click can activate the app and dismiss the popup in the same turn.
+    emit qApp->applicationStateChanged(Qt::ApplicationActive);
+    window.historyDialog_->reject();
+    QCoreApplication::processEvents();
+    QVERIFY(!window.isVisible());
+    activate();
+    QTRY_VERIFY(window.isVisible());
+    hidePlayer();
     QDialog settings;
     settings.setModal(true);
     settings.show();
@@ -1466,6 +1478,53 @@ class DesktopTests final : public QObject {
     window.trayQuit_->trigger();
     activate();
     QVERIFY(!window.isVisible());
+  }
+
+  void clipboardPopupKeepsOtherAppActive() {
+    if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
+    QSettings().setValue("clipboard/popup", true);
+    MainWindow window;
+    window.history_->setPaused(true);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QProcess target;
+    target.start(QCoreApplication::applicationFilePath(), {"--hotkey-target", "Clipboard test"});
+    const auto cleanup = qScopeGuard([&] {
+      target.terminate();
+      target.waitForFinished(2000);
+    });
+    QVERIFY(target.waitForStarted());
+    QTRY_COMPARE(qApp->applicationState(), Qt::ApplicationInactive);
+    QTRY_COMPARE(frontmostProcessId(), target.processId());
+    QSignalSpy states(qApp, &QGuiApplication::applicationStateChanged);
+
+    for (const auto state : {QWindow::Windowed, QWindow::Minimized, QWindow::Hidden}) {
+      if (state == QWindow::Minimized) window.showMinimized();
+      if (state == QWindow::Hidden) window.hide();
+      QTRY_COMPARE(window.windowHandle()->visibility(), state);
+      QSignalSpy visibility(window.windowHandle(), &QWindow::visibilityChanged);
+      emit window.settings_->clipboardRequested();
+      auto* popup = window.historyDialog_;
+      QVERIFY(popup && popup->isQuickPopup());
+      QVERIFY(QTest::qWaitForWindowExposed(popup));
+      QTRY_VERIFY(macWindowHasKeyboardFocus(popup->winId()));
+      auto* search = popup->findChild<QLineEdit*>("historySearch");
+      QVERIFY(search);
+      QTRY_VERIFY(search->hasFocus());
+      QTest::keyClicks(search, "film");
+      QCOMPARE(search->text(), QString("film"));
+      QTest::qWait(150);  // Cocoa delivers process activation asynchronously.
+      QCOMPARE(frontmostProcessId(), target.processId());
+      QCOMPARE(window.windowHandle()->visibility(), state);
+      if (state == QWindow::Windowed)
+        QTest::keyClick(search, Qt::Key_Escape);
+      else
+        emit window.settings_->clipboardRequested();
+      QTRY_VERIFY(!popup->isVisible());
+      QVERIFY(visibility.isEmpty());
+      QCOMPARE(frontmostProcessId(), target.processId());
+      QVERIFY(states.isEmpty());
+    }
   }
 #endif
 
@@ -2327,7 +2386,7 @@ class DesktopTests final : public QObject {
     };
     auto* overlay = start();
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
-    QTRY_VERIFY(screenshotHasKeyboardFocus(overlay->winId()));
+    QTRY_VERIFY(macWindowHasKeyboardFocus(overlay->winId()));
     // A hidden tool panel can be key and exposed in Qt without receiving clicks.
     QTRY_VERIFY_WITH_TIMEOUT(screenshotCoversDock(overlay->winId()), 1000);
     QCOMPARE(frontmostProcessId(), target.processId());

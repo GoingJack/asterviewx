@@ -1,6 +1,9 @@
 #pragma once
 
 #include <QtGlobal>
+#ifdef Q_OS_MACOS
+#include <QtGui/qwindowdefs.h>
+#endif
 #include <functional>
 #include <memory>
 
@@ -9,6 +12,8 @@ namespace ClipboardPlatform {
 bool concealed();
 #ifdef Q_OS_MACOS
 qint64 changeCount();
+// A Cocoa panel can take keyboard focus without activating the whole app.
+bool prepareQuickPopup(WId windowId);
 // Return to the originating app after a copy without reading its focused
 // control, requesting Accessibility access or sending keystrokes.
 std::function<void()> popupFocusRestorer();

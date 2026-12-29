@@ -175,18 +175,19 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
 #ifdef Q_OS_MACOS
   // Cocoa also sends ApplicationActive on Dock reopen when already active.
   // Only the primary player should respond, never an independent preview.
-  connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-    // A selection can finish before the deferred Dock reopen check runs.
-    if (state != Qt::ApplicationActive || (isVisible() && !isMinimized()) ||
-        screenshotStarting_ || screenSelectionOverlay_ ||
-        QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
+  const auto canRestorePlayer = [this] {
+    return (!isVisible() || isMinimized()) && !quitting_ && !closeWhenSaved_ &&
+           !screenshotStarting_ && !screenSelectionOverlay_ && !screenRecorder_.isActive() &&
+           !QApplication::activeModalWidget() && !QApplication::activePopupWidget() &&
+           (!historyDialog_ || !historyDialog_->isVisible() || historyDialog_->isMinimized());
+  };
+  connect(qApp, &QGuiApplication::applicationStateChanged, this,
+          [this, canRestorePlayer](Qt::ApplicationState state) {
+    // A selection or clipboard popup can close before the deferred check runs.
+    if (state != Qt::ApplicationActive || !canRestorePlayer()) return;
     // Let a shortcut finish opening its own window before deciding who needs focus.
-    QTimer::singleShot(0, this, [this] {
-      if (qApp->applicationState() != Qt::ApplicationActive || (isVisible() && !isMinimized()) ||
-          quitting_ || closeWhenSaved_ || screenshotStarting_ || screenSelectionOverlay_ ||
-          screenRecorder_.isActive() || QApplication::activeModalWidget() ||
-          QApplication::activePopupWidget() ||
-          (historyDialog_ && historyDialog_->isVisible() && !historyDialog_->isMinimized())) return;
+    QTimer::singleShot(0, this, [this, canRestorePlayer] {
+      if (qApp->applicationState() != Qt::ApplicationActive || !canRestorePlayer()) return;
       auto* active = QApplication::activeWindow();
       if (active && active != this && active->isVisible() && !active->isMinimized()) return;
       showPlayer();

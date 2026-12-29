@@ -362,16 +362,17 @@ if(BUILD_TESTING)
       endif()
     endforeach()
   endif()
+  set(clipboard_integration_tests clipboardHistoryIntegration settingsPageTabs)
   if(APPLE)
     target_sources(asterviewx_desktop_tests PRIVATE tests/DesktopTests_mac.mm)
     set_target_properties(asterviewx_desktop_tests PROPERTIES OBJCXX_STANDARD 17)
+    list(APPEND clipboard_integration_tests macPlayerActivation)
   endif()
   add_test(NAME screenshot_visibility COMMAND asterviewx_desktop_tests
     screenshotKeepsPlayerVisible screenshotHoverColors)
   add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
   add_test(NAME playback_settings COMMAND asterviewx_desktop_tests playbackSettings)
-  add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests
-    clipboardHistoryIntegration settingsPageTabs)
+  add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests ${clipboard_integration_tests})
   set_tests_properties(screenshot_visibility scroll_output playback_settings clipboard_integration
     PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
