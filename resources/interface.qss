@@ -456,12 +456,12 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   font-size: 13px;
 }
 #appSettings QFrame#rule { background: #363d50; }
-#appSettings QFrame#languageChoices {
+#appSettings QFrame[segments="true"] {
   background: #121622;
   border: 1px solid #353e54;
   border-radius: 11px;
 }
-#appSettings #languageChoices QPushButton {
+#appSettings QFrame[segments="true"] QPushButton {
   color: #c4cde2;
   background: transparent;
   border: 1px solid transparent;
@@ -469,15 +469,15 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   min-height: 34px;
   padding: 0 8px;
 }
-#appSettings #languageChoices QPushButton:hover { color: white; background: #252d42; }
-#appSettings #languageChoices QPushButton:checked {
+#appSettings QFrame[segments="true"] QPushButton:hover { color: white; background: #252d42; }
+#appSettings QFrame[segments="true"] QPushButton:checked {
   color: white;
   background: #364b9d;
   border-color: #728aff;
 }
-#appSettings #languageChoices QPushButton:checked:hover { background: #4057b1; }
-#appSettings #languageChoices QPushButton:focus { border-color: #b8c6ff; }
-#appSettings #languageChoices QPushButton:disabled { color: #79859e; }
+#appSettings QFrame[segments="true"] QPushButton:checked:hover { background: #4057b1; }
+#appSettings QFrame[segments="true"] QPushButton:focus { border-color: #b8c6ff; }
+#appSettings QFrame[segments="true"] QPushButton:disabled { color: #79859e; }
 #appSettings QPushButton[choice="true"] { padding: 0; }
 #appSettings QPushButton[choice="true"]:checked {
   background: #354a9b;
@@ -517,6 +517,19 @@ QDialog#clipboardHistory { background: #1b1f2b; }
 }
 #historySearch:focus { border-color: #8298ff; }
 #historyList { background: #1b1f2b; border: none; outline: none; }
+QDialog#clipboardHistory[quick="true"] { background: transparent; }
+#quickPanel {
+  background: #222631; border: 1px solid #515766; border-radius: 15px;
+}
+#quickPanel #historySearch {
+  padding: 7px 6px; background: #171b25; border: 1px solid #424a5e; border-radius: 9px;
+}
+#quickPanel #historyList { background: transparent; }
+#quickPanel #quickRule { background: #414654; }
+#clipboardHistory #quickPanel QPushButton {
+  min-height: 27px; padding: 0 6px; border-radius: 7px;
+}
+#clipboardHistory #quickPanel #historyStatus { color: #bfc9df; }
 #historyDetails { background: #121622; border: 1px solid #333c51; border-radius: 9px; }
 #historyText {
   color: #eff4ff; background: transparent; border: none; font-size: 15px;

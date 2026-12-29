@@ -43,6 +43,7 @@ class AppSettingsDialog final : public QDialog {
   ShortcutEdit* recording_ = nullptr;
   QTabBar* tabs_;
   ShortcutEdit* clipboardKey_ = nullptr;
+  QButtonGroup* clipboardStyles_;
   QCheckBox* enableHistory_;
   QCheckBox* persistent_;
   QCheckBox* directPaste_;

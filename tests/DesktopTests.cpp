@@ -979,6 +979,20 @@ class DesktopTests final : public QObject {
     });
     dialog->findChild<QPushButton*>("historyPreferences")->click();
     QVERIFY(opened && dialog->isVisible());
+    for (const bool popup : {true, false}) {
+      QTimer::singleShot(0, &window, [popup] {
+        auto* modal = QApplication::activeModalWidget();
+        if (!modal) return;
+        modal->findChild<QPushButton*>(popup ? "clipboardPopup" : "clipboardClassic")->click();
+        modal->findChild<QPushButton*>("confirm")->click();
+      });
+      dialog->findChild<QPushButton*>("historyPreferences")->click();
+      dialog = window.historyDialog_;
+      QCoreApplication::processEvents();
+      QVERIFY(dialog && dialog->isVisible());
+      QCOMPARE(dialog->isQuickPopup(), popup);
+      QCOMPARE(dialog->findChild<QListWidget*>("historyList")->count(), 2);
+    }
     dialog->findChild<QPushButton*>("historyPause")->click();
     clipboard->setText("paused");
     QCOMPARE(window.history_->entries().size(), 2);

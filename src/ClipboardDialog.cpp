@@ -24,6 +24,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -74,6 +75,62 @@ QString timestamp(const QDateTime& utc) {
   const auto local = utc.toLocalTime();
   return local.toString(local.date() == QDate::currentDate() ? "HH:mm:ss" : "MM-dd HH:mm");
 }
+
+class PopupDelegate final : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  static constexpr int rowHeight = 34;
+  QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
+    return {180, rowHeight};
+  }
+  void paint(QPainter* p, const QStyleOptionViewItem& option,
+             const QModelIndex& index) const override {
+    const auto row = option.rect.adjusted(0, 1, 0, -1);
+    const bool selected = option.state & QStyle::State_Selected;
+    p->save();
+    p->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    if (selected || (option.state & QStyle::State_MouseOver)) {
+      p->setPen(Qt::NoPen);
+      p->setBrush(selected ? QColor("#316be5") : QColor("#343a49"));
+      p->drawRoundedRect(row, 7, 7);
+    }
+    const QRect tile(row.left() + 9, row.top() + 5, 22, 22);
+    const auto image = qvariant_cast<QPixmap>(index.data(Thumb));
+    if (image.isNull()) {
+      p->setOpacity(selected ? 1 : .74);
+      qvariant_cast<QIcon>(index.data(Symbol)).paint(p, tile.adjusted(3, 3, -3, -3));
+      p->setOpacity(1);
+    } else {
+      QPainterPath mask;
+      mask.addRoundedRect(tile, 4, 4);
+      p->save();
+      p->setClipPath(mask);
+      p->drawPixmap(tile, image);
+      p->restore();
+    }
+    auto text = row.adjusted(40, 0, -11, 0);
+    auto font = option.font;
+    if (index.row() < 9) {
+      const auto key = QKeySequence(QStringLiteral("Ctrl+%1").arg(index.row() + 1))
+                           .toString(QKeySequence::NativeText);
+      font.setPixelSize(12);
+      p->setFont(font);
+      p->setPen(selected ? QColor("#edf4ff") : QColor("#a3aec3"));
+      p->drawText(text, Qt::AlignRight | Qt::AlignVCenter, key);
+      text.adjust(0, 0, -p->fontMetrics().horizontalAdvance(key) - 13, 0);
+    }
+    if (index.data(Pin).toBool()) {
+      icon("shot-pin").paint(p, QRect(text.right() - 15, row.top() + 8, 16, 16));
+      text.adjust(0, 0, -22, 0);
+    }
+    font.setPixelSize(14);
+    p->setFont(font);
+    p->setPen(selected ? Qt::white : QColor("#eef1f9"));
+    p->drawText(text, Qt::AlignVCenter,
+                p->fontMetrics().elidedText(index.data().toString(), Qt::ElideRight, text.width()));
+    p->restore();
+  }
+};
 
 class RecordDelegate final : public QStyledItemDelegate {
  public:
@@ -156,18 +213,40 @@ class ImagePreview final : public QWidget {
   QImage image_;
 };
 
-ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
-    : QDialog(nullptr, Qt::Window | Qt::WindowTitleHint | Qt::WindowCloseButtonHint |
-                           Qt::WindowMinimizeButtonHint),
-      history_(history) {
+ClipboardDialog::ClipboardDialog(ClipboardHistory* history, bool popup)
+    : QDialog(nullptr, popup ? Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint
+                             : Qt::Window | Qt::WindowTitleHint | Qt::WindowCloseButtonHint |
+                                   Qt::WindowMinimizeButtonHint),
+      history_(history), popup_(popup) {
   setObjectName("clipboardHistory");
   setWindowTitle(tr("Clipboard history") + QStringLiteral(" — AsterViewX"));
   setAttribute(Qt::WA_QuitOnClose, false);
-  compact_ = QSettings().value("clipboard/compact", false).toBool();
-  auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(14, 12, 14, 12);
-  root->setSpacing(9);
-  auto* bar = new QHBoxLayout;
+  compact_ = !popup_ && QSettings().value("clipboard/compact", false).toBool();
+  QWidget* surface = this;
+  if (popup_) {
+    setProperty("quick", true);
+    setAttribute(Qt::WA_TranslucentBackground);
+#ifdef Q_OS_MACOS
+    // Handle deactivation ourselves so AppKit won't restore a dismissed panel.
+    setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+#endif
+    // A floating tool and the player can both report isActiveWindow() on
+    // macOS. Use the actual key window when focus moves within the app.
+    connect(qApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow* window) {
+      if (isVisible() && window != windowHandle()) dismissIfUnfocused();
+    });
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    surface = new QFrame(this);
+    surface->setObjectName("quickPanel");
+    outer->addWidget(surface);
+  }
+  auto* root = new QVBoxLayout(surface);
+  root->setContentsMargins(popup_ ? QMargins(7, 7, 7, 5) : QMargins(14, 12, 14, 12));
+  root->setSpacing(popup_ ? 5 : 9);
+  auto* header = new QWidget;
+  auto* bar = new QHBoxLayout(header);
+  bar->setContentsMargins(0, 0, 0, 0);
   bar->setSpacing(5);
   auto* logo = new QLabel;
   logo->setPixmap(icon("clipboard").pixmap(22, 22));
@@ -175,12 +254,16 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
   auto* title = new QLabel(tr("Clipboard history"));
   title->setObjectName("historyTitle");
   bar->addWidget(title, 1);
-  pause_ = action("historyPause", "pause", tr("Pause"), true);
+  pause_ = action("historyPause", "pause", tr("Pause"), !popup_);
   layoutButton_ = action("historyLayout", "columns", {});
   clear_ = action("historyClear", "clear", tr("Clear unpinned history"));
   auto* settings = action("historyPreferences", "record-settings", tr("Clipboard settings"));
-  for (auto* button : {pause_, layoutButton_, clear_, settings}) bar->addWidget(button);
-  root->addLayout(bar);
+  if (!popup_) bar->addWidget(pause_);
+  bar->addWidget(layoutButton_);
+  bar->addWidget(clear_);
+  if (!popup_) bar->addWidget(settings);
+  root->addWidget(header);
+  header->setVisible(!popup_);
   connect(settings, &QPushButton::clicked, this, &ClipboardDialog::settingsRequested);
   connect(pause_, &QPushButton::clicked, this,
           [this] { history_->setPaused(!history_->paused()); });
@@ -206,7 +289,15 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
   search_->setAccessibleName(search_->placeholderText());
   search_->addAction(icon("search"), QLineEdit::LeadingPosition);
   search_->installEventFilter(this);
-  root->addWidget(search_);
+  if (popup_) {
+    auto* top = new QHBoxLayout;
+    top->addWidget(search_, 1);
+    top->addWidget(settings, 0, Qt::AlignRight);
+    root->addLayout(top);
+    settings->setFocusPolicy(Qt::NoFocus);
+  } else {
+    root->addWidget(search_);
+  }
   tabs_ = new QWidget;
   tabs_->setObjectName("historyFilters");
   auto* tabs = new QHBoxLayout(tabs_);
@@ -257,7 +348,13 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
   list_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   list_->setUniformItemSizes(true);
   list_->setMouseTracking(true);
-  list_->setItemDelegate(new RecordDelegate(list_));
+  if (popup_) {
+    list_->setItemDelegate(new PopupDelegate(list_));
+    list_->setFocusPolicy(Qt::NoFocus);
+    list_->setCursor(Qt::PointingHandCursor);
+  } else {
+    list_->setItemDelegate(new RecordDelegate(list_));
+  }
   list_->installEventFilter(this);
   columns_->addWidget(list_, 4);
 
@@ -296,14 +393,17 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
   auto* remove = action("historyRemove", "remove", tr("Delete record"));
   more_ = action("historyActions", "more", tr("Image actions"));
   ocr_ = action("historyOcr", "ocr", tr("OCR"), true);
-  for (auto* button : {expand_, pin_, remove, more_, ocr_}) actions->addWidget(button);
+  actions->addWidget(expand_);
+  if (!popup_) actions->addWidget(pin_);
+  for (auto* button : {remove, more_, ocr_}) actions->addWidget(button);
   actions->addStretch();
   paste_ = action("historyPaste", {}, tr("Paste"), true);
-  actions->addWidget(paste_);
+  if (!popup_) actions->addWidget(paste_);
   auto* copyButton = action("historyCopy", "copy", tr("Copy"), true);
   actions->addWidget(copyButton);
   right->addLayout(actions);
   columns_->addWidget(detail_, 5);
+  detail_->setVisible(!popup_);
   root->addWidget(panel_, 1);
   connect(copyButton, &QPushButton::clicked, this, [this] { copy(false); });
   connect(paste_, &QPushButton::clicked, this, [this] { copy(true); });
@@ -327,8 +427,25 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
   status_ = new QLabel;
   status_->setObjectName("historyStatus");
   hint_ = new QLabel(tr("↑ ↓ Select   Enter Copy"));
-  footer->addWidget(status_, 1);
-  footer->addWidget(hint_);
+  if (popup_) {
+    auto* line = new QFrame;
+    line->setObjectName("quickRule");
+    line->setFixedHeight(1);
+    root->addWidget(line);
+    footer->setContentsMargins(6, 0, 0, 0);
+    footer->setSpacing(5);
+    footer->addWidget(status_);
+    footer->addStretch();
+    footer->addWidget(hint_);
+    footer->addStretch();
+    for (auto* button : {pin_, pause_, paste_}) {
+      button->setFocusPolicy(Qt::NoFocus);
+      footer->addWidget(button);
+    }
+  } else {
+    footer->addWidget(status_, 1);
+    footer->addWidget(hint_);
+  }
   root->addLayout(footer);
 
   connect(history_, &ClipboardHistory::changed, this, [this] {
@@ -336,20 +453,29 @@ ClipboardDialog::ClipboardDialog(ClipboardHistory* history)
   });
   connect(history_, &ClipboardHistory::warningChanged, this, &ClipboardDialog::updateStatus);
   connect(list_, &QListWidget::currentRowChanged, this, &ClipboardDialog::updatePreview);
-  connect(list_, &QListWidget::itemDoubleClicked, this, [this] { copy(false); });
+  if (popup_)
+    connect(list_, &QListWidget::itemClicked, this, [this] { copy(false); });
+  else
+    connect(list_, &QListWidget::itemDoubleClicked, this, [this] { copy(false); });
   connect(search_, &QLineEdit::textChanged, this, [this] { refresh(false); });
   connect(new QShortcut(QKeySequence::Find, this), &QShortcut::activated, this, [this] {
     search_->setFocus();
     search_->selectAll();
   });
-  connect(new QShortcut(QKeySequence::Close, this), &QShortcut::activated, this, &QDialog::hide);
-  updateLayout();
-  styleSettingsTitleBar(this);
+  connect(new QShortcut(QKeySequence::Close, this), &QShortcut::activated, this,
+          &ClipboardDialog::reject);
+  if (!popup_) {
+    updateLayout();
+    styleSettingsTitleBar(this);
+  }
 }
 
 void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> target) {
   ++presentation_;
   target_ = std::move(target);
+#ifdef Q_OS_MACOS
+  if (popup_) restoreFocus_ = ClipboardPlatform::popupFocusRestorer();
+#endif
   history_->expire();
   search_->clear();
   filters_->button(All)->setChecked(true);
@@ -359,9 +485,21 @@ void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> ta
     auto* screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen) screen = QGuiApplication::primaryScreen();
     if (screen) {
-      const auto area = screen->availableGeometry();
-      resize(size().boundedTo(area.size() - QSize(24, 60)));
-      move(area.center() - rect().center());
+      if (popup_) {
+        const auto area = screen->availableGeometry().adjusted(8, 8, -8, -8);
+        const auto cursor = QCursor::pos();
+        // Keep the popup stable while typing, even when a search has no matches.
+        const int rows = qBound(6, list_->count(), 14);
+        resize(QSize(450, 100 + rows * PopupDelegate::rowHeight).boundedTo(area.size()));
+        const int top = cursor.y() + 10;
+        const int y = top + height() <= area.bottom() + 1 ? top : cursor.y() - height() - 10;
+        move(qMax(area.left(), qMin(cursor.x() - 32, area.right() - width() + 1)),
+             qBound(area.top(), y, qMax(area.top(), area.bottom() - height() + 1)));
+      } else {
+        const auto area = screen->availableGeometry();
+        resize(size().boundedTo(area.size() - QSize(24, 60)));
+        move(area.center() - rect().center());
+      }
     }
   }
   showNormal();
@@ -373,9 +511,17 @@ void ClipboardDialog::present(std::unique_ptr<ClipboardPlatform::PasteTarget> ta
     enable_->setFocus();
 }
 
+void ClipboardDialog::reject() {
+  auto restore = std::move(restoreFocus_);
+  QDialog::reject();
+  if (restore) restore();
+}
+
 void ClipboardDialog::hideEvent(QHideEvent* event) {
   QDialog::hideEvent(event);
   target_.reset();
+  restoreFocus_ = {};
+  if (popup_) QToolTip::hideText();
   if (event->spontaneous()) return;
   // Do not retain sensitive previews in a hidden window after clearing history.
   const QSignalBlocker block(search_);
@@ -388,14 +534,27 @@ void ClipboardDialog::hideEvent(QHideEvent* event) {
 
 void ClipboardDialog::changeEvent(QEvent* event) {
   QDialog::changeEvent(event);
-  if (event->type() == QEvent::ActivationChange && target_ && !isActiveWindow()) {
+  if (event->type() == QEvent::ActivationChange && (target_ || popup_) && !isActiveWindow()) {
     target_.reset();
+    restoreFocus_ = {};
     paste_->setEnabled(false);
     updateStatus();
+    if (popup_ && isVisible()) dismissIfUnfocused();
   }
 }
 
+void ClipboardDialog::dismissIfUnfocused() {
+  // Let the settings dialog or the search field's context menu finish opening.
+  QTimer::singleShot(0, this, [this, session = presentation_] {
+    if (session != presentation_ || !isVisible() || QApplication::activeModalWidget() ||
+        QApplication::activePopupWidget())
+      return;
+    if (!isActiveWindow() || QGuiApplication::focusWindow() != windowHandle()) hide();
+  });
+}
+
 void ClipboardDialog::updateLayout() {
+  if (popup_) return;
   static_cast<RecordDelegate*>(list_->itemDelegate())->compact = compact_;
   list_->doItemsLayout();
   hint_->setVisible(list_->count() && !compact_);
@@ -426,11 +585,11 @@ void ClipboardDialog::refresh(bool keepSelection) {
   const bool newlyEnabled = enabled && enable_->isVisible();
   const bool paused = history_->paused();
   pause_->setVisible(enabled);
-  pause_->setText(paused ? tr("Resume") : tr("Pause"));
+  if (!popup_) pause_->setText(paused ? tr("Resume") : tr("Pause"));
   describe(pause_, paused ? tr("Resume recording") : tr("Pause recording"));
   pause_->setIcon(icon(paused ? "play" : "pause"));
   search_->setVisible(enabled);
-  tabs_->setVisible(enabled);
+  tabs_->setVisible(enabled && !popup_);
   clear_->setVisible(enabled);
   message_->hide();
   const auto query = search_->text().trimmed();
@@ -439,14 +598,30 @@ void ClipboardDialog::refresh(bool keepSelection) {
   list_->clear();
   bool unpinned = false;
   int row = -1;
+  QVector<const ClipboardEntry*> matches;
   for (const auto& e : history_->entries()) {
     if (!e.pinned) unpinned = true;
     if ((filter == Pinned && !e.pinned) || (filter == Text && e.kind() != Kind::Text) ||
         (filter == Images && e.kind() != Kind::Image) ||
         (filter == Files && e.kind() != Kind::Files) || !e.matches(query))
       continue;
+    matches.append(&e);
+  }
+  // Pin to the top only in the popup. Keep the classic timeline chronological.
+  if (popup_)
+    std::stable_partition(matches.begin(), matches.end(), [](const auto* e) { return e->pinned; });
+  for (const auto* entry : matches) {
+    const auto& e = *entry;
     if (previous == e.id) row = list_->count();
-    auto* item = new QListWidgetItem(summary(e), list_);
+    auto title = summary(e);
+    if (popup_ && e.kind() == Kind::Image) title += QStringLiteral("   ") + type(e);
+    auto* item = new QListWidgetItem(title, list_);
+    if (popup_ && e.kind() != Kind::Image) {
+      const auto content = e.files.isEmpty() ? e.text : e.files.first();
+      // Treat clipboard text as plain text, even if it contains HTML.
+      const auto snippet = content.left(600).toHtmlEscaped().replace('\n', "<br>");
+      item->setToolTip("<div>" + snippet + (content.size() > 600 ? "…" : "") + "</div>");
+    }
     item->setData(Id, e.id);
     item->setData(Pin, e.pinned);
     const auto subtitle = type(e) + QStringLiteral("  ·  ") + timestamp(e.copied);
@@ -472,6 +647,10 @@ void ClipboardDialog::refresh(bool keepSelection) {
   panel_->setVisible(!empty);
   empty_->setVisible(empty);
   hint_->setVisible(!empty && !compact_);
+  if (popup_) {
+    pin_->setVisible(!empty);
+    paste_->setVisible(!empty && history_->options().directPaste);
+  }
   enable_->setVisible(!enabled);
   if (newlyEnabled) search_->setFocus();
   if (empty) {
@@ -482,7 +661,8 @@ void ClipboardDialog::refresh(bool keepSelection) {
              "By default, records are erased when you quit."));
     } else if (filter != All || !query.isEmpty()) {
       emptyTitle_->setText(tr("No matching records"));
-      description_->setText(tr("Change the filter or search for another term."));
+      description_->setText(popup_ ? tr("Try another search term.")
+                                   : tr("Change the filter or search for another term."));
     } else {
       emptyTitle_->setText(paused ? tr("Recording paused") : tr("No history yet"));
       description_->setText(paused ? tr("Resume to record new copies.")
@@ -500,10 +680,12 @@ void ClipboardDialog::updateStatus() {
   const auto& options = history_->options();
   const QString state = history_->paused() ? tr("Paused") : tr("Recording");
   const QString retention = options.persistent ? tr("Saved locally") : tr("This session only");
-  status_->setText(
-      options.enabled
-          ? tr("%1 · %2 records · %3").arg(state).arg(history_->entries().size()).arg(retention)
-          : tr("Not recording"));
+  if (!options.enabled)
+    status_->setText(tr("Not recording"));
+  else if (popup_)
+    status_->setText(history_->paused() ? state : tr("%1 records").arg(list_->count()));
+  else
+    status_->setText(tr("%1 · %2 records · %3").arg(state).arg(history_->entries().size()).arg(retention));
   message_->setText(history_->warning());
   if (message_->text().isEmpty() && options.directPaste && !target_ && list_->count())
     message_->setText(tr("Use the global shortcut from a supported app to paste."));
@@ -512,6 +694,12 @@ void ClipboardDialog::updateStatus() {
 
 void ClipboardDialog::updatePreview() {
   const auto* e = history_->find(currentId());
+  if (e) {
+    pin_->setChecked(e->pinned);
+    describe(pin_, e->pinned ? tr("Unpin") : tr("Pin"));
+    paste_->setEnabled(target_ != nullptr);
+  }
+  if (popup_) return;
   const bool visible = !compact_ || expand_->isChecked();
   preview_->setVisible(visible);
   columns_->setStretch(0, compact_ && visible ? 3 : 4);
@@ -522,13 +710,10 @@ void ClipboardDialog::updatePreview() {
     text_->clear();
     return;
   }
-  pin_->setChecked(e->pinned);
-  describe(pin_, e->pinned ? tr("Unpin") : tr("Pin"));
   const bool picture = e->kind() == Kind::Image;
   ocr_->setVisible(picture);
   more_->setVisible(picture);
   paste_->setVisible(history_->options().directPaste);
-  paste_->setEnabled(target_ != nullptr);
   describe(paste_, target_ ? tr("Paste into the previous window (Ctrl+Enter)")
                            : tr("Use the global shortcut from a supported app to paste."));
   const auto kind = e->kind() == Kind::Text
@@ -584,8 +769,12 @@ void ClipboardDialog::copy(bool paste) {
   // Never take a target from a different invocation or after focus was lost.
   if (session != presentation_) return;
   std::shared_ptr<ClipboardPlatform::PasteTarget> target(std::move(target_));
+  auto restore = std::move(restoreFocus_);
   hide();
-  if (!paste) return;
+  if (!paste) {
+    if (restore) restore();
+    return;
+  }
   if (!target || !history_->options().directPaste || !target->activate()) {
     emit pasteFailed();
     return;
@@ -605,16 +794,28 @@ bool ClipboardDialog::eventFilter(QObject* watched, QEvent* event) {
     auto* key = static_cast<QKeyEvent*>(event);
     const int code = key->key();
     const auto mods = key->modifiers() & ~Qt::KeypadModifier;
+    if (popup_ && mods == Qt::ControlModifier && code >= Qt::Key_1 && code <= Qt::Key_9) {
+      const int row = code - Qt::Key_1;
+      if (!key->isAutoRepeat() && row < list_->count()) {
+        list_->setCurrentRow(row);
+        copy(false);
+      }
+      return true;
+    }
+    if (popup_ && mods == Qt::AltModifier && code == Qt::Key_P) {
+      if (!key->isAutoRepeat() && list_->count()) pin_->click();
+      return true;
+    }
     if (code == Qt::Key_Return || code == Qt::Key_Enter) {
-      if (!key->isAutoRepeat() && (mods == Qt::NoModifier || mods == Qt::ControlModifier))
-        copy(mods == Qt::ControlModifier);
+      const bool paste = mods == Qt::ControlModifier || (popup_ && mods == Qt::AltModifier);
+      if (!key->isAutoRepeat() && (mods == Qt::NoModifier || paste)) copy(paste);
       return true;
     }
     if (mods == Qt::NoModifier && watched == search_ && list_->count() &&
         (code == Qt::Key_Down || code == Qt::Key_Up)) {
       const int next = list_->currentRow() + (code == Qt::Key_Down ? 1 : -1);
       list_->setCurrentRow(qBound(0, next, list_->count() - 1));
-      list_->setFocus();
+      if (!popup_) list_->setFocus();
       return true;
     }
     if (mods == Qt::NoModifier && watched == list_) {

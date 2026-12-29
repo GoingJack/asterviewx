@@ -474,6 +474,11 @@ The complete file is at %2</source><translation>无法保存录屏。%1
 </context>
 <context>
   <name>AppSettingsDialog</name>
+  <message><source>Display style</source><translation>显示方式</translation></message>
+  <message><source>Classic window</source><translation>经典窗口</translation></message>
+  <message><source>Quick popup</source><translation>快捷弹窗</translation></message>
+  <message><source>Split view or compact list with preview</source><translation>双栏预览或紧凑列表</translation></message>
+  <message><source>Search near the pointer and click once to copy</source><translation>在鼠标附近搜索，单击即可复制</translation></message>
   <message><source>General</source><translation>常规</translation></message>
   <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
   <message><source>Record clipboard changes from all apps</source><translation>记录所有应用的剪贴板内容</translation></message>
@@ -624,6 +629,8 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
 </context>
 <context>
   <name>ClipboardDialog</name>
+  <message><source>%1 records</source><translation>%1 条记录</translation></message>
+  <message><source>Try another search term.</source><translation>试试其他关键词。</translation></message>
   <message><source>Clipboard image</source><translation>剪贴板图片</translation></message>
   <message><source>Files (%1)</source><translation>文件 (%1)</translation></message>
   <message><source>Link</source><translation>链接</translation></message>

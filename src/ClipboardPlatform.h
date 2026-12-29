@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QtGlobal>
+#include <functional>
 #include <memory>
 
 namespace ClipboardPlatform {
@@ -8,6 +9,9 @@ namespace ClipboardPlatform {
 bool concealed();
 #ifdef Q_OS_MACOS
 qint64 changeCount();
+// Return to the originating app after a copy without reading its focused
+// control, requesting Accessibility access or sending keystrokes.
+std::function<void()> popupFocusRestorer();
 #endif
 
 class PasteTarget {

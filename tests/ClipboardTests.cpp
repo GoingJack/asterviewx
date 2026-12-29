@@ -334,6 +334,8 @@ class ClipboardTests final : public QObject {
     dialog.show();
     snapshot(&dialog, "general");
     dialog.showClipboardSettings();
+    QVERIFY(dialog.findChild<QPushButton*>("clipboardClassic")->isChecked());
+    dialog.findChild<QPushButton*>("clipboardPopup")->click();
     const auto toggle = [&](const char* name) { return dialog.findChild<QCheckBox*>(name); };
     auto* days = dialog.findChild<QSpinBox*>("clipboardDays");
     QVERIFY(!days->isEnabled());
@@ -350,6 +352,7 @@ class ClipboardTests final : public QObject {
     QVERIFY(settings.values().clipboard.enabled);
     QWidget another;
     AppSettings restored(&another);
+    QVERIFY(restored.values().clipboardPopup);
     const auto& options = restored.values().clipboard;
     QVERIFY(options.persistent && options.directPaste);
     QCOMPARE(options.days, 3);
@@ -357,7 +360,9 @@ class ClipboardTests final : public QObject {
     QCOMPARE(options.limit, 100);
     AppSettingsDialog cancelled(&restored, true);
     cancelled.findChild<QPushButton*>("resetSettings")->click();
+    QVERIFY(cancelled.findChild<QPushButton*>("clipboardClassic")->isChecked());
     cancelled.reject();
+    QVERIFY(restored.values().clipboardPopup);
     QVERIFY(restored.values().clipboard.persistent);
   }
 
@@ -425,6 +430,82 @@ class ClipboardTests final : public QObject {
     disconnect(connection);
     QCOMPARE(failed.size(), 2);
     QCOMPARE(events, QStringList({"focus", "paste", "focus"}));
+  }
+
+  void quickPopup() {
+    QTemporaryDir dir;
+    ClipboardHistory history(dir.path());
+    QSettings().setValue("clipboard/compact", true);
+    ClipboardDialog dialog(&history, true);
+    dialog.present();
+    snapshot(&dialog, "popup-off");
+    QVERIFY(dialog.findChild<QPushButton*>("historyEnable")->isVisible());
+    QVERIFY(!history.options().enabled);
+    dialog.hide();
+    auto options = enabled();
+    history.configure(options);
+    auto* clipboard = QApplication::clipboard();
+    clipboard->setText("https://example.org/film-night");
+    clipboard->setText(englishSample() ? "Hold the end credits for 3 seconds" : "片尾字幕请保留 3 秒");
+    auto* file = new QMimeData;
+    file->setUrls({QUrl::fromLocalFile(dir.filePath("Summer short.mp4"))});
+    clipboard->setMimeData(file);
+    clipboard->setImage(sample());
+    clipboard->setText("Forest Film Night");
+    clipboard->setText(englishSample() ? "Bring a picnic blanket and meet at the theater at 7."
+                                       : "周六晚上七点在林间剧场门口集合，记得带野餐垫。");
+    auto* list = dialog.findChild<QListWidget*>("historyList");
+    auto* search = dialog.findChild<QLineEdit*>("historySearch");
+    auto open = [&] {
+      QApplication::processEvents();
+      dialog.present();
+      QApplication::processEvents();
+      QApplication::setActiveWindow(&dialog);
+      QVERIFY(search->hasFocus());
+    };
+    open();
+    QVERIFY(!dialog.findChild<QWidget*>("historyDetails")->isVisible());
+    QVERIFY(!dialog.findChild<QWidget*>("historyFilters")->isVisible());
+    QCOMPARE(list->count(), 6);
+    QTest::keyClick(search, Qt::Key_Down);
+    QVERIFY(search->hasFocus());
+    QCOMPARE(list->currentRow(), 1);
+    QTest::keyClick(search, Qt::Key_P, Qt::AltModifier);
+    QCOMPARE(list->currentRow(), 0);
+    QVERIFY(history.find(list->currentItem()->data(Qt::UserRole).toString())->pinned);
+    snapshot(&dialog, "popup");
+    dialog.findChild<QPushButton*>("historyPause")->click();
+    QVERIFY(history.paused());
+    dialog.findChild<QPushButton*>("historyPause")->click();
+    QVERIFY(!history.paused());
+    QTest::keyClicks(search, "film");
+    QCOMPARE(list->count(), 2);
+    QTest::keyClick(search, Qt::Key_9, Qt::ControlModifier);
+    QVERIFY(dialog.isVisible());
+    QTest::keyClick(search, Qt::Key_2, Qt::ControlModifier);
+    QVERIFY(!dialog.isVisible());
+    QCOMPARE(clipboard->text(), QString("https://example.org/film-night"));
+    QCOMPARE(list->count(), 0);
+    QVERIFY(search->text().isEmpty());
+    open();
+    QTest::keyClicks(search, "forest");
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+    QVERIFY(!dialog.isVisible());
+    QCOMPARE(clipboard->text(), QString("Forest Film Night"));
+    open();
+    QTest::keyClicks(search, "summer");
+    QTest::keyClick(search, Qt::Key_Return);
+    QVERIFY(!dialog.isVisible());
+    QCOMPARE(clipboard->mimeData()->urls().first().toLocalFile(), dir.filePath("Summer short.mp4"));
+    open();
+    QTest::keyClicks(search, "missing");
+    QVERIFY(!dialog.findChild<QPushButton*>("historyPin")->isVisible());
+    QTest::keyClick(search, Qt::Key_Escape);
+    QVERIFY(!dialog.isVisible());
+    open();
+    QApplication::setActiveWindow(nullptr);
+    QTRY_VERIFY(!dialog.isVisible());
+    QVERIFY(QSettings().value("clipboard/compact").toBool());
   }
 
   void layoutsAndCommands() {

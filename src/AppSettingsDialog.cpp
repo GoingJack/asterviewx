@@ -377,6 +377,7 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   root->addWidget(label(tr("Language"), "sectionTitle"));
   auto* choices = new QFrame(this);
   choices->setObjectName("languageChoices");
+  choices->setProperty("segments", true);
   auto* languageRow = new QHBoxLayout(choices);
   languageRow->setContentsMargins(4, 4, 4, 4);
   languageRow->setSpacing(4);
@@ -506,6 +507,29 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   grid->setColumnStretch(2, 1);
   row(0, tr("Global shortcut"), "clipboard", "clipboard", clipboardKey_);
   root->addLayout(grid);
+  auto* appearance = new QHBoxLayout;
+  appearance->addWidget(label(tr("Display style"), "sectionTitle"));
+  appearance->addStretch();
+  auto* styles = new QFrame(history);
+  styles->setProperty("segments", true);
+  auto* segments = new QHBoxLayout(styles);
+  segments->setContentsMargins(4, 4, 4, 4);
+  segments->setSpacing(4);
+  clipboardStyles_ = new QButtonGroup(this);
+  auto styleButton = [&](bool popup, const QString& text, const QString& hint) {
+    auto* button = new QPushButton(text, styles);
+    button->setObjectName(popup ? "clipboardPopup" : "clipboardClassic");
+    button->setCheckable(true);
+    clipboardStyles_->addButton(button, int(popup));
+    button->setAutoDefault(false);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setToolTip(hint);
+    segments->addWidget(button, 1);
+  };
+  styleButton(false, tr("Classic window"), tr("Split view or compact list with preview"));
+  styleButton(true, tr("Quick popup"), tr("Search near the pointer and click once to copy"));
+  appearance->addWidget(styles);
+  root->addLayout(appearance);
   separator();
   deduplicate_ = toggle("clipboardDeduplicate", tr("Move duplicates to the top"));
   directPaste_ = toggle("clipboardDirectPaste", tr("Show Paste for the previous window"));
@@ -623,6 +647,7 @@ AppSettings::Preferences AppSettingsDialog::editedValues() const {
   values.screenshot = screenshot_->sequence();
   values.recording = recording_->sequence();
   values.clipboardKey = clipboardKey_->sequence();
+  values.clipboardPopup = clipboardStyles_->checkedId() == 1;
   values.clipboard = {enableHistory_->isChecked(), persistent_->isChecked(), directPaste_->isChecked(),
                       deduplicate_->isChecked(), limit_->value(), imageMiB_->value(), days_->value()};
   values.closeToTray = closeToTray_->isChecked();
@@ -641,6 +666,7 @@ void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
   screenshot_->setSequence(values.screenshot);
   recording_->setSequence(values.recording);
   clipboardKey_->setSequence(values.clipboardKey);
+  clipboardStyles_->button(int(values.clipboardPopup))->setChecked(true);
   const auto& history = values.clipboard;
   enableHistory_->setChecked(history.enabled);
   persistent_->setChecked(history.persistent);

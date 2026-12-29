@@ -30,6 +30,7 @@ class AppSettings final : public QObject {
     Ocr::Engine ocrEngine = Ocr::Engine::Automatic;
     QKeySequence clipboardKey{QStringLiteral("Ctrl+Alt+V")};
     ClipboardOptions clipboard;
+    bool clipboardPopup = false;
   };
 
   explicit AppSettings(QWidget* window);

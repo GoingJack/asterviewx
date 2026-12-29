@@ -134,9 +134,15 @@ void MainWindow::showClipboardHistory() { presentClipboard(false); }
 void MainWindow::presentClipboard(bool fromShortcut) {
   if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_ || screenshotStarting_ ||
       screenSelectionOverlay_ || screenRecorder_.isActive()) return;
+  const bool popup = settings_->values().clipboardPopup;
+  if (historyDialog_ && historyDialog_->isQuickPopup() != popup) {
+    historyDialog_->hide();
+    historyDialog_->deleteLater();
+    historyDialog_ = nullptr;
+  }
   if (!historyDialog_) {
     // A parentless dialog can open from the tray without restoring the player.
-    historyDialog_ = new ClipboardDialog(history_);
+    historyDialog_ = new ClipboardDialog(history_, popup);
     connect(historyDialog_, &ClipboardDialog::settingsRequested, this, [this] { showSettings(true); });
     connect(historyDialog_, &ClipboardDialog::enableRequested, this, [this] {
       auto values = settings_->values();
@@ -164,7 +170,7 @@ void MainWindow::presentClipboard(bool fromShortcut) {
     });
   }
   if (fromShortcut && historyDialog_->isActiveWindow() && historyDialog_->isVisible()) {
-    historyDialog_->hide();
+    historyDialog_->reject();
     return;
   }
   const bool allowPaste = fromShortcut && history_->options().directPaste;

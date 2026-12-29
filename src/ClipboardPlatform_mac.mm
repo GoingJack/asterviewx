@@ -10,6 +10,17 @@ qint64 changeCount() {
   return NSPasteboard.generalPasteboard.changeCount;
 }
 
+std::function<void()> popupFocusRestorer() {
+  if (QGuiApplication::platformName() != "cocoa") return {};
+  NSRunningApplication* origin = NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (!origin || origin.processIdentifier == NSRunningApplication.currentApplication.processIdentifier)
+    return {};
+  return [origin] {
+    if (NSRunningApplication.currentApplication.active && !origin.terminated)
+      [origin activateWithOptions:0];
+  };
+}
+
 bool concealed() {
   if (QGuiApplication::platformName() != "cocoa") return false;
   NSArray* types = NSPasteboard.generalPasteboard.types;

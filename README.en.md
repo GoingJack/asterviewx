@@ -58,7 +58,8 @@ Press `Ctrl+Alt+V` (`⌘⌥V` on macOS) or choose **Clipboard history** from the
   <img src="docs/images/clipboard-compact-en.png" width="36%" alt="Compact view with buttons to preview, pin, or copy the selected item">
 </p>
 
-- **Find and reuse a copy.** Switch between split and compact views in the top right. Press `Ctrl+F` (`⌘F` on macOS) to search, use the arrow keys to select an item, then double-click or press `Enter` to copy it again. Clearing history keeps your pins.
+- **Classic window** lets you switch between split and compact views in the top right. Press `Ctrl+F` (`⌘F` on macOS) to search, use the arrow keys to select an item, then double-click or press `Enter` to copy it again. Clearing history keeps your pins.
+- **Quick popup** opens near the pointer. Select it under **Application settings → Clipboard history → Display style**. Type to filter, then click once or press `Enter` to copy. Use `Ctrl+1` through `Ctrl+9` (`⌘1` through `⌘9` on macOS) for the first nine results.
 - **Paste directly.** Enable **Show Paste for the previous window** in **Application settings → Clipboard history**. Place the cursor in the destination app, open history with the global shortcut, then click **Paste** or press `Ctrl+Enter` (`⌘Return` on macOS). Double-clicking always copies.
 - **Storage and privacy.** By default, history keeps up to 100 items in memory and clears them on quit, including pins. **Keep history after quitting** saves unencrypted copies on this device. Unpinned items expire after seven days by default. Pause recording before copying passwords or verification codes.
 

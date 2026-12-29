@@ -1886,6 +1886,9 @@ void MainWindow::showSettings(bool clipboardPage) {
   if (clipboardPage) dialog.showClipboardSettings();
   if (dialog.exec() != QDialog::Accepted) return;
   updateTray();
+  if (!dialog.restartRequested() && historyDialog_ && historyDialog_->isVisible() &&
+      historyDialog_->isQuickPopup() != settings_->values().clipboardPopup)
+    showClipboardHistory();
   if (!dialog.restartRequested()) return;
   restartRequested_ = true;
   quitting_ = true;  // Bypass close-to-tray and save the current playback position.

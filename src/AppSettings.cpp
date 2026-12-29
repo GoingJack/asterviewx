@@ -98,6 +98,7 @@ AppSettings::AppSettings(QWidget* window)
   load("screenshot/key", saved.screenshot);
   load("screenRecord/key", saved.recording);
   load("clipboard/key", saved.clipboardKey);
+  saved.clipboardPopup = settings.value("clipboard/popup", false).toBool();
   auto& history = saved.clipboard;
   history.enabled = settings.value("clipboard/enabled", false).toBool();
   history.persistent = settings.value("clipboard/persistent", false).toBool();
@@ -204,6 +205,7 @@ QString AppSettings::configure(Preferences values, Mode mode) {
     settings.setValue("screenshot/key", values.screenshot.toString(QKeySequence::PortableText));
     settings.setValue("screenRecord/key", values.recording.toString(QKeySequence::PortableText));
     settings.setValue("clipboard/key", values.clipboardKey.toString(QKeySequence::PortableText));
+    settings.setValue("clipboard/popup", values.clipboardPopup);
     settings.setValue("clipboard/enabled", history.enabled);
     settings.setValue("clipboard/persistent", history.persistent);
     settings.setValue("clipboard/directPaste", history.directPaste);

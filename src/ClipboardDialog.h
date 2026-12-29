@@ -17,8 +17,10 @@ class ImagePreview;
 class ClipboardDialog final : public QDialog {
   Q_OBJECT
  public:
-  explicit ClipboardDialog(ClipboardHistory* history);
+  explicit ClipboardDialog(ClipboardHistory* history, bool popup = false);
+  bool isQuickPopup() const { return popup_; }
   void present(std::unique_ptr<ClipboardPlatform::PasteTarget> target = {});
+  void reject() override;
 
  signals:
   void enableRequested();
@@ -37,11 +39,14 @@ class ClipboardDialog final : public QDialog {
   void updatePreview();
   void updateLayout();
   void updateStatus();
+  void dismissIfUnfocused();
   QString currentId() const;
   void copy(bool paste);
   void imageMenu();
 
   ClipboardHistory* history_;
+  const bool popup_;
+  std::function<void()> restoreFocus_;
   std::unique_ptr<ClipboardPlatform::PasteTarget> target_;
   quint64 presentation_ = 0;
   QString previewId_;
