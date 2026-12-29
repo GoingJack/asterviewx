@@ -62,8 +62,7 @@ class ScreenshotLoupe final : public QWidget {
     hide();
   }
 
-  void sample(const QImage& image, QPointF position) {
-    const auto canvas = parentWidget()->size();
+  void sample(const QImage& image, QPointF position, QSizeF canvas) {
     if (image.isNull() || !QRectF(QPointF(), canvas).contains(position)) {
       hide();
       return;
@@ -404,7 +403,20 @@ void ScreenSelectionOverlay::beginDesktopScreenshot(QVector<ScreenshotDesktop::F
 #ifdef Q_OS_MACOS
     prepareMacSelectionWindow(view->winId(), true);
 #endif
-    view->setGeometry(frame.geometry);
+    auto windowGeometry = frame.geometry;
+    QSizeF imageSize = frame.geometry.size();
+#ifdef Q_OS_WIN
+    // A 1280 x 720 monitor at 175% rounds to 731 x 411 points, which
+    // only covers 1279 x 719 pixels. Pad the HWND, never the selection.
+    const auto scale = frame.image.devicePixelRatio();
+    if (multi && platform == "windows" && scale != 1) {
+      imageSize = QSizeF(frame.image.size()) / scale;
+      const auto pixels = windowGeometry.size() * scale;
+      if (pixels.width() < frame.image.width()) windowGeometry.adjust(0, 0, 1, 0);
+      if (pixels.height() < frame.image.height()) windowGeometry.adjust(0, 0, 0, 1);
+    }
+#endif
+    view->setGeometry(windowGeometry);
 #ifdef Q_OS_MACOS
     // The image still covers the entire screen. Keep only controls and
     // hints clear of the camera housing on notched displays.
@@ -418,7 +430,7 @@ void ScreenSelectionOverlay::beginDesktopScreenshot(QVector<ScreenshotDesktop::F
       });
     }
     if (i == 0) picker_ = picker;
-    if (multi) surfaces_.append(Surface{frame.screen, view, frame.geometry, picker});
+    if (multi) surfaces_.append(Surface{frame.screen, view, frame.geometry, imageSize, picker});
   }
 
   if (multi) {
@@ -715,7 +727,14 @@ void ScreenSelectionOverlay::paintCanvas(QWidget* view, int index) {
   }
   if (mode_ == Mode::Screenshot) {
     const auto& editor = surfaces_.isEmpty() ? editor_ : desktop_.editor(index);
-    p.drawImage(view->rect(), editor.image());
+    QRectF target(view->rect());
+    if (!surfaces_.isEmpty() && surfaces_[index].imageSize != target.size()) {
+      // Transparent padding neither stretches the frame nor intercepts
+      // clicks on the adjacent display.
+      target.setSize(surfaces_[index].imageSize);
+      p.setClipRect(target);
+    }
+    p.drawImage(target, editor.image());
     if (drawing_) {
       if (surfaces_.isEmpty()) editor.paintPreview(p, stroke_);
       else desktop_.paintPreview(p, index, stroke_);
@@ -797,7 +816,8 @@ void ScreenSelectionOverlay::updateHover(QPointF position) {
     position -= desktop_.tile(activeSurface_).topLeft();
   }
   const auto& editor = surfaces_.isEmpty() ? editor_ : desktop_.editor(activeSurface_);
-  loupe_->sample(editor.image(), position);
+  const auto canvas = surfaces_.isEmpty() ? QSizeF(size()) : surfaces_[activeSurface_].imageSize;
+  loupe_->sample(editor.image(), position, canvas);
   if (picker_) picker_->track(position);
 }
 
@@ -859,7 +879,7 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
     return;
   }
   if (event->button() != Qt::LeftButton) return;
-  const auto point = position.toPoint() - canvasOrigin();
+  const auto point = canvasPoint(position);
   if (reviewScroll_ && (!reviewViewport().contains(event->pos()) ||
                         (!canvasRect().contains(point) && hitTest(point) == DragMode::None)))
     return;
@@ -895,7 +915,7 @@ void ScreenSelectionOverlay::mousePressEvent(QMouseEvent* event) {
 void ScreenSelectionOverlay::mouseMoveEvent(QMouseEvent* event) {
   if (scrollPanel_) return;
   const QPointF position = pointerPosition(event);
-  const auto point = position.toPoint() - canvasOrigin();
+  const auto point = canvasPoint(position);
   if (mode_ == Mode::Screenshot && selection_.isEmpty() && !selecting_) {
     updateHover(position);
     return;
@@ -952,7 +972,7 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
   if (scrollPanel_ || event->button() != Qt::LeftButton || recording_ || starting_) return;
   releaseCanvasMouse();
   if (drawing_) {
-    updateStroke(pointerPosition(event).toPoint() - canvasOrigin(), event->modifiers());
+    updateStroke(canvasPoint(pointerPosition(event)), event->modifiers());
     drawing_ = false;
     if (stroke_.start != stroke_.end || stroke_.tool == ScreenshotEditor::Pen ||
         stroke_.tool == ScreenshotEditor::Highlighter)
@@ -981,7 +1001,7 @@ void ScreenSelectionOverlay::mouseReleaseEvent(QMouseEvent* event) {
 void ScreenSelectionOverlay::mouseDoubleClickEvent(QMouseEvent* event) {
   if (mode_ == Mode::Screenshot && event->button() == Qt::LeftButton &&
       screenshotTools_->tool() == ScreenshotEditor::Select &&
-      selection_.contains(pointerPosition(event).toPoint() - canvasOrigin())) {
+      selection_.contains(canvasPoint(pointerPosition(event)))) {
     finishScreenshot();
     return;
   }

@@ -41,6 +41,7 @@ class ScreenshotDesktop {
   struct Tile {
     QRect rect;
     ScreenshotEditor editor;
+    qreal scale = 1;
   };
   struct Crop {
     QRect area;

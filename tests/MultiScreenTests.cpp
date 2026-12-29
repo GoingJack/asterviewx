@@ -345,6 +345,44 @@ class MultiScreenTests final : public QObject {
     QCOMPARE(pinned.first().at(1).toRect(), area.translated(vertical_ ? QPoint(-9, 0) : QPoint(0, -9)));
   }
 
+  void roundedDisplayEdge() {
+    // The last physical column/row on a scaled display can arrive as the
+    // first logical point beyond it. The other screen extends farther.
+    const QPoint start = vertical_ ? QPoint(550, -40) : QPoint(-40, 480);
+    const QPoint end = vertical_ ? QPoint(b_.right(), 52) : QPoint(52, b_.bottom());
+    const QPoint past = end + (vertical_ ? QPoint(1, 0) : QPoint(0, 1));
+    ScreenSelectionOverlay overlay;
+    QSignalSpy copied(&overlay, &ScreenSelectionOverlay::screenshotRequested);
+    overlay.beginDesktopScreenshot(frames_, false);
+    drag(&overlay, start, past);
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(copied.size(), 1);
+    const auto image = copied.first().first().value<QImage>();
+    QCOMPARE(image.size(), QRect(start, end).size() * scale_);
+    QCOMPARE(image.pixelColor(image.rect().bottomRight()), green);
+  }
+
+  void roundedLogicalSize() {
+    // A 1280 x 720 Windows display at 175% has 731 x 411 logical points.
+    // Inferring its scale as 720 / 411 adds pixels to a wide selection.
+    QImage a(1280, 720, QImage::Format_RGB32), b(800, 600, QImage::Format_RGB32);
+    a.setDevicePixelRatio(1.75);
+    a.fill(blue);
+    b.fill(green);
+    ScreenshotDesktop desktop;
+    const QPoint next = vertical_ ? QPoint(0, 720) : QPoint(1280, 0);
+    QVERIFY(desktop.reset({{nullptr, QRect(QPoint(), QSize(731, 411)), a},
+                           {nullptr, QRect(next, b.size()), b}}, {a.size(), b.size()}));
+    const QRect area = vertical_ ? QRect(32, 211, 600, 400) : QRect(331, 48, 800, 320);
+    const auto size = area.size() * 1.75;
+    QCOMPARE(desktop.pixelSize(area), size);
+    QImage expected(size, QImage::Format_RGB32);
+    expected.fill(green);
+    QPainter(&expected).fillRect(vertical_ ? QRect(0, 0, 1050, 350) : QRect(0, 0, 700, 560), blue);
+    QCOMPARE(desktop.selection(area), expected);
+    QCOMPARE(desktop.selection(desktop.tile(0)).size(), a.size());
+  }
+
   void nativeOriginsAndFractionalSeam() {
     QImage a(150, 120, QImage::Format_RGB32), b(100, 80, QImage::Format_RGB32);
     a.fill(blue);

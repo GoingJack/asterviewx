@@ -111,7 +111,16 @@ bool ScreenshotDesktop::reset(const QVector<Frame>& frames, const QVector<QSize>
   for (int i = 0; i < frames.size(); ++i) {
     Tile tile;
     tile.rect = layout[i].translated(-desktop.topLeft());
-    tile.editor.reset(frames[i].image, tile.rect.size());
+    const auto& image = frames[i].image;
+    // The editor strips the DPR so its crops use native pixels. Keep the
+    // original scale for compositing: logical screen sizes are rounded.
+    tile.scale = image.devicePixelRatio();
+    if (image.size() / tile.scale != tile.rect.size()) {
+      // Frames supplied without scale metadata still have a known canvas.
+      tile.scale = qMax(qreal(image.width()) / tile.rect.width(),
+                        qreal(image.height()) / tile.rect.height());
+    }
+    tile.editor.reset(image, tile.rect.size());
     if (tile.editor.image().isNull()) {
       tiles_.clear();
       coverage_ = {};
@@ -199,12 +208,8 @@ ScreenshotDesktop::Crop ScreenshotDesktop::crop(QRect selection) const {
   }
 
   qreal scale = 0;
-  for (const auto& tile : tiles_) {
-    if (!selection.intersects(tile.rect)) continue;
-    const QSize pixels = tile.editor.image().size();
-    scale = qMax(scale, qMax(qreal(pixels.width()) / tile.rect.width(),
-                             qreal(pixels.height()) / tile.rect.height()));
-  }
+  for (const auto& tile : tiles_)
+    if (selection.intersects(tile.rect)) scale = qMax(scale, tile.scale);
   if (!scale) return {};
   // Keep raster coordinates in QPainter's supported range and limit the
   // composite to 512 MiB, even if screens are very far apart.

@@ -28,19 +28,38 @@ QPoint ScreenSelectionOverlay::globalOrigin(int index) const {
   return surfaces_[index].geometry.topLeft() - desktop_.tile(index).topLeft();
 }
 
+int ScreenSelectionOverlay::surfaceAt(QPoint global) const {
+  // At 200% the last native pixel (1919) can arrive as logical 960.
+  // Prefer an actual neighbour, then recover the rounded edge in a DPI gap.
+  int edge = -1;
+  for (int i = 0; i < surfaces_.size(); ++i) {
+    const auto& rect = surfaces_[i].geometry;
+    if (rect.contains(global)) return i;
+    if (rect.adjusted(0, 0, 1, 1).contains(global)) edge = i;
+  }
+  return edge;
+}
+
 QPointF ScreenSelectionOverlay::desktopPosition(QPointF global) {
-  for (int index = 0; index < surfaces_.size(); ++index) {
-    if (!surfaces_[index].geometry.contains(global.toPoint())) continue;
-    if (index == activeSurface_) break;
+  const int index = surfaceAt(global.toPoint());
+  if (index >= 0 && index != activeSurface_) {
     const bool windowOnly = picker_ && picker_->windowOnly();
     if (picker_) picker_->pause();
     activeSurface_ = index;
     picker_ = surfaces_[index].picker;
     if (picker_ && picker_->windowOnly() != windowOnly) picker_->toggleWindowOnly();
     refreshCandidate();
-    break;
   }
   return global - globalOrigin(activeSurface_);
+}
+
+QPoint ScreenSelectionOverlay::canvasPoint(QPointF position) const {
+  // Preserve fractional positions for the loupe. Only the integer selection
+  // and annotation endpoints must be inside the active display.
+  const auto point = position.toPoint();
+  if (surfaces_.isEmpty()) return point - canvasOrigin();
+  const auto tile = desktop_.tile(activeSurface_);
+  return {qBound(tile.left(), point.x(), tile.right()), qBound(tile.top(), point.y(), tile.bottom())};
 }
 
 QRect ScreenSelectionOverlay::localRect(int index, QRect area) const {
@@ -81,15 +100,14 @@ QWidget* ScreenSelectionOverlay::surfaceWindow(int index) {
 
 void ScreenSelectionOverlay::moveScreenshotToolbar(QPoint pointer) {
   auto* view = screenshotTools_->parentWidget();
-  for (int i = 0; i < surfaces_.size(); ++i) {
-    if (!surfaces_[i].geometry.contains(pointer)) continue;
+  const int i = surfaceAt(pointer);
+  if (i >= 0) {
     toolbarSurface_ = i;
     if (view != surfaceWindow(i)) {
       view = surfaceWindow(i);
       screenshotTools_->setParent(view);
       screenshotTools_->place(localRect(i, selection_));
     }
-    break;
   }
   screenshotTools_->dragTo(pointer - view->geometry().topLeft());
   if (!reviewScroll_) placeSizeLabel();

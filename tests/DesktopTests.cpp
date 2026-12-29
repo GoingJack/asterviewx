@@ -2626,6 +2626,171 @@ class DesktopTests final : public QObject {
 #endif
 
 #ifdef Q_OS_WIN
+  void screenshotAcrossDisplays() {
+    if (QGuiApplication::platformName() != "windows" ||
+        !QCoreApplication::arguments().contains("screenshotAcrossDisplays"))
+      QSKIP("Run screenshotAcrossDisplays explicitly on an extended Windows desktop");
+    const auto screens = QGuiApplication::primaryScreen()->virtualSiblings();
+    if (screens.size() < 2 || screens.size() > 3) QSKIP("Requires two or three extended displays");
+
+    QSettings().setValue("clipboard/enabled", false);
+    MainWindow window;
+    ScrollCard cards[3];
+    const QColor colors[] = {Qt::red, Qt::green, Qt::blue};
+    QVector<QRect> monitors;
+    const auto marker = [](QSize size) {
+      return QRect(size.width() * 3 / 4, size.height() / 2, 9, 7);
+    };
+    for (int i = 0; i < screens.size(); ++i) {
+      auto* screen = screens[i];
+      auto& card = cards[i];
+      card.winId();
+      card.windowHandle()->setScreen(screen);
+      // Clip the card in native coordinates so neither side paints over
+      // the other's last row when the logical size has been rounded.
+      card.setGeometry(screen->geometry().adjusted(0, 0, 1, 1));
+      const auto pixels = screen->grabWindow(0).size();
+      QVERIFY(!pixels.isEmpty());
+      card.page = QImage(pixels, QImage::Format_RGB32);
+      card.page.fill(colors[i]);
+      QPainter(&card.page).fillRect(marker(pixels), Qt::white);
+      monitors.append(QRect(screen->geometry().topLeft(), pixels));
+      auto mask = CreateRectRgn(0, 0, pixels.width(), pixels.height());
+      QVERIFY(mask);
+      if (!SetWindowRgn(reinterpret_cast<HWND>(card.winId()), mask, FALSE)) {
+        DeleteObject(mask);
+        QFAIL("Could not clip the test card");
+      }
+      card.show();
+      card.raise();
+      QVERIFY(QTest::qWaitForWindowExposed(&card));
+      qInfo() << "Monitor" << i << monitors.last() << "scale" << screen->devicePixelRatio();
+    }
+    QTest::qWait(120);
+    const auto cleanup = qScopeGuard([&] { window.finishScreenShot(); });
+    QTimer::singleShot(3000, &window, [] {
+      if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+        warning->reject();
+    });
+    window.takeScreenShot();
+    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 3000);
+    auto* overlay = window.screenSelectionOverlay_;
+    // Inspect the copy signal in memory without writing to disk or the clipboard.
+    QVERIFY(disconnect(overlay, nullptr, &window, nullptr));
+    QSignalSpy copied(overlay, &ScreenSelectionOverlay::screenshotRequested);
+    QCOMPARE(overlay->surfaces_.size(), screens.size());
+    QTest::keyClick(overlay, Qt::Key_A, Qt::ControlModifier);
+    QTest::qWait(80);
+
+    // The display under the mouse comes first in the overlay, not necessarily
+    // first in the OS enumeration.
+    QVector<QRect> tiles(screens.size());
+    QVector<QWidget*> views(screens.size());
+    for (int i = 0; i < screens.size(); ++i) {
+      const int id = screens.indexOf(overlay->surfaces_[i].screen);
+      QVERIFY(id >= 0 && !views[id]);
+      auto* view = overlay->surfaceWindow(i);
+      views[id] = view;
+      tiles[id] = overlay->desktop_.tile(i);
+      QVERIFY(QTest::qWaitForWindowExposed(view));
+      QCOMPARE(view->windowHandle()->screen(), screens[id]);
+      const auto& frozen = overlay->desktop_.editor(i).image();
+      const auto monitor = monitors[id];
+      QCOMPARE(frozen.size(), monitor.size());
+      QCOMPARE(frozen.pixelColor(frozen.rect().center()), colors[id]);
+      const auto patch = marker(monitor.size()).adjusted(-2, -2, 2, 2);
+      QCOMPARE(frozen.copy(patch), cards[id].page.copy(patch));
+      auto shown = screens[id]->grabWindow(0).toImage().copy(patch);
+      shown.setDevicePixelRatio(1);
+      QCOMPARE(shown.convertToFormat(QImage::Format_RGB32), frozen.copy(patch));
+      const auto hits = [view](QPoint p) {
+        return WindowFromPoint({p.x(), p.y()}) == reinterpret_cast<HWND>(view->winId());
+      };
+      for (auto p : {monitor.topLeft(), monitor.topRight(), monitor.bottomLeft(), monitor.bottomRight()})
+        QVERIFY(hits(p));
+      QVERIFY(!hits({monitor.right() + 1, monitor.center().y()}));
+      QVERIFY(!hits({monitor.center().x(), monitor.bottom() + 1}));
+    }
+    QTest::mouseClick(overlay, Qt::RightButton, {}, {32, 32});
+    QVERIFY(overlay->selection().isEmpty());
+
+    // Send messages only to the initiating HWND, just as for a captured
+    // mouse. Let the Windows platform plugin convert native coordinates.
+    const auto send = [](QWidget* view, UINT message, QPoint native) {
+      const auto hwnd = reinterpret_cast<HWND>(view->winId());
+      POINT point{native.x(), native.y()};
+      QVERIFY(ScreenToClient(hwnd, &point));
+      SendMessageW(hwnd, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON,
+                   MAKELPARAM(point.x, point.y));
+      QCoreApplication::processEvents();
+    };
+    const auto nativePoint = [&](int id, QPoint canvas) {
+      return monitors[id].topLeft() + (canvas - tiles[id].topLeft()) * screens[id]->devicePixelRatio();
+    };
+    int seams = 0;
+    for (int i = 0; i < screens.size(); ++i) {
+      for (int j = 0; j < screens.size(); ++j) {
+        if (i == j) continue;
+        // Visit each native seam once, from its left or upper display.
+        const bool horizontal = monitors[i].right() + 1 == monitors[j].left();
+        const QPoint step = horizontal ? QPoint(1, 0) : QPoint(0, 1);
+        if (!monitors[i].translated(step).intersects(monitors[j])) continue;
+        const auto joint = tiles[i].adjusted(0, 0, 1, 1) & tiles[j].adjusted(0, 0, 1, 1);
+        QVERIFY(!joint.isEmpty());
+        QCOMPARE(horizontal ? joint.width() : joint.height(), 1);
+        // Short seams leave empty corners. Choose the diagonal that starts
+        // and ends on the screens and check black padding in the result.
+        const QRect area(joint.center() - QPoint(64, 64), QSize(128, 128));
+        auto from = area.topLeft(), to = area.bottomRight();
+        if (!tiles[i].contains(from) || !tiles[j].contains(to)) {
+          from = horizontal ? area.bottomLeft() : area.topRight();
+          to = horizontal ? area.topRight() : area.bottomLeft();
+        }
+        QVERIFY(tiles[i].contains(from) && tiles[j].contains(to));
+        qreal scale = 1;
+        for (int k = 0; k < screens.size(); ++k)
+          if (tiles[k].intersects(area)) scale = qMax(scale, screens[k]->devicePixelRatio());
+        QImage expected(area.size() * scale, QImage::Format_RGB32);
+        expected.fill(Qt::black);
+        for (int k = 0; k < screens.size(); ++k) {
+          const auto part = tiles[k].intersected(area).translated(-area.topLeft());
+          if (part.isEmpty()) continue;
+          const auto first = part.topLeft() * scale;
+          const auto limit = (part.bottomRight() + QPoint(1, 1)) * scale;
+          QPainter(&expected).fillRect(QRect(first, QSize(limit.x() - first.x(), limit.y() - first.y())),
+                                       colors[k]);
+        }
+        const auto start = nativePoint(i, from);
+        const auto end = nativePoint(j, to);
+        for (bool reverse : {false, true}) {
+          auto* origin = views[reverse ? j : i];
+          send(origin, WM_LBUTTONDOWN, reverse ? end : start);
+          if (reverse) {
+            // On a scaled monitor this pixel can round into the logical gap.
+            auto last = start;
+            if (horizontal) last.setX(monitors[i].right());
+            else last.setY(monitors[i].bottom());
+            send(origin, WM_MOUSEMOVE, last);
+            QCOMPARE(horizontal ? overlay->selection().left() : overlay->selection().top(),
+                     horizontal ? tiles[i].right() : tiles[i].bottom());
+          }
+          send(origin, WM_MOUSEMOVE, reverse ? start : end);
+          send(origin, WM_LBUTTONUP, reverse ? start : end);
+          QCOMPARE(overlay->selection(), area);
+          QTest::keyClick(origin, Qt::Key_Return);
+          QCOMPARE(copied.size(), 1);
+          QCOMPARE(copied.takeFirst().first().value<QImage>(), expected);
+          QTest::mouseClick(origin, Qt::RightButton, {}, {32, 32});
+          QVERIFY(overlay->selection().isEmpty());
+        }
+        ++seams;
+      }
+    }
+    QVERIFY(seams >= screens.size() - 1);
+    QTest::keyClick(views.last(), Qt::Key_Escape);
+    for (auto* view : views) QVERIFY(!view->isVisible());
+  }
+
   void screenshotNativeScale() {
     if (QGuiApplication::platformName() != "windows" ||
         !QCoreApplication::arguments().contains("screenshotNativeScale") ||

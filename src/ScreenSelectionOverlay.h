@@ -97,6 +97,8 @@ class ScreenSelectionOverlay final : public QWidget {
   bool surfaceEvent(QWidget* window, QEvent* event);
   QPointF pointerPosition(const QMouseEvent* event);
   QPointF desktopPosition(QPointF global);
+  QPoint canvasPoint(QPointF position) const;
+  int surfaceAt(QPoint global) const;
   QPoint globalOrigin(int index) const;
   QRect localRect(int index, QRect canvasArea) const;
   QRect pickerRect() const;
@@ -147,6 +149,7 @@ class ScreenSelectionOverlay final : public QWidget {
     QPointer<QScreen> screen;
     QWidget* window;
     QRect geometry;
+    QSizeF imageSize;
     ScreenshotPicker* picker;
   };
   QVector<Surface> surfaces_;
