@@ -1427,6 +1427,14 @@ class DesktopTests final : public QObject {
     QVERIFY(!window.tray_->icon().isNull());
     auto* menu = window.tray_->contextMenu();
     QVERIFY(menu);
+#ifdef Q_OS_MACOS
+    QVERIFY(window.tray_->icon().isMask());
+    QVERIFY(!menu->actions().first()->icon().isMask());
+    QVERIFY(!window.trayRecording_->icon().isMask());  // Red record dot.
+    for (auto* action : {window.trayScreenshot_, window.trayClipboard_,
+                         window.traySettings_, window.trayQuit_})
+      QVERIFY2(action->icon().isMask(), qPrintable(action->text()));
+#endif
     QVERIFY(!QSettings().contains("application/closeToTray"));
     QVERIFY(window.settings_->values().closeToTray);
     QSignalSpy exit(&window, &MainWindow::exitRequested);
@@ -1458,8 +1466,15 @@ class DesktopTests final : public QObject {
     QVERIFY(recorder.startSource(std::make_unique<TestCapture>(TestCapture::Motion), output, {}));
     QTRY_VERIFY(window.trayPause_->isVisible());
     QVERIFY(!window.trayScreenshot_->isEnabled());
+#ifdef Q_OS_MACOS
+    QVERIFY(window.trayRecording_->icon().isMask());  // Stop.
+    QVERIFY(window.trayPause_->icon().isMask());
+#endif
     window.trayPause_->trigger();
     QCOMPARE(recorder.state(), ScreenRecorderService::State::Paused);
+#ifdef Q_OS_MACOS
+    QVERIFY(window.trayPause_->icon().isMask());  // Resume.
+#endif
     window.trayPause_->trigger();
     QCOMPARE(recorder.state(), ScreenRecorderService::State::Recording);
     QTest::qWait(320);

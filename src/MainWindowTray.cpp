@@ -13,6 +13,16 @@
 namespace {
 using State = ScreenRecorderService::State;
 
+QIcon trayMenuGlyph(const QString& name) {
+  QIcon icon(":/player-icons/" + name + ".svg");
+#ifdef Q_OS_MACOS
+  // AppKit tints template images for light, dark and highlighted menu rows.
+  // The app mark and red record dot retain their own colors.
+  icon.setIsMask(true);
+#endif
+  return icon;
+}
+
 QIcon trayIcon(State state) {
 #ifdef Q_OS_MACOS
   QIcon icon(":/player-icons/tray-template.png");
@@ -49,23 +59,22 @@ void MainWindow::enableSystemTray() {
   menu->addAction(QIcon(":/player-icons/app-mark.png"), tr("Show player"), this,
                   &MainWindow::showPlayer);
   menu->addSeparator();
-  trayScreenshot_ = menu->addAction(QIcon(":/player-icons/capture.svg"), tr("Screenshot"),
+  trayScreenshot_ = menu->addAction(trayMenuGlyph("capture"), tr("Screenshot"),
                                     this, &MainWindow::takeScreenShot);
   trayRecording_ = menu->addAction(tr("Record screen…"), this, &MainWindow::recordScreenArea);
   trayPause_ = menu->addAction(tr("Pause recording"), this, [this] {
     screenRecorder_.setPaused(screenRecorder_.state() == State::Recording);
   });
-  trayClipboard_ = menu->addAction(QIcon(":/player-icons/clipboard.svg"), clipboardActionText(),
+  trayClipboard_ = menu->addAction(trayMenuGlyph("clipboard"), clipboardActionText(),
                                    this, &MainWindow::showClipboardHistory);
   trayClipboard_->setObjectName("trayClipboard");
   menu->addSeparator();
-  traySettings_ = menu->addAction(QIcon(":/player-icons/record-settings.svg"),
+  traySettings_ = menu->addAction(trayMenuGlyph("record-settings"),
                                   tr("Application settings…"), this, &MainWindow::openAppSettings);
-  trayQuit_ = menu->addAction(QIcon(":/player-icons/close.svg"), tr("Quit AsterViewX"), this,
-                              [this] {
-                                quitting_ = true;
-                                close();
-                              });
+  trayQuit_ = menu->addAction(trayMenuGlyph("close"), tr("Quit AsterViewX"), this, [this] {
+    quitting_ = true;
+    close();
+  });
   for (auto* action : menu->actions()) action->setMenuRole(QAction::NoRole);
   connect(menu, &QMenu::aboutToShow, this, &MainWindow::updateTray);
   tray_->setContextMenu(menu);
@@ -104,11 +113,11 @@ void MainWindow::updateTray() {
   trayClipboard_->setText(clipboardActionText());
   trayClipboard_->setEnabled(idle);
   trayRecording_->setText(state == State::Stopping ? tr("Saving recording…") : recordingActionText());
-  trayRecording_->setIcon(QIcon(active ? ":/player-icons/stop.svg" : ":/player-icons/record.svg"));
+  trayRecording_->setIcon(active ? trayMenuGlyph("stop") : QIcon(":/player-icons/record.svg"));
   trayRecording_->setEnabled(idle || (ready && active && state != State::Stopping));
   trayPause_->setVisible(paused || state == State::Recording);
   trayPause_->setEnabled(ready);
-  trayPause_->setIcon(QIcon(paused ? ":/player-icons/play.svg" : ":/player-icons/pause.svg"));
+  trayPause_->setIcon(trayMenuGlyph(paused ? "play" : "pause"));
   trayPause_->setText(paused ? tr("Resume recording") : tr("Pause recording"));
   traySettings_->setEnabled(idle);
   trayQuit_->setEnabled(ready);
