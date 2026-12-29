@@ -1,5 +1,6 @@
 #include "AppStartup.h"
 #include "AppSettings.h"
+#include "AppToolTip.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -83,6 +84,7 @@ void configureInterface() {
 #endif
   QFile styles(QStringLiteral(":/player-icons/interface.qss"));
   if (styles.open(QIODevice::ReadOnly)) qApp->setStyleSheet(QString::fromUtf8(styles.readAll()));
+  AppToolTip::install();
 }
 
 void styleSettingsTitleBar(QDialog* dialog) {

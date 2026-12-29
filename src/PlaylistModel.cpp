@@ -52,7 +52,7 @@ QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
       if (missing) return QColor(255, 112, 112);
       return {};
     case Qt::ToolTipRole:
-      return {};
+      return QDir::toNativeSeparators(item.filePath);
     case FilePathRole:
       return item.filePath;
     case DurationRole:

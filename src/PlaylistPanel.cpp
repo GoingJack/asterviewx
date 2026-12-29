@@ -24,7 +24,6 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QHelpEvent>
 #include <QLabel>
 #include <QListView>
 #include <QMap>
@@ -37,7 +36,6 @@
 #include <QStyle>
 #include <QScrollBar>
 #include <QTimer>
-#include <QToolTip>
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -110,7 +108,6 @@ class FolderTreeModel final : public QAbstractItemModel {
           .arg(source_->isFavorite(row) ? QStringLiteral("★  ") : QString(),
                QFileInfo(source_->fileAt(row)).fileName());
     }
-    if (role == Qt::ToolTipRole) return source_->fileAt(row);
     if (role == Qt::ForegroundRole && source_->isFavorite(row))
       return QColor(255, 200, 76);
     return source_->data(source_->index(row), role);
@@ -339,15 +336,6 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
     }
     painter->drawText(detail, Qt::AlignLeft | Qt::AlignVCenter, metadata);
     painter->restore();
-  }
-
-  bool helpEvent(QHelpEvent* event, QAbstractItemView* view,
-                 const QStyleOptionViewItem& option, const QModelIndex& index) override {
-    if (!event || !view || !index.isValid() || event->type() != QEvent::ToolTip)
-      return QStyledItemDelegate::helpEvent(event, view, option, index);
-    const QString path = index.data(PlaylistModel::FilePathRole).toString();
-    QToolTip::showText(event->globalPos(), QDir::toNativeSeparators(path), view->viewport(), option.rect);
-    return true;
   }
 
  private:

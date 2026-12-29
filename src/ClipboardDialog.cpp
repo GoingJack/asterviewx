@@ -2,6 +2,7 @@
 
 #include "AppMenu.h"
 #include "AppStartup.h"
+#include "AppToolTip.h"
 #include "ClipboardHistory.h"
 #include "PinnedScreenshot.h"
 
@@ -24,7 +25,6 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
-#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -521,7 +521,7 @@ void ClipboardDialog::hideEvent(QHideEvent* event) {
   QDialog::hideEvent(event);
   target_.reset();
   restoreFocus_ = {};
-  if (popup_) QToolTip::hideText();
+  if (popup_) AppToolTip::hideText();
   if (event->spontaneous()) return;
   // Do not retain sensitive previews in a hidden window after clearing history.
   const QSignalBlocker block(search_);
@@ -618,9 +618,7 @@ void ClipboardDialog::refresh(bool keepSelection) {
     auto* item = new QListWidgetItem(title, list_);
     if (popup_ && e.kind() != Kind::Image) {
       const auto content = e.files.isEmpty() ? e.text : e.files.first();
-      // Treat clipboard text as plain text, even if it contains HTML.
-      const auto snippet = content.left(600).toHtmlEscaped().replace('\n', "<br>");
-      item->setToolTip("<div>" + snippet + (content.size() > 600 ? "…" : "") + "</div>");
+      item->setToolTip(content.left(600) + (content.size() > 600 ? "…" : ""));
     }
     item->setData(Id, e.id);
     item->setData(Pin, e.pinned);

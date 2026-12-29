@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AppSettings.h"
+#include "AppToolTip.h"
 #include "ClipboardDialog.h"
 #include "ClipboardHistory.h"
 #include "ImageViewerWindow.h"
@@ -15,7 +16,6 @@
 #include <QShortcut>
 #include <QSlider>
 #include <QTimer>
-#include <QToolTip>
 
 #include <algorithm>
 
@@ -115,7 +115,7 @@ void MainWindow::pasteImageForOcr() {
   if (image.isNull()) {
     const auto message = tr("No image on the clipboard");
     if (source && source != this)
-      QToolTip::showText(source->frameGeometry().center(), message, source);
+      AppToolTip::showText(source, message, AppToolTip::Placement::Center);
     else showRecordNotice(message);
     return;
   }

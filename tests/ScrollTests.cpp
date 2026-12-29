@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -441,6 +442,13 @@ class ScrollTests final : public QObject {
       if (width == 700) example(&panel, "scroll-compact");
       if (width == 1280) example(&panel, "scroll-dock");
       if (width == 400) example(&panel, "scroll-small");
+      const auto pos = copy->rect().center();
+      QHelpEvent hover(QEvent::ToolTip, pos, copy->mapToGlobal(pos));
+      QApplication::sendEvent(copy, &hover);
+      auto* tip = panel.findChild<QWidget*>("appToolTip");
+      QVERIFY(tip && tip->isVisible() && !tip->isWindow());
+      QVERIFY(panel.rect().contains(tip->geometry()));
+      QVERIFY(!tip->geometry().intersects(copy->geometry()));
     }
   }
 

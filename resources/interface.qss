@@ -1,9 +1,7 @@
 /* All sizes are Qt logical pixels. The system provides the font family and DPI. */
-QToolTip {
-  background: #30343f;
-  color: #f4f6fb;
-  border: 1px solid #505665;
-  padding: 5px 9px;
+QToolTip, #appToolTip {
+  background: #353b4c;
+  color: #f5f7ff;
   font-size: 13px;
 }
 

@@ -1,5 +1,6 @@
 #include "ScrollCapturePanel.h"
 
+#include "AppToolTip.h"
 #include "ScreenCaptureSource.h"
 
 #include <QApplication>
@@ -59,6 +60,8 @@ class ScrollPreview final : public QPushButton {
 ScrollCapturePanel::ScrollCapturePanel(QWidget* parent, ScreenshotSizeFormat sizeFormat)
     : QWidget(parent), sizeFormat_(sizeFormat) {
   setObjectName("scrollCapturePanel");
+  // A separate tooltip window could be included in the stitched image.
+  AppToolTip::embedIn(this);
   setAttribute(Qt::WA_StyledBackground);
   setAttribute(Qt::WA_NoMousePropagation);
   setCursor(Qt::ArrowCursor);

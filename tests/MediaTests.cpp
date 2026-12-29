@@ -1,6 +1,7 @@
 #include "AppStartup.h"
 #include "AppSettings.h"
 #include "AppSettingsDialog.h"
+#include "AppToolTip.h"
 #include <QShortcut>
 #include "GifEncoder.h"
 #include "RecordingWriter.h"
@@ -34,10 +35,12 @@ extern "C" {
 #include <QComboBox>
 #include <QDir>
 #include <QDateTime>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListView>
+#include <QListWidget>
 #include <QPushButton>
 #include <QProcess>
 #include <QSettings>
@@ -931,6 +934,84 @@ class MediaTests final : public QObject {
     QCOMPARE(editor.image(), expected);
     editor.undo();
     QCOMPARE(editor.image(), source);
+  }
+
+  void appToolTips() {
+    const auto visibleTip = []() -> QWidget* {
+      for (auto* widget : QApplication::topLevelWidgets())
+        if (widget->isVisible() && widget->objectName() == "appToolTip") return widget;
+      return nullptr;
+    };
+    const auto hover = [](QWidget* widget, QPoint pos) {
+      QHelpEvent event(QEvent::ToolTip, pos, widget->mapToGlobal(pos));
+      QApplication::sendEvent(widget, &event);
+    };
+    const auto screen = QApplication::primaryScreen()->availableGeometry();
+    QWidget window(nullptr, Qt::FramelessWindowHint);
+    window.resize(180, 100);
+    window.move(screen.center() - window.rect().center());
+    auto* action = new QPushButton(&window);
+    action->setGeometry(window.width() - 32, window.height() - 32, 32, 32);
+    action->setToolTip(QStringLiteral("创建"));
+    window.show();
+    // Hover off-center to distinguish control anchoring from cursor positioning.
+    hover(action, {3, 3});
+    auto* tip = visibleTip();
+    QVERIFY(tip);
+    QCOMPARE(tip->windowType(), Qt::ToolTip);
+    QCOMPARE(tip->accessibleName(), action->toolTip());
+    QVERIFY(!tip->hasFocus());
+    QVERIFY(tip->testAttribute(Qt::WA_TransparentForMouseEvents));
+    QVERIFY(tip->geometry().top() > action->mapToGlobal(action->rect().bottomLeft()).y());
+    QVERIFY(qAbs(tip->geometry().center().x() - action->mapToGlobal(action->rect().center()).x()) <= 1);
+    const auto image = tip->grab().toImage();
+    // Only the arrow should be opaque near the top. The bottom corners are rounded.
+    const int y = image.height() / 16;
+    QVERIFY(image.pixelColor(image.width() / 2, y).alpha() > 128);
+    QCOMPARE(image.pixelColor(image.width() / 4, y).alpha(), 0);
+    QCOMPARE(image.pixelColor(0, image.height() - 1).alpha(), 0);
+    const int singleLineHeight = tip->height();
+    action->setToolTip(action->toolTip());
+    QCOMPARE(visibleTip(), tip);
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(action, &leave);
+    QVERIFY(!visibleTip());
+
+    AppToolTip::showText(action, "Message", AppToolTip::Placement::Above);
+    QVERIFY(visibleTip());
+    QVERIFY(visibleTip()->geometry().bottom() < action->mapToGlobal(QPoint()).y());
+    AppToolTip::hideText();
+    QVERIFY(!visibleTip());
+
+    window.move(screen.bottomRight() - window.rect().bottomRight());
+    hover(action, action->rect().center());
+    tip = visibleTip();
+    QVERIFY(tip);
+    QVERIFY(screen.contains(tip->geometry()));
+    QVERIFY(tip->geometry().bottom() < action->mapToGlobal(QPoint()).y());
+    delete action;
+    QVERIFY(!visibleTip());
+
+    QListWidget list(&window);
+    list.setGeometry(window.rect());
+    auto* item = new QListWidgetItem("Preview", &list);
+    const auto text = QStringLiteral("<b>A & B</b>\n") + QString(300, 'x');
+    item->setToolTip(text);
+    list.show();
+    hover(list.viewport(), list.visualItemRect(item).center());
+    tip = visibleTip();
+    QVERIFY(tip);
+    QCOMPARE(tip->accessibleName(), text);
+    QVERIFY(tip->height() > singleLineHeight);
+    QVERIFY(screen.contains(tip->geometry()));
+    list.clear();
+    QVERIFY(!visibleTip());
+    hover(&window, window.rect().center());
+    QVERIFY(!visibleTip());
+    AppToolTip::showText(&window, "Message", AppToolTip::Placement::Center);
+    QVERIFY(visibleTip());
+    window.hide();
+    QVERIFY(!visibleTip());
   }
 
   void recordingControls() {

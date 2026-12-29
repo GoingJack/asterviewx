@@ -33,6 +33,8 @@ add_library(asterviewx_core STATIC
   src/AppSettingsDialog.h
   src/AppStartup.cpp
   src/AppStartup.h
+  src/AppToolTip.cpp
+  src/AppToolTip.h
   src/ClipboardHistory.cpp
   src/ClipboardHistory.h
   src/ClipboardDialog.cpp

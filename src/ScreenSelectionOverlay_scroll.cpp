@@ -1,5 +1,6 @@
 #include "ScreenSelectionOverlay.h"
 
+#include "AppToolTip.h"
 #include "ScreenCaptureSource.h"
 #include "ScreenshotPicker.h"
 #include "ScreenshotToolbar.h"
@@ -13,7 +14,6 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QTimer>
-#include <QToolTip>
 
 #ifdef Q_OS_MACOS
 namespace {
@@ -49,7 +49,7 @@ void ScreenSelectionOverlay::startScrolling() {
   if (mode_ != Mode::Screenshot || scrollPanel_ || reviewScroll_ || selection_.isEmpty() ||
       selecting_ || drawing_ || dragMode_ != DragMode::None || !targetScreen_) return;
   const auto hint = [this](const QString& text) {
-    QToolTip::showText(screenshotTools_->mapToGlobal(QPoint(8, -28)), text, screenshotTools_);
+    AppToolTip::showText(screenshotTools_, text, AppToolTip::Placement::Above);
   };
   if (editor_.canUndo() || !textEdit_->isHidden()) {
     hint(tr("Undo annotations first. You can annotate the finished image."));
@@ -88,9 +88,9 @@ void ScreenSelectionOverlay::beginScrolling(std::unique_ptr<ScreenCaptureSource>
   auto* panel = new ScrollCapturePanel(this, sizeFormat_);
   if (!panel->place(selection_, canOverlap)) {
     delete panel;
-    QToolTip::showText(screenshotTools_->mapToGlobal(QPoint(8, -28)),
-                       tr("Leave space above or below the selection for the controls."),
-                       screenshotTools_);
+    AppToolTip::showText(screenshotTools_,
+                         tr("Leave space above or below the selection for the controls."),
+                         AppToolTip::Placement::Above);
     return;
   }
   const QImage first = selectionPixels_.isEmpty() ? editor_.selection(selection_)
@@ -99,7 +99,7 @@ void ScreenSelectionOverlay::beginScrolling(std::unique_ptr<ScreenCaptureSource>
     delete panel;
     return;
   }
-  QToolTip::hideText();
+  AppToolTip::hideText();
   delete picker_;
   picker_ = nullptr;
   scrollPanel_ = panel;
