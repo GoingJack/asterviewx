@@ -100,7 +100,7 @@ AppSettings::AppSettings(QWidget* window)
   load("clipboard/key", saved.clipboardKey);
   saved.clipboardPopup = settings.value("clipboard/popup", false).toBool();
   auto& history = saved.clipboard;
-  history.enabled = settings.value("clipboard/enabled", false).toBool();
+  history.enabled = settings.value("clipboard/enabled", history.enabled).toBool();
   history.persistent = settings.value("clipboard/persistent", false).toBool();
   history.directPaste = settings.value("clipboard/directPaste", false).toBool();
   history.deduplicate = settings.value("clipboard/deduplicate", true).toBool();

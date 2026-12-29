@@ -322,7 +322,7 @@ class ClipboardTests final : public QObject {
     QWidget window;
     AppSettings settings(&window);
     const auto& before = settings.values().clipboard;
-    QVERIFY(!before.enabled && !before.persistent && !before.directPaste && before.deduplicate);
+    QVERIFY(before.enabled && !before.persistent && !before.directPaste && before.deduplicate);
     QCOMPARE(settings.values().clipboardKey, QKeySequence("Ctrl+Alt+V"));
     auto duplicate = settings.values();
     duplicate.clipboardKey = duplicate.recording;
@@ -339,7 +339,7 @@ class ClipboardTests final : public QObject {
     const auto toggle = [&](const char* name) { return dialog.findChild<QCheckBox*>(name); };
     auto* days = dialog.findChild<QSpinBox*>("clipboardDays");
     QVERIFY(!days->isEnabled());
-    toggle("enableHistory")->click();
+    QVERIFY(toggle("enableHistory")->isChecked());
     QVERIFY(!toggle("clipboardPersistent")->isChecked());
     QVERIFY(!toggle("clipboardDirectPaste")->isChecked());
     snapshot(&dialog, "settings");
@@ -364,6 +364,25 @@ class ClipboardTests final : public QObject {
     cancelled.reject();
     QVERIFY(restored.values().clipboardPopup);
     QVERIFY(restored.values().clipboard.persistent);
+  }
+
+  void rememberDisabledHistory() {
+    QWidget window;
+    {
+      AppSettings settings(&window);
+      auto values = settings.values();
+      values.clipboard.enabled = false;
+      QVERIFY(settings.save(values).isEmpty());
+    }
+    AppSettings restored(&window);
+    QVERIFY(!restored.values().clipboard.enabled);
+    AppSettingsDialog dialog(&restored, true);
+    auto* record = dialog.findChild<QCheckBox*>("enableHistory");
+    QVERIFY(record && !record->isChecked());
+    dialog.findChild<QPushButton*>("resetSettings")->click();
+    QVERIFY(record->isChecked());
+    dialog.reject();
+    QVERIFY(!restored.values().clipboard.enabled);
   }
 
   void pasteOnlyOnExplicitAction() {

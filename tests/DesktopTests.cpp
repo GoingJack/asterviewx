@@ -931,10 +931,18 @@ class DesktopTests final : public QObject {
   void clipboardHistoryIntegration() {
     if (QApplication::platformName() != "offscreen")
       QSKIP("Clipboard integration requires an isolated clipboard");
+    auto* clipboard = QApplication::clipboard();
+    clipboard->setText("before startup");
     MainWindow window;
+    QVERIFY(window.history_->options().enabled);
+    QVERIFY(!window.history_->options().persistent);
+    QVERIFY(!window.history_->options().directPaste);
+    QVERIFY(window.history_->entries().isEmpty());
+    clipboard->setText("after startup");
+    QCOMPARE(window.history_->entries().size(), 1);
+    QCOMPARE(window.history_->entries().first().text, QString("after startup"));
     window.enableSystemTray();
     QVERIFY(window.trayClipboard_);
-    QVERIFY(!window.history_->options().enabled);
     AppMenu menu;
     window.populateVideoMenu(menu);
     bool found = false;
@@ -942,18 +950,12 @@ class DesktopTests final : public QObject {
       if (item->text() == window.clipboardActionText()) found = true;
     QVERIFY(found);
 
-    auto* clipboard = QApplication::clipboard();
-    clipboard->setText("already copied");
     window.trayClipboard_->trigger();
     QPointer<ClipboardDialog> dialog = window.historyDialog_;
     QVERIFY(dialog && dialog->isVisible() && !window.isVisible());
-    dialog->findChild<QPushButton*>("historyEnable")->click();
-    QVERIFY(window.history_->options().enabled);
-    QVERIFY(!window.history_->options().persistent);
-    QVERIFY(window.history_->entries().isEmpty());
+    QVERIFY(!dialog->findChild<QPushButton*>("historyEnable")->isVisible());
+    QCOMPARE(dialog->findChild<QListWidget*>("historyList")->count(), 1);
     dialog->hide();
-    clipboard->setText("after enabling");
-    QCOMPARE(window.history_->entries().size(), 1);
     emit window.settings_->clipboardRequested();
     QVERIFY(dialog->isVisible() && window.historyDialog_ == dialog);
     QCOMPARE(dialog->findChild<QListWidget*>("historyList")->count(), 1);
@@ -996,6 +998,15 @@ class DesktopTests final : public QObject {
     dialog->findChild<QPushButton*>("historyPause")->click();
     clipboard->setText("paused");
     QCOMPARE(window.history_->entries().size(), 2);
+    auto disabled = window.settings_->values();
+    disabled.clipboard.enabled = false;
+    QVERIFY(window.settings_->save(disabled).isEmpty());
+    QVERIFY(!window.history_->options().enabled);
+    QVERIFY(window.history_->entries().isEmpty());
+    QVERIFY(dialog->findChild<QPushButton*>("historyEnable")->isVisible());
+    dialog->findChild<QPushButton*>("historyEnable")->click();
+    QVERIFY(window.history_->options().enabled);
+    QVERIFY(window.history_->entries().isEmpty());
     window.trayQuit_->trigger();
     QVERIFY(!dialog->isVisible());
   }

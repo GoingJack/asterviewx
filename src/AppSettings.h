@@ -29,7 +29,8 @@ class AppSettings final : public QObject {
     Language language = Language::System;
     Ocr::Engine ocrEngine = Ocr::Engine::Automatic;
     QKeySequence clipboardKey{QStringLiteral("Ctrl+Alt+V")};
-    ClipboardOptions clipboard;
+    // Start recording at app startup. A recorder itself stays idle until configured.
+    ClipboardOptions clipboard{/*enabled=*/true};
     bool clipboardPopup = false;
   };
 

@@ -51,7 +51,7 @@ Scroll back to review what you have captured. Press `J` to trim everything above
 
 ## Clipboard history
 
-Press `Ctrl+Alt+V` (`⌘⌥V` on macOS) or choose **Clipboard history** from the tray or menu bar. Click **Enable history** to start recording new copies from all apps. Recording continues when the player is hidden.
+Clipboard history starts automatically and records new copies from all apps, even when the player is hidden. Turn it off in **Application settings → Clipboard history**. Press `Ctrl+Alt+V` (`⌘⌥V` on macOS) or choose **Clipboard history** from the tray or menu bar to view it.
 
 <p>
   <img src="docs/images/clipboard-split-en.png" width="61%" alt="Split view with a list of copies on the left and a poster preview with an OCR action on the right">
