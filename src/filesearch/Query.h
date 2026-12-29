@@ -57,6 +57,9 @@ struct Result {
   // Empty in relevance order. An explicit sort only permutes result offsets,
   // keeping the compact ID runs and original index generations intact.
   IndexBuffer<size_t> order;
+  // A large numeric sort already produces 32-bit offsets. Keep that buffer
+  // directly instead of widening and copying millions of them for the view.
+  IndexBuffer<uint32_t> compactOrder;
   size_t count = 0;
   Key key(size_t row) const;
   size_t position(Key key) const;

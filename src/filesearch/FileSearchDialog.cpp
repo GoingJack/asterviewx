@@ -25,17 +25,21 @@
 #include <QPainterPath>
 #include <QProcess>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QShowEvent>
+#include <QSignalBlocker>
 #include <QTableView>
 #include <QTextLayout>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <algorithm>
+#include <limits>
 
 using FileSearch::Column;
 using FileSearch::Kind;
@@ -157,20 +161,43 @@ class NameDelegate final : public AppItemView::TableDelegate {
 
 class FileResults final : public QAbstractTableModel {
  public:
+  static constexpr int pageSize = 512;
   explicit FileResults(FileSearchEngine* engine, QObject* parent)
       : QAbstractTableModel(parent), engine_(engine) {
     connect(engine, &FileSearchEngine::detailsChanged, this, [this](int first, int last) {
+      first = std::max(first - first_, 0);
+      last = std::min(last - first_, visible_ - 1);
+      if (first > last) return;
       emit dataChanged(index(first, int(Column::Size)), index(last, columnCount() - 1),
                        {Qt::DisplayRole});
     });
   }
-  void reload(bool keep, int row) {
-    beginResetModel();
+  int total() const { return total_; }
+  int first() const { return first_; }
+  bool windowed() const { return total_ > 2 * pageSize; }
+  // The Qt header and accessibility tree also see rowCount(). Never expose
+  // a multi-million-row prefix just to follow a selected file through a sort.
+  void reload(bool keep, int row, int top) {
+    const int total = int(std::min<size_t>(engine_->result().count, std::numeric_limits<int>::max()));
+    const bool reuse = windowed() && total > 2 * pageSize;
+    if (!reuse) beginResetModel();
+    total_ = total;
+    first_ = windowed() ? windowStart(top) : 0;
+    visible_ = windowed() ? pageSize :
+        std::min(total_, std::max({keep ? visible_ : 0, pageSize, row + 1}));
     cached_ = -1;
     path_.clear();
-    const auto limit = std::max({keep ? visible_ : 0, 512, row + 1});
-    visible_ = int(std::min<size_t>(limit, engine_->result().count));
-    endResetModel();
+    if (reuse) emit dataChanged(index(0, 0), index(visible_ - 1, columnCount() - 1));
+    else endResetModel();
+  }
+  void moveWindow(int top, int rows) {
+    if (top >= first_ && top - first_ < visible_ - rows) return;
+    const int first = windowStart(top);
+    if (first_ == first) return;
+    first_ = first;
+    cached_ = -1;
+    engine_->cancelPendingDetails();
+    emit dataChanged(index(0, 0), index(visible_ - 1, columnCount() - 1));
   }
   int columnCount(const QModelIndex& = {}) const override { return int(Column::Count); }
   void sort(int column, Qt::SortOrder order) override {
@@ -178,11 +205,11 @@ class FileResults final : public QAbstractTableModel {
   }
   int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : visible_; }
   bool canFetchMore(const QModelIndex& parent) const override {
-    return !parent.isValid() && size_t(visible_) < engine_->result().count;
+    return !parent.isValid() && !windowed() && visible_ < total_;
   }
   void fetchMore(const QModelIndex& parent) override {
     if (!canFetchMore(parent)) return;
-    const int next = int(std::min<size_t>(visible_ + 512, engine_->result().count));
+    const int next = std::min(visible_ + pageSize, total_);
     beginInsertRows({}, visible_, next - 1);
     visible_ = next;
     endInsertRows();
@@ -214,7 +241,7 @@ class FileResults final : public QAbstractTableModel {
     if (!index.isValid() || (role != Qt::DisplayRole && role != Qt::ToolTipRole &&
         role != Qt::UserRole && role != Qt::UserRole + 1)) return {};
     if (cached_ != index.row()) {
-      const auto item = engine_->result().item(size_t(index.row()));
+      const auto item = engine_->result().item(size_t(first_ + index.row()));
       path_ = FileSearch::displayPath(item.path);
       kind_ = item.kind;
       cached_ = index.row();
@@ -230,7 +257,7 @@ class FileResults final : public QAbstractTableModel {
     if (column == Column::Extension)
       return kind_ == Kind::Folder ? QString() : QFileInfo(path_).suffix();
     if (column == Column::Size && kind_ == Kind::Folder) return {};
-    const auto* details = engine_->details(index.row());
+    const auto* details = engine_->details(first_ + index.row());
     if (!details) return QStringLiteral("…");
     if (column == Column::Attributes) return details->attributes;
     const auto value = details->value(column);
@@ -256,7 +283,12 @@ class FileResults final : public QAbstractTableModel {
   }
 
  private:
+  int windowStart(int top) const {
+    return std::clamp(top - pageSize / 4, 0, total_ - pageSize);
+  }
   FileSearchEngine* engine_;
+  int total_ = 0;
+  int first_ = 0;
   int visible_ = 0;
   mutable int cached_ = -1;
   mutable Kind kind_ = Kind::Other;
@@ -359,7 +391,19 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   table_->setItemDelegateForColumn(0, new NameDelegate(&engine_, table_));
   table_->setContextMenuPolicy(Qt::CustomContextMenu);
   table_->installEventFilter(this);
-  outer->addWidget(table_, 1);
+  // The public scrollbar addresses the full result in rows. Qt's own pixel
+  // scrollbar only positions the viewport inside the bounded model.
+  auto* area = new QHBoxLayout;
+  area->setSpacing(0);
+  area->addWidget(table_, 1);
+  fullScroll_ = new QScrollBar(Qt::Vertical, this);
+  fullScroll_->setObjectName("fileScroll");
+  fullScroll_->setAccessibleName(table_->accessibleName());
+  fullScroll_->hide();
+  area->addWidget(fullScroll_);
+  outer->addLayout(area, 1);
+  connect(fullScroll_, &QScrollBar::valueChanged, this, &FileSearchDialog::showWindow);
+  table_->viewport()->installEventFilter(this);
 
   // Leave the header available while indexing and when there are no matches.
   auto* overlay = new QVBoxLayout(table_->viewport());
@@ -444,9 +488,14 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   });
   connect(table_, &QTableView::customContextMenuRequested, this, &FileSearchDialog::contextMenu);
   connect(table_, &QTableView::doubleClicked, this, &FileSearchDialog::openSelection);
-  connect(table_, &QTableView::pressed, this, [this] { explicitSelection_ = true; });
+  connect(table_, &QTableView::pressed, this, [this] {
+    explicitSelection_ = true;
+    // A click on the still-visible rows can supersede an in-flight header sort.
+    if (!pending_) resetSelection_ = false;
+  });
   connect(table_->selectionModel(), &QItemSelectionModel::currentChanged, this,
           [this](const QModelIndex& current, const QModelIndex& previous) {
+    if (updatingView_) return;
     if (current.isValid() && previous.isValid() && current.row() != previous.row())
       explicitSelection_ = true;
     selectionChanged();
@@ -605,30 +654,83 @@ void FileSearchDialog::search() {
   engine_.find(search_->text(), Kind(filters_->checkedId()));
 }
 
+int FileSearchDialog::pageRows() const {
+  return std::max(1, table_->viewport()->height() / table_->verticalHeader()->defaultSectionSize());
+}
+
+void FileSearchDialog::selectLocalRow() {
+  auto* selection = table_->selectionModel();
+  const auto local = results_->index(selectedRow_ - results_->first(), 0);
+  if (local.row() == table_->currentIndex().row() &&
+      (!local.isValid() || selection->isSelected(table_->currentIndex()))) return;
+  if (local.isValid()) {
+    selection->setCurrentIndex(local, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+  } else {
+    // Keep the global selection when its row has scrolled out of the model.
+    selection->clear();
+  }
+}
+
+void FileSearchDialog::showWindow(int top) {
+  if (!results_->windowed()) return;
+  QScopedValueRollback<bool> guard(updatingView_, true);
+  const int rows = pageRows();
+  {
+    QSignalBlocker block(fullScroll_);
+    fullScroll_->setPageStep(rows);
+    fullScroll_->setRange(0, std::max(0, results_->total() - rows));
+    fullScroll_->setValue(top);
+    top = fullScroll_->value();
+  }
+  const int horizontal = table_->horizontalScrollBar()->value();
+  results_->moveWindow(top, rows);
+  selectLocalRow();
+  table_->verticalScrollBar()->setValue((top - results_->first()) * table_->rowHeight(0));
+  table_->horizontalScrollBar()->setValue(horizontal);
+}
+
 void FileSearchDialog::updateResults() {
   const auto& result = engine_.result();
-  const int previous = table_->currentIndex().row();
+  const int previous = selectedRow_;
   const int scroll = table_->verticalScrollBar()->value();
+  const int height = table_->verticalHeader()->defaultSectionSize();
+  const bool wasWindowed = results_->windowed();
+  int top = wasWindowed ? fullScroll_->value() : scroll / height;
   const int horizontal = table_->horizontalScrollBar()->value();
   int row = resetSelection_ ? 0 : std::max(0, previous);
-  if (!resetSelection_ && selection_.id && (explicitSelection_ || scroll)) {
+  if (!resetSelection_ && selection_.id && (explicitSelection_ || top)) {
     const auto position = result.position(selection_);
-    if (position < result.count) row = int(position);
+    if (position < result.count && position < size_t(std::numeric_limits<int>::max()))
+      row = int(position);
   }
-  results_->reload(!resetSelection_, row);
-  if (resetSelection_ || !results_->rowCount()) explicitSelection_ = false;
-  if (!debounce_.isActive()) pending_ = false;
-  if (results_->rowCount()) {
-    row = std::min(row, results_->rowCount() - 1);
-    table_->selectionModel()->setCurrentIndex(results_->index(row, 0),
-        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    if (resetSelection_) table_->scrollToTop();
-    else if (previous >= 0)
-      table_->verticalScrollBar()->setValue(scroll + (row - previous) * table_->rowHeight(0));
+  if (resetSelection_) top = 0;
+  else if (previous >= top && previous - top <= pageRows())
+    top = std::max(0, row - (previous - top));
+  {
+    QScopedValueRollback<bool> guard(updatingView_, true);
+    results_->reload(!resetSelection_, row, top);
+    if (resetSelection_ || !results_->rowCount()) explicitSelection_ = false;
+    if (!debounce_.isActive()) pending_ = false;
+    selectedRow_ = std::min(row, results_->total() - 1);
+    selection_ = result.key(size_t(selectedRow_));
+    if (wasWindowed != results_->windowed()) {
+      table_->setVerticalScrollBarPolicy(results_->windowed() ? Qt::ScrollBarAlwaysOff
+                                                             : Qt::ScrollBarAsNeeded);
+      fullScroll_->setVisible(results_->windowed());
+    }
+    if (results_->windowed()) {
+      showWindow(top);
+    } else {
+      selectLocalRow();
+      int offset = std::min(top, results_->total()) * height;
+      if (!resetSelection_ && !wasWindowed && previous >= 0)
+        offset = scroll + (selectedRow_ - previous) * height;
+      table_->verticalScrollBar()->setValue(offset);
+    }
     table_->horizontalScrollBar()->setValue(horizontal);
   }
   resetSelection_ = false;
-  selectionChanged();
+  updateActions();
   status();
   if (returnTimer_.isActive() && !pending_) {
     returnTimer_.stop();
@@ -725,6 +827,17 @@ void FileSearchDialog::notice(const QString& text) {
 }
 
 bool FileSearchDialog::eventFilter(QObject* obj, QEvent* event) {
+  if (table_ && obj == table_->viewport() && results_->windowed()) {
+    if (event->type() == QEvent::Resize) {
+      QTimer::singleShot(0, this, [this] { showWindow(fullScroll_->value()); });
+    } else if (event->type() == QEvent::Wheel) {
+      auto* wheel = static_cast<QWheelEvent*>(event);
+      if (wheel->angleDelta().y() && !(wheel->modifiers() & Qt::ShiftModifier)) {
+        QApplication::sendEvent(fullScroll_, wheel);
+        return true;
+      }
+    }
+  }
   if ((obj == search_ || obj == table_) && event->type() == QEvent::KeyPress) {
     auto* key = static_cast<QKeyEvent*>(event);
     if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
@@ -738,17 +851,24 @@ bool FileSearchDialog::eventFilter(QObject* obj, QEvent* event) {
       return true;
     }
     const auto k = key->key();
-    if (obj == search_ && (k == Qt::Key_Down || k == Qt::Key_Up ||
-                           k == Qt::Key_PageDown || k == Qt::Key_PageUp)) {
+    const bool jump = obj == table_ && results_->windowed() && (k == Qt::Key_Home || k == Qt::Key_End);
+    if (jump || ((obj == search_ || results_->windowed()) &&
+        (k == Qt::Key_Down || k == Qt::Key_Up || k == Qt::Key_PageDown || k == Qt::Key_PageUp))) {
       returnTimer_.stop();
       if (pending_ || !results_->rowCount()) return true;
-      const int page = std::max(1, table_->viewport()->height() / std::max(1, table_->rowHeight(0)));
+      const int page = pageRows();
       const int step = k == Qt::Key_Down ? 1 : k == Qt::Key_Up ? -1 :
                        k == Qt::Key_PageDown ? page : -page;
-      const int next = table_->currentIndex().row() + step;
+      const int next = jump ? (k == Qt::Key_Home ? 0 : results_->total() - 1) :
+          int(std::clamp<qint64>(qint64(selectedRow_) + step, 0, results_->total() - 1));
       if (next >= results_->rowCount() && results_->canFetchMore({})) results_->fetchMore({});
       const int horizontal = table_->horizontalScrollBar()->value();
-      table_->setCurrentIndex(results_->index(std::clamp(next, 0, results_->rowCount() - 1), 0));
+      if (results_->windowed()) {
+        fullScroll_->setValue(std::clamp(fullScroll_->value(), next - page + 1, next));
+      }
+      explicitSelection_ = true;
+      resetSelection_ = false;
+      table_->setCurrentIndex(results_->index(next - results_->first(), 0));
       table_->horizontalScrollBar()->setValue(horizontal);
       return true;
     }
@@ -768,14 +888,19 @@ bool FileSearchDialog::eventFilter(QObject* obj, QEvent* event) {
 }
 
 QString FileSearchDialog::selectedPath() const {
-  if (pending_ || !table_->selectionModel()->isSelected(table_->currentIndex())) return {};
-  return FileSearch::displayPath(engine_.result().item(size_t(table_->currentIndex().row())).path);
+  if (pending_ || selectedRow_ < 0) return {};
+  return FileSearch::displayPath(engine_.result().item(size_t(selectedRow_)).path);
 }
 
 void FileSearchDialog::selectionChanged() {
-  selection_ = table_->selectionModel()->isSelected(table_->currentIndex())
-                   ? engine_.result().key(size_t(table_->currentIndex().row()))
-                   : FileSearch::Result::Key{};
+  if (updatingView_) return;
+  selectedRow_ = table_->selectionModel()->isSelected(table_->currentIndex())
+                   ? results_->first() + table_->currentIndex().row() : -1;
+  selection_ = engine_.result().key(size_t(selectedRow_));
+  updateActions();
+}
+
+void FileSearchDialog::updateActions() {
   const bool selected = !selectedPath().isEmpty();
   for (auto* b : {copy_, reveal_, open_}) b->setEnabled(selected);
 }

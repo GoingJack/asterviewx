@@ -2,8 +2,6 @@
 
 #include "Query.h"
 
-#include <limits>
-
 namespace FileSearch {
 
 enum class Column {
@@ -16,27 +14,34 @@ struct Sort {
 };
 
 struct Details {
-  static constexpr qint64 unknown = (std::numeric_limits<qint64>::min)();
+  static constexpr qint64 unknown = FileStats::unknown;
   qint64 bytes = unknown, modified = unknown, created = unknown, accessed = unknown;
   QString attributes;
   qint64 value(Column column) const;
 };
 
-// Only the query worker uses this snapshot. Live name changes append IDs
-// within a catalog generation. A new user query or sort discards the keys.
+// One column on the serial query queue. Keep the previous match IDs (or
+// compact runs) in relevance order so a narrow search on a large drive
+// costs one key per match, independent of the largest ID.
 struct SortCache {
+  struct Watch;
   struct Catalog {
-    uint32_t generation = 0;
-    IndexBuffer<qint64> values;
+    Result::Group matches;
+    std::shared_ptr<Watch> watch;
   };
-  Column column = Column::Relevance;
-  std::unordered_map<const Index*, Catalog> catalogs;
+  Sort sort;
+  std::vector<Catalog> catalogs;
+  IndexBuffer<qint64> values;
+
+  static size_t indexedKeys(const Result::Group& group, Column column, qint64* values,
+                            const std::atomic_bool& cancel);
 };
 
 // Reads directory-entry metadata only. Call from a worker, never a delegate.
 Details readDetails(const std::string& path);
 QString typeName(Kind kind);
+// Pass previous only when reordering the same published matches and cache.
 void sortResults(Result& result, Sort sort, const std::atomic_bool& cancel,
-                 SortCache* cache = nullptr);
+                 SortCache* cache = nullptr, const Result* previous = nullptr);
 
 }  // namespace FileSearch

@@ -291,7 +291,8 @@ uint32_t Result::Group::idAt(size_t row) const {
 
 Result::Key Result::key(size_t row) const {
   if (row >= count) return {};
-  if (!order.empty()) row = order[row];
+  if (!compactOrder.empty()) row = compactOrder[row];
+  else if (!order.empty()) row = order[row];
   for (const auto& rank : ranks) {
     for (const auto& group : rank) {
       if (row < group.size()) return {group.catalog.get(), group.generation, group.idAt(row)};
@@ -314,6 +315,9 @@ size_t Result::position(Key key) const {
         }
         if (lo < group.size() && group.idAt(lo) == key.id) {
           const auto original = offset + lo;
+          if (!compactOrder.empty())
+            return size_t(std::find(compactOrder.begin(), compactOrder.end(), original) -
+                          compactOrder.begin());
           if (order.empty()) return original;
           return size_t(std::find(order.begin(), order.end(), original) - order.begin());
         }

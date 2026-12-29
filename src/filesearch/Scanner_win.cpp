@@ -149,6 +149,23 @@ ScanReport scanVolume(const std::string& root, const std::atomic_bool& cancel,
   return {Method::Volume};
 }
 
+namespace {
+Record directoryEntry(const WIN32_FIND_DATAW& data) {
+  Record item;
+  item.name = Win::utf8(data.cFileName, int(wcslen(data.cFileName)));
+  item.stats.modified = Win::millis(data.ftLastWriteTime.dwHighDateTime,
+                                    data.ftLastWriteTime.dwLowDateTime);
+  if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+    item.directory = 1;
+    item.descend = !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    item.stats.bytes = FileStats::unknown;
+  } else {
+    item.stats.bytes = int64_t(uint64_t(data.nFileSizeHigh) << 32 | data.nFileSizeLow);
+  }
+  return item;
+}
+}  // namespace
+
 bool lookupNames(const std::string& path, const Names& names, Batch& entries,
                  const std::atomic_bool& cancel) {
   const std::string prefix = path + (path.back() == '/' ? "" : "/");
@@ -164,14 +181,9 @@ bool lookupNames(const std::string& path, const Names& names, Batch& entries,
       return false;
     }
     FindClose(found);
-    Record item;
-    item.name = Win::utf8(data.cFileName, int(wcslen(data.cFileName)));
+    auto item = directoryEntry(data);
     // Short names and case-only renames require comparing all actual names.
     if (item.name != name) return false;
-    if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-      item.directory = 1;
-      item.descend = !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
-    }
     entries.emplace_back(std::move(item));
   }
   return true;
@@ -196,13 +208,8 @@ int listDirectory(const std::string& path, Batch& entries, const std::atomic_boo
   do {
     if (cancel.load()) break;
     if (!wcscmp(data.cFileName, L".") || !wcscmp(data.cFileName, L"..")) continue;
-    Record item;
-    item.name = Win::utf8(data.cFileName, int(wcslen(data.cFileName)));
+    auto item = directoryEntry(data);
     if (item.name.empty()) continue;
-    if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-      item.directory = 1;
-      item.descend = !(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
-    }
     entries.emplace_back(std::move(item));
   } while (FindNextFileW(h, &data));
   const auto error = GetLastError();

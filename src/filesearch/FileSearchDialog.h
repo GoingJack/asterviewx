@@ -9,6 +9,7 @@ class QHideEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QScrollBar;
 class QShowEvent;
 class QTableView;
 
@@ -34,6 +35,10 @@ class FileSearchDialog final : public CommonDialog {
   void chooseScope();
   void search();
   void updateResults();
+  int pageRows() const;
+  void showWindow(int top);
+  void selectLocalRow();
+  void updateActions();
   void status();
   void selectionChanged();
   void contextMenu(const QPoint& pos);
@@ -52,12 +57,15 @@ class FileSearchDialog final : public CommonDialog {
   bool resumeOnShow_ = false;
   bool resetSelection_ = false;
   bool explicitSelection_ = false;
+  bool updatingView_ = false;
+  int selectedRow_ = -1;
   bool pending_ = false;
   bool showingProgress_ = false;
   QLineEdit* search_;
   QButtonGroup* filters_;
   FileResults* results_;
-  QTableView* table_;
+  QTableView* table_ = nullptr;
+  QScrollBar* fullScroll_;
   QWidget* empty_;
   QLabel *summary_, *message_, *hint_, *progress_;
   QPushButton *scope_, *refresh_, *open_, *reveal_, *copy_;

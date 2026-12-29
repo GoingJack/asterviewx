@@ -66,6 +66,11 @@ bool Index::refresh(const std::string& directory, const std::atomic_bool& cancel
       const auto it = fresh.find(name(id));
       if (it != fresh.end() && bool(it->second->directory) == (row.kind == Kind::Folder) &&
           it->second->descend == !(row.flags & Boundary)) {
+#ifdef _WIN32
+        // In-place writes preserve the row ID and must not dirty the
+        // mapped name/sibling pages or force a new on-disk name index.
+        setStats(id, it->second->stats);
+#endif
         if (recursive) descend(id, *it->second);
         fresh.erase(it);
         previous = id;

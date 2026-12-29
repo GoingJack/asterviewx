@@ -63,13 +63,15 @@ void Index::Block::grow(Id used) {
   entries.emplace_back();
 }
 
-Index::Index(std::string root) : root_(std::move(root)) { reset(); }
+Index::Index(std::string root, bool trackStats)
+    : root_(std::move(root)), trackStats_(trackStats) { reset(); }
 
 void Index::reset() {
   std::lock_guard<std::mutex> lock(mutex_);
   ++generation_;
   blocks_.clear();
   mapping_.reset();
+  statsMapping_.reset();
   baseSize_ = 0;
   modified_.clear();
   dirs_.clear();
@@ -104,6 +106,20 @@ Index::Id Index::directory(uint64_t key) {
   return pair.first->second;
 }
 
+void Index::setStats(Id id, const FileStats& stats) {
+  if (!trackStats_ || stats.modified == FileStats::unread) return;
+  auto& block = blocks_[id / blockSize];
+  const auto pos = id % blockSize;
+  const auto* old = block.fileStats();
+  if (old && old[pos].modified == stats.modified && old[pos].bytes == stats.bytes) return;
+  if (!block.stats) {
+    block.stats = std::make_unique<FileStats[]>(blockSize);
+    if (old) std::copy_n(old, blockSize, block.stats.get());
+  }
+  block.stats[pos] = stats;
+  ++statsRevision_;
+}
+
 void Index::insert(Id i, Id parent, const Record& record) {
   auto& entry = edit(i);
   if (entry.kind != Kind::All || i == parent) return;
@@ -124,6 +140,9 @@ void Index::insert(Id i, Id parent, const Record& record) {
   if (std::any_of(record.name.begin(), record.name.end(),
                   [](unsigned char c) { return c >= 128; })) entry.flags |= Unicode;
   if (!record.descend) entry.flags |= Boundary;
+#ifdef _WIN32
+  setStats(i, record.stats);
+#endif
   if (record.directory) {
     entry.kind = Kind::Folder;
     ++counts_.folders;
@@ -202,6 +221,11 @@ Counts Index::counts() const {
 uint32_t Index::generation() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return generation_;
+}
+
+uint64_t Index::statsRevision() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return statsRevision_;
 }
 
 Item Index::item(uint32_t row, uint32_t generation, PathPart part) const {

@@ -25,13 +25,14 @@ namespace FileSearch {
 namespace {
 constexpr char baseMagic[] = "AVXIDX02";
 constexpr char patchMagic[] = "AVXDIF02";
+constexpr char statsMagic[] = "AVXSTA01";
 constexpr size_t hashSize = 32;
 constexpr uint64_t maxFileSize = 128ull << 30;
 std::mutex publishMutex;
 
 bool indexFile(const QString& name) {
   static const QRegularExpression owned(
-      QStringLiteral(R"(^avx-(?:folder|data|system|[A-Z])-[0-9a-f]{16}\.idx(?:\.delta)?\z)"));
+      QStringLiteral(R"(^avx-(?:folder|data|system|[A-Z])-[0-9a-f]{16}\.idx(?:\.delta|\.stats)?\z)"));
   return owned.match(name).hasMatch();
 }
 
@@ -45,7 +46,8 @@ bool interruptedWrite(const QFileInfo& file) {
       !file.isFile() || file.isSymLink()) return false;
   QFile input(file.filePath());
   if (!input.open(QIODevice::ReadOnly)) return false;
-  const auto magic = file.completeBaseName().endsWith(".delta") ? patchMagic : baseMagic;
+  const auto magic = file.completeBaseName().endsWith(".delta") ? patchMagic :
+                     file.completeBaseName().endsWith(".stats") ? statsMagic : baseMagic;
   return input.read(8) == QByteArray(magic, 8);
 }
 
@@ -306,6 +308,9 @@ qint64 Cache::diskBytes(const QString& directory) {
 
 Cache::Cache(const QString& directory, const Root& root, Method requested, const ChangePoint& now)
     : saved_(now) {
+  // The journal replay tracks names only. Reuse saved metadata exclusively
+  // on drives that will verify all directories before declaring readiness.
+  cacheStats_ = root.volume && !now.available() && !now.readOnly;
   const auto name = slot(root);
   if (directory.isEmpty() || name.isEmpty() || now.identity.empty() ||
       QFileInfo(directory).isSymLink()) return;
@@ -340,8 +345,47 @@ void Cache::retirePrevious() const {
 
 bool Cache::load(Index& index, const std::atomic_bool& cancel) {
   if (!exists() || !restore(index, cancel, false)) return false;
+  if (cacheStats_ && index.tracksStats()) mapStats(index, cancel);
   retirePrevious();
   return true;
+}
+
+// Optional accelerator, independent of the name index and its delta. A
+// missing, damaged or mismatched file is equivalent to an older installation.
+// The final block is padded with unread keys so a later append is safe.
+bool Cache::mapStats(Index& index, const std::atomic_bool& cancel) {
+  static_assert(sizeof(FileStats) == 16 && std::is_trivially_copyable_v<FileStats>);
+  Reader input;
+  if (!input.open(path_ + ".stats", statsMagic, key_, cancel) ||
+      std::memcmp(input.h.generation, generation_.constData(), sizeof(input.h.generation)) ||
+      input.h.size < index.baseSize_ || input.h.size > index.size_ || input.h.edits ||
+      input.h.method != uint32_t(method_)) return false;
+  const auto blocks = (size_t(input.h.size) - 1) / Index::blockSize + 1;
+  const auto bytes = Index::blockSize * sizeof(FileStats);
+  if (input.left % bytes || input.left / bytes != blocks) return false;
+  std::lock_guard<std::mutex> lock(index.mutex_);
+  for (size_t i = 0; i < blocks; ++i) {
+    auto& block = index.blocks_[i];
+    block.mappedStats = reinterpret_cast<const FileStats*>(input.take(bytes));
+    block.stats.reset();
+  }
+  index.statsMapping_ = input.mapping;
+  return true;
+}
+
+void Cache::saveStats(Index& index, const std::atomic_bool& cancel) {
+  if (!cacheStats_ || !index.tracksStats() || cancel ||
+      std::none_of(index.blocks_.begin(), index.blocks_.end(),
+                   [](const auto& block) { return block.fileStats() != nullptr; })) return;
+  Writer out(path_ + ".stats");
+  if (!out.begin(header(statsMagic, key_, generation_, saved_, method_, 0, index.size_))) return;
+  auto empty = std::make_unique<FileStats[]>(Index::blockSize);
+  for (const auto& block : index.blocks_) {
+    const auto* data = block.fileStats();
+    if (cancel || !out.append(reinterpret_cast<const char*>(data ? data : empty.get()),
+                              Index::blockSize * sizeof(FileStats))) return;
+  }
+  if (out.publish(cancel)) mapStats(index, cancel);
 }
 
 bool Cache::restore(Index& index, const std::atomic_bool& cancel, bool justWritten) {
@@ -353,7 +397,7 @@ bool Cache::restore(Index& index, const std::atomic_bool& cancel, bool justWritt
 
   // Build a detached view. Readers see either the previous valid tree or the
   // entire new one, never unvalidated offsets or a partially applied patch.
-  Index next(index.root());
+  Index next(index.root(), index.tracksStats());
   next.blocks_.clear();
   next.mapping_ = base.mapping;
   next.size_ = next.baseSize_ = base.h.size;
@@ -401,8 +445,21 @@ bool Cache::restore(Index& index, const std::atomic_bool& cancel, bool justWritt
       h = p;
     }
   }
-  if (justWritten) next.counts_ = index.counts();
-  else if (!validate(next, cancel)) return false;
+  if (justWritten) {
+    next.counts_ = index.counts();
+    if (index.tracksStats() && index.size_ != next.size_) {
+      // Compaction assigns new IDs in live-row order. Carry the in-memory
+      // sort columns across that same renumbering on the single writer.
+      uint32_t target = 1;
+      for (uint32_t id = 1; id < index.size_; ++id) {
+        if (!(id % blockSize) && cancel) return false;
+        if (index.at(id).kind == Kind::All) continue;
+        const auto* data = index.blocks_[id / blockSize].fileStats();
+        if (data) next.setStats(target, data[id % blockSize]);
+        ++target;
+      }
+    }
+  } else if (!validate(next, cancel)) return false;
   if (cancel) return false;
 
   generation_ = QByteArray(h.generation, sizeof(h.generation));
@@ -413,7 +470,15 @@ bool Cache::restore(Index& index, const std::atomic_bool& cancel, bool justWritt
   method_ = Method(h.method);
   skipped_ = h.skipped;
   std::lock_guard<std::mutex> lock(index.mutex_);
-  if (!justWritten || index.size_ != next.size_) ++index.generation_;
+  if (!justWritten || index.size_ != next.size_) {
+    ++index.generation_;
+    index.statsMapping_.reset();
+  } else if (index.tracksStats()) {
+    for (size_t i = 0; i < index.blocks_.size(); ++i) {
+      next.blocks_[i].stats = std::move(index.blocks_[i].stats);
+      next.blocks_[i].mappedStats = index.blocks_[i].mappedStats;
+    }
+  }
   index.blocks_.swap(next.blocks_);
   index.mapping_.swap(next.mapping_);
   index.modified_.swap(next.modified_);
@@ -525,6 +590,7 @@ bool Cache::save(Index& index, const ChangePoint& point, Method method, uint64_t
   path_ = next;
   ++revision_;
   if (!restore(index, cancel, true)) return false;
+  saveStats(index, cancel);
   retirePrevious();
   return true;
 }
@@ -540,8 +606,10 @@ bool Cache::checkpoint(Index& index, const ChangePoint& point, const std::atomic
   if (index.modified_.size() + appended > limit ||
       point.journal != saved_.journal || point.position < saved_.position)
     return save(index, point, method_, skipped_, cancel);
-  if (point.position == saved_.position && !appended && index.modified_.empty() && sameRetries)
+  if (point.position == saved_.position && !appended && index.modified_.empty() && sameRetries) {
+    if (!index.statsMapping_) saveStats(index, cancel);
     return true;
+  }
   auto h = header(patchMagic, key_, generation_, point, method_, skipped_, index.size_);
   h.edits = uint32_t(index.modified_.size());
   Writer out(path_ + ".delta");
@@ -554,6 +622,7 @@ bool Cache::checkpoint(Index& index, const ChangePoint& point, const std::atomic
   }
   if (!out.retries(retry_) || !out.publish(cancel)) return false;
   saved_ = point;
+  if (!index.statsMapping_) saveStats(index, cancel);
   return true;
 }
 }  // namespace FileSearch

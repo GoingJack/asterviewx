@@ -1,6 +1,7 @@
 #include "AppStartup.h"
 #include "filesearch/FileSearchDialog.h"
 
+#include <QAccessible>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDateTime>
@@ -18,7 +19,11 @@
 #include <QSignalSpy>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QWheelEvent>
 #include <QtTest>
+
+#include <algorithm>
+#include <numeric>
 
 #ifdef Q_OS_WIN
 #include "filesearch/Scanner_win.h"
@@ -220,6 +225,248 @@ class FileSearchTests final : public QObject {
     table->append(folders);
     table->finish();
     QCOMPARE(sorted(), QStringList({"renamed", "20", "30", "40"}));
+  }
+
+  void filteredMetadataOrder() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = canonical(temp.path()).toUtf8().toStdString();
+    auto table = std::make_shared<Index>(root);
+    QVERIFY(QDir(temp.path()).mkdir("源码"));
+    QVERIFY(QDir(temp.path()).mkdir("other"));
+    // High, sparse IDs, multiple batches, ties, a folder and a missing file.
+    Batch batch{{0, 1, "源码"}, {0, 2, "folder.cpp"}, {0, 3, "other"}, {0, 0, "missing.cpp"}};
+    QVERIFY(QDir(temp.path()).mkdir("folder.cpp"));
+    const auto now = QDateTime::currentDateTimeUtc().addDays(-1);
+    for (int i = 0; i < 1050; ++i) {
+      for (int j = 0; j < 5; ++j)
+        batch.push_back({0, 0, std::to_string(i * 5 + j) + ".h"});
+      const auto name = QString("文件%1.cpp").arg(i);
+      QFile file(temp.filePath((i < 550 ? "源码/" : "other/") + name));
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QCOMPARE(file.write(QByteArray(i % 17 + 1, 'a')), qint64(i % 17 + 1));
+      QVERIFY(file.flush());
+      QVERIFY(file.setFileTime(now.addSecs(-(i % 13) * 60), QFileDevice::FileModificationTime));
+      batch.push_back({i < 550 ? 1u : 3u, 0, name.toUtf8().toStdString()});
+    }
+    table->append(batch);
+    table->finish();
+    std::atomic_bool cancel{false};
+    const Query query("*.cpp");
+    SortCache cache;
+    auto result = search({table}, query, cancel);
+    QCOMPARE(result.count, size_t(1052));
+    const auto check = [&](Column col, Qt::SortOrder direction) {
+      std::vector<qint64> expected;
+      Result previous;
+      previous.order = std::move(result.order);
+      result.order.clear();
+      for (size_t i = 0; i < result.count; ++i)
+        expected.push_back(readDetails(result.item(i).path).value(col));
+      IndexBuffer<size_t> order(result.count);
+      std::iota(order.begin(), order.end(), size_t(0));
+      std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        if (expected[a] == Details::unknown) return false;
+        if (expected[b] == Details::unknown) return true;
+        return direction == Qt::AscendingOrder ? expected[a] < expected[b] : expected[a] > expected[b];
+      });
+      sortResults(result, {col, direction}, cancel, &cache, &previous);
+      QVERIFY(result.order == order);
+      QCOMPARE(cache.values.size(), result.count);
+      QVERIFY(std::equal(expected.begin(), expected.end(), cache.values.begin()));
+    };
+    check(Column::Modified, Qt::AscendingOrder);
+    check(Column::Modified, Qt::DescendingOrder);
+    check(Column::Attributes, Qt::AscendingOrder);
+    check(Column::Created, Qt::DescendingOrder);
+    check(Column::Size, Qt::AscendingOrder);
+    // In-place edits don't change index IDs. A direction change must
+    // notice a write even if the user clicks again immediately.
+    QVERIFY(QFile::resize(temp.filePath("源码/文件0.cpp"), 500));
+    check(Column::Size, Qt::DescendingOrder);
+    QCOMPARE(displayPath(result.item(0, PathPart::Name).path), QString("文件0.cpp"));
+    QVERIFY(QFile::rename(temp.filePath("源码/文件0.cpp"), temp.filePath("源码/new.cpp")));
+    QVERIFY(table->refresh(root + "/源码", cancel));
+    result = search({table}, query, cancel);
+    check(Column::Size, Qt::DescendingOrder);
+    QCOMPARE(displayPath(result.item(0, PathPart::Name).path), QString("new.cpp"));
+    sortResults(result, {Column::Name}, cancel, &cache);
+    QVERIFY(cache.values.empty());
+  }
+
+#ifdef Q_OS_WIN
+  void driveNumericOrder() {
+    // Include two drives, gaps, ties across block boundaries, pre-1970
+    // times and unknown values. The synthetic paths must never be probed.
+    std::atomic_bool cancel{false};
+    Catalogs tables;
+    std::vector<FileStats> stats;
+    for (int drive = 0; drive < 2; ++drive) {
+      auto table = std::make_shared<Index>(drive ? "Y:/" : "Z:/", true);
+      Batch batch;
+      for (int i = 0; i < 150000; ++i) {
+        Record row{0, 0, std::to_string(i) + (i % 5 ? ".cpp" : ".h")};
+        row.stats.modified = i % 17 ? (i * 127LL % 8003) - 4000 : Details::unknown;
+        if (i == 1) row.stats.modified = INT64_MIN + 1;
+        if (i == 2) row.stats.modified = INT64_MAX - 1;
+        row.stats.bytes = i % 11 ? (i % 1023) * 987654321LL : Details::unknown;
+        if (!(i % 359)) row.parent = 123;
+        else stats.push_back(row.stats);
+        batch.push_back(std::move(row));
+      }
+      table->append(batch);
+      table->finish();
+      tables.push_back(table);
+    }
+    auto result = search(tables, Query(""), cancel);
+    QCOMPARE(result.count, stats.size());
+    QVERIFY(result.ranks.back().front().runs.size() > 100);
+    const auto plain = result;
+    SortCache cache;
+    for (const auto column : {Column::Modified, Column::Size}) {
+      const auto value = [&](size_t i) {
+        return column == Column::Modified ? stats[i].modified : stats[i].bytes;
+      };
+      for (const auto direction : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+        std::vector<size_t> order(result.count);
+        std::iota(order.begin(), order.end(), size_t(0));
+        std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
+          const auto a = value(i), b = value(j);
+          if (a == Details::unknown) return false;
+          if (b == Details::unknown) return true;
+          return direction == Qt::AscendingOrder ? a < b : a > b;
+        });
+        sortResults(result, {column, direction}, cancel, &cache);
+        QVERIFY(result.order.empty());
+        QVERIFY(cache.values.empty());
+        QCOMPARE(result.compactOrder.size(), order.size());
+        QVERIFY(std::equal(order.begin(), order.end(), result.compactOrder.begin()));
+        for (const size_t offset : {0u, 511u, 512u, 65535u}) {
+          const auto key = plain.key(order[offset]);
+          QCOMPARE(result.key(offset).catalog, key.catalog);
+          QCOMPARE(result.key(offset).id, key.id);
+          QCOMPARE(result.position(key), offset);
+        }
+      }
+    }
+    sortResults(result, {}, cancel, &cache);
+    QVERIFY(result.compactOrder.empty());
+    QCOMPARE(result.key(512).id, plain.key(512).id);
+  }
+
+  void driveStatsSnapshot() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const Root root{"Z:/", true};
+    const auto storage = temp.filePath("index");
+    ChangePoint point;
+    point.identity = "drive-probe";
+    std::atomic_bool cancel{false};
+    auto table = std::make_shared<Index>(root.path, true);
+    Batch rows;
+    for (int i = 0; i < 4100; ++i)
+      rows.push_back({0, 0, std::to_string(i) + ".cpp", true, {i - 400LL, i * 4096LL}});
+    table->append(rows);
+    table->finish();
+    Cache cache(storage, root, Method::Automatic, point);
+    QVERIFY(cache.save(*table, point, Method::Directory, 0, cancel));
+    const auto file = indexFile(storage);
+    const auto stats = file + ".stats";
+    QVERIFY(QFileInfo(stats).size() > 4100 * 16);
+    QCOMPARE(Cache::diskBytes(storage), QFileInfo(file).size() + QFileInfo(stats).size());
+    const auto check = [&] {
+      auto result = search({table}, Query("*.cpp"), cancel);
+      sortResults(result, {Column::Modified}, cancel);
+      QCOMPARE(result.key(0).id, 1u);
+      sortResults(result, {Column::Size, Qt::DescendingOrder}, cancel);
+      QCOMPARE(result.key(0).id, 4100u);
+    };
+    check();
+    table->reset();
+    QVERIFY(cache.load(*table, cancel));
+    check();
+    table->reset();
+    QVERIFY(QFile::resize(stats, 128));
+    // Losing the optional columns never invalidates a valid name index.
+    QVERIFY(cache.load(*table, cancel));
+    auto result = search({table}, Query(""), cancel);
+    QCOMPARE(result.count, size_t(4100));
+    std::vector<qint64> keys(result.count, FileStats::unread);
+    QCOMPARE(SortCache::indexedKeys(result.ranks.back().front(), Column::Modified,
+                                    keys.data(), cancel), size_t(0));
+    table->reset();
+    QVERIFY(Cache::clear(storage));
+    QCOMPARE(Cache::diskBytes(storage), qint64(0));
+    QVERIFY(!QFileInfo::exists(stats));
+  }
+
+  void driveMetadataChanges() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const auto root = canonical(temp.path()).toUtf8().toStdString();
+    const auto file = temp.filePath("file.bin");
+    QVERIFY(touch(file));
+    QVERIFY(touch(temp.filePath("second.bin")));
+    QVERIFY(QFile::resize(temp.filePath("second.bin"), 50));
+    std::atomic_bool cancel{false}, edited{false};
+    auto watcher = monitor({root, true}, [&](const std::string& path, Change change) {
+      if (change == Change::Entry && path == root + "/file.bin") edited = true;
+    });
+    QVERIFY(watcher);
+    auto table = std::make_shared<Index>(root, true);
+    const auto report = scan({root, false}, Method::Directory, 1, cancel,
+                             [&](const Batch& b) { table->append(b); }, [] {});
+    QCOMPARE(report.error, 0);
+    table->finish();
+    auto result = search({table}, Query(""), cancel);
+    sortResults(result, {Column::Size}, cancel);
+    QCOMPARE(result.item(0).path, root + "/file.bin");
+    const auto revision = table->statsRevision();
+    QVERIFY(QFile::resize(file, 128));
+    QTRY_VERIFY_WITH_TIMEOUT(edited.load(), 5000);
+    const Names only{"file.bin"};
+    QVERIFY(!table->refresh(root, cancel, false, nullptr, &only));
+    QVERIFY(table->statsRevision() > revision);
+    sortResults(result, {Column::Size}, cancel);
+    QCOMPARE(result.item(1).path, root + "/file.bin");
+    std::vector<qint64> keys(2, FileStats::unread);
+    const auto& group = result.ranks.back().front();
+    QCOMPARE(SortCache::indexedKeys(group, Column::Modified, keys.data(), cancel), size_t(2));
+    QCOMPARE(keys[result.key(1).id - 1], readDetails(root + "/file.bin").modified);
+  }
+#endif
+
+  void sortedQuerySuperseded() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    for (int i = 0; i < 530; ++i)
+      QVERIFY(touch(temp.filePath(QString("unit%1.cpp").arg(i))));
+    QVERIFY(touch(temp.filePath("header.h")));
+    FileSearchEngine engine(nullptr, profile_.filePath("sort-session"));
+    engine.start(temp.path(), false, FileSearchEngine::Mode::MemoryOnly);
+    engine.find("*.cpp", Kind::All);
+    QTRY_VERIFY(!engine.building() && engine.result().count == 530);
+    engine.sort(Column::Modified, Qt::AscendingOrder);
+    engine.sort(Column::Size, Qt::DescendingOrder);
+    QTRY_VERIFY(!engine.sorting());
+    QCOMPARE(engine.result().count, size_t(530));
+    QVERIFY(QFile::resize(temp.filePath("unit27.cpp"), 100));
+    engine.find("*.cpp", Kind::All);
+    QTRY_VERIFY(!engine.sorting());
+    QCOMPARE(displayPath(engine.result().item(0, PathPart::Name).path), QString("unit27.cpp"));
+    // Don't reuse the old matches when a header click overtakes a query.
+    engine.find("*.h", Kind::All);
+    engine.sort(Column::Size, Qt::AscendingOrder);
+    QTRY_VERIFY(!engine.sorting());
+    QCOMPARE(engine.result().count, size_t(1));
+    QCOMPARE(displayPath(engine.result().item(0, PathPart::Name).path), QString("header.h"));
+    engine.setActive(false);
+    engine.find("*.cpp", Kind::All);
+    engine.sort(Column::Size, Qt::DescendingOrder);
+    engine.setActive(true);
+    QTRY_VERIFY(!engine.sorting());
+    QCOMPARE(engine.result().count, size_t(530));
+    QCOMPARE(displayPath(engine.result().item(0, PathPart::Name).path), QString("unit27.cpp"));
   }
 
   void parentsAndNames() {
@@ -1213,6 +1460,86 @@ class FileSearchTests final : public QObject {
     QCOMPARE(at(0), QString("image52.png"));
     QCOMPARE(at(10), QString("image529.png"));
     QVERIFY(table->selectionModel()->isRowSelected(0));
+  }
+
+  void virtualResultsFollowSelection() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    constexpr int count = 1600;
+    for (int i = 1; i <= count; ++i)
+      QVERIFY(touch(temp.filePath(QString("tile%1.png").arg(i))));
+    QFile sample(temp.filePath("tile850.png"));
+    QVERIFY(sample.open(QIODevice::WriteOnly));
+    QCOMPARE(sample.write("1234567"), qint64(7));
+    sample.close();
+    FileSearchDialog window(profile_.filePath("window-index"));
+    window.setFolder(temp.path());
+    window.present();
+    auto* table = window.findChild<QTableView*>("fileResults");
+    auto* bar = window.findChild<QScrollBar*>("fileScroll");
+    auto* input = window.findChild<QLineEdit*>("fileQuery");
+    auto* model = table->model();
+    QVERIFY(bar);
+    QTRY_VERIFY(bar->isVisible());
+    QTRY_COMPARE(bar->maximum() + bar->pageStep(), count);
+    QCOMPARE(model->rowCount(), 512);
+    QVERIFY(!model->canFetchMore({}));
+    const auto current = [table] { return table->currentIndex().data().toString(); };
+    const auto top = [table] { return table->indexAt({3, 1}).data().toString(); };
+    clickHeader(table, Column::Name);
+    QTRY_COMPARE(top(), QString("tile1.png"));
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      table->visualRect(model->index(0, 0)).center());
+    const auto path = table->currentIndex().data(Qt::UserRole + 1);
+    clickHeader(table, Column::Name);
+    QTRY_COMPARE(bar->value(), bar->maximum());
+    QCOMPARE(model->rowCount(), 512);
+    QCOMPARE(table->currentIndex().data(Qt::UserRole + 1), path);
+    QVERIFY(table->viewport()->rect().intersects(table->visualRect(table->currentIndex())));
+#if QT_CONFIG(accessibility)
+    if (auto* accessible = QAccessible::queryAccessibleInterface(table))
+      QVERIFY(accessible->childCount() <= 513 * (model->columnCount() + 1));
+#endif
+    bar->setValue(750);
+    QCOMPARE(top(), QString("tile850.png"));
+    const auto first = table->indexAt({3, 1});
+    const auto size = model->index(first.row(), int(Column::Size));
+    QTRY_VERIFY(size.data().toString().startsWith('7'));
+    const std::unique_ptr<QMimeData> drag(model->mimeData({first}));
+    QCOMPARE(drag->urls().size(), 1);
+    QCOMPARE(drag->urls().first().toLocalFile(), canonical(sample.fileName()));
+    QWheelEvent wheel(QPointF(10, 10), table->viewport()->mapToGlobal(QPoint(10, 10)), {},
+                      QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(table->viewport(), &wheel);
+    QVERIFY(bar->value() > 750);
+    QCOMPARE(top(), QString("tile%1.png").arg(count - bar->value()));
+    bar->setValue(750);
+    QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, {10, 10});
+    QCOMPARE(current(), QString("tile850.png"));
+    QCOMPARE(QFileInfo(table->currentIndex().data(Qt::UserRole + 1).toString()).fileName(), current());
+    QTest::keyClick(input, Qt::Key_Down);
+    QCOMPARE(current(), QString("tile849.png"));
+    QTest::keyClick(table, Qt::Key_Home);
+    QCOMPARE(current(), QString("tile1600.png"));
+    QCOMPARE(bar->value(), 0);
+    QTest::keyClick(table, Qt::Key_End);
+    QCOMPARE(current(), QString("tile1.png"));
+    QCOMPARE(bar->value(), bar->maximum());
+    QTest::keyClick(table, Qt::Key_PageUp);
+    QCOMPARE(current(), QString("tile%1.png").arg(1 + bar->pageStep()));
+    clickHeader(table, Column::Name);
+    QTRY_COMPARE(bar->value(), bar->pageStep());
+    QCOMPARE(current(), QString("tile%1.png").arg(1 + bar->pageStep()));
+    const auto selected = current();
+    QVERIFY(touch(temp.filePath("tile0.png")));
+    QTRY_COMPARE_WITH_TIMEOUT(bar->maximum() + bar->pageStep(), count + 1, 8000);
+    QCOMPARE(current(), selected);
+    QCOMPARE(top(), selected);
+    QCOMPARE(model->rowCount(), 512);
+    input->setText("tile1599");
+    QTRY_COMPARE(model->rowCount(), 1);
+    QVERIFY(!bar->isVisible());
+    QCOMPARE(current(), QString("tile1599.png"));
   }
 
   void dialog() {

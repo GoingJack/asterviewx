@@ -17,7 +17,9 @@ namespace FileSearch {
 namespace {
 class Events final : public Monitor {
  public:
-  Events(std::string root, Changed changed) : root_(std::move(root)), changed_(std::move(changed)) {}
+  Events(const Root& root, Changed changed) : root_(root.path), changed_(std::move(changed)) {
+    if (root.volume) filter_ |= FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
+  }
   ~Events() override {
     if (worker_.joinable()) {
       SetEvent(stop_);
@@ -52,7 +54,7 @@ class Events final : public Monitor {
     overlap_.hEvent = event_;
     ResetEvent(event_);
     return ReadDirectoryChangesW(directory_, buffer_, sizeof(buffer_), TRUE,
-        FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME, nullptr, &overlap_, nullptr);
+                                 filter_, nullptr, &overlap_, nullptr);
   }
 
   void run() {
@@ -103,6 +105,7 @@ class Events final : public Monitor {
 
   std::string root_;
   Changed changed_;
+  DWORD filter_ = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
   HANDLE directory_ = INVALID_HANDLE_VALUE;
   HANDLE stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   HANDLE event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -113,7 +116,7 @@ class Events final : public Monitor {
 }  // namespace
 
 std::unique_ptr<Monitor> monitor(const Root& root, Changed changed) {
-  auto events = std::make_unique<Events>(root.path, std::move(changed));
+  auto events = std::make_unique<Events>(root, std::move(changed));
   if (!events->start()) return {};
   return events;
 }

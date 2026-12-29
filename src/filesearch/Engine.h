@@ -28,8 +28,12 @@ class FileSearchEngine final : public QObject {
   void setActive(bool active);
   void find(const QString& text, FileSearch::Kind kind);
   void sort(FileSearch::Column column, Qt::SortOrder order);
-  bool sorting() const { return cancelQuery_ && sort_.column != FileSearch::Column::Relevance; }
+  bool sorting() const {
+    return cancelQuery_ && !backgroundRefresh_ && sort_.column != FileSearch::Column::Relevance;
+  }
   const FileSearch::Details* details(int row);
+  // A fast scrollbar jump abandons pending reads but can reuse cached rows.
+  void cancelPendingDetails();
   bool isRunning() const { return session_ != nullptr; }
   bool building() const { return building_; }
   bool stale() const;
@@ -45,7 +49,7 @@ class FileSearchEngine final : public QObject {
   bool cacheFailed() const;
   uint64_t replayedDirectories() const;
   qint64 buildTimeMs() const { return building_ ? timer_.elapsed() : buildTimeMs_; }
-  const FileSearch::Result& result() const { return result_; }
+  const FileSearch::Result& result() const { return *result_; }
   const FileSearch::Query& query() const { return query_; }
 
  signals:
@@ -55,12 +59,13 @@ class FileSearchEngine final : public QObject {
 
  private:
   struct Session;
+  enum class Request { Refresh, Live, Find, Sort };
   void tick();
-  void runQuery(bool changedByUser = false);
-  void publish(FileSearch::Result result);
+  void runQuery(Request request = Request::Refresh);
+  void publish(std::shared_ptr<const FileSearch::Result> result);
   void fetchDetails();
   void cancelDetails();
-  QTimer poll_;
+  QTimer poll_, liveRefresh_;
   const QString cacheDirectory_;
   QElapsedTimer timer_;
   QElapsedTimer checkpointTimer_;
@@ -74,11 +79,13 @@ class FileSearchEngine final : public QObject {
   std::shared_ptr<std::atomic_bool> cancelQuery_;
   FileSearch::Query query_{QString()};
   FileSearch::Sort sort_;
-  FileSearch::Result result_;
+  std::shared_ptr<const FileSearch::Result> result_ = std::make_shared<FileSearch::Result>();
+  uint64_t queryRevision_ = 0;
   bool building_ = false;
   bool updating_ = false;
   bool active_ = true;
   bool refreshPending_ = false;
+  bool backgroundRefresh_ = false;
   bool reportedStale_ = false;
   qint64 buildTimeMs_ = 0;
   uint64_t lastQuerySize_ = 0;

@@ -31,6 +31,8 @@ class Cache {
 
  private:
   bool restore(Index& index, const std::atomic_bool& cancel, bool justWritten);
+  bool mapStats(Index& index, const std::atomic_bool& cancel);
+  void saveStats(Index& index, const std::atomic_bool& cancel);
   bool validate(Index& index, const std::atomic_bool& cancel) const;
   void retirePrevious() const;
   QString prefix_, path_;
@@ -40,5 +42,6 @@ class Cache {
   std::vector<std::string> retry_;
   Method method_ = Method::Directory;
   uint64_t skipped_ = 0;
+  bool cacheStats_ = false;
 };
 }  // namespace FileSearch

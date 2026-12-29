@@ -21,11 +21,21 @@ struct Root {
   bool volume = false;
 };
 
+// A directory walk can supply both of these without opening a file. A
+// name-only backend (e.g. NTFS volume enumeration) leaves them unread.
+struct FileStats {
+  static constexpr int64_t unread = INT64_MAX, unknown = INT64_MIN;
+  int64_t modified = unread, bytes = unread;
+};
+
 struct Record {
   uint64_t parent = 0;     // zero refers to this scan's root
   uint64_t directory = 0;  // zero for non-directories
   std::string name;
   bool descend = true;     // false at mount points and reparse points
+#ifdef _WIN32
+  FileStats stats;
+#endif
 };
 
 using Batch = std::vector<Record>;
