@@ -234,7 +234,7 @@ void ScreenshotToolbar::reset() {
 void ScreenshotToolbar::setReview(bool review) {
   review_ = review;
   scroll_->setVisible(!review);
-  userPosition_ = {};
+  resetPosition();
 }
 
 void ScreenshotToolbar::setHistory(bool canUndo, bool canRedo) {
@@ -294,17 +294,31 @@ void ScreenshotToolbar::refreshOptions() {
   options_->updateGeometry();
 }
 
+bool ScreenshotToolbar::compactLayout(int width) const {
+  return drawing_->sizeHint().width() + actions_->sizeHint().width() + 50 > width;
+}
+
+bool ScreenshotToolbar::fitsOutside(const QRect& selection, const QRect& bounds) const {
+  // Measure without moving the widget between native windows. The target
+  // screen can require a different number of rows than the current one.
+  const auto margins = stack_->contentsMargins();
+  const int tools = drawing_->sizeHint().height(), actions = actions_->sizeHint().height();
+  const int rows = compactLayout(bounds.width()) ? tools + row_->spacing() + actions : qMax(tools, actions);
+  const int extra = options_->isHidden() ? 0 : stack_->spacing() + options_->sizeHint().height();
+  const int height = margins.top() + rows + extra + margins.bottom();
+  return selection.top() - height - 12 >= bounds.top() + 8 ||
+         selection.bottom() + 12 + height + 8 <= bounds.bottom() + 1;
+}
+
 void ScreenshotToolbar::place(const QRect& selection) {
-  if (lastSelection_ != selection) userPosition_ = {};
-  lastSelection_ = selection;
   if (selection.isEmpty()) {
+    resetPosition();
     hide();
     return;
   }
   const QSize canvas = parentWidget()->size();
   ensurePolished();
-  const bool compact = drawing_->sizeHint().width() + actions_->sizeHint().width() + 50 >
-                       canvas.width();
+  const bool compact = compactLayout(canvas.width());
   row_->setDirection(compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
   divider_->setVisible(!compact);
   title_->setVisible(!compact);
@@ -316,31 +330,47 @@ void ScreenshotToolbar::place(const QRect& selection) {
   options_->layout()->activate();
   stack_->activate();
   resize(sizeHint());
-  if (review_) {
+  if (!userGrip_.isNull()) {
+    placeGrip(userGrip_);
+  } else if (review_) {
     stack_->setDirection(QBoxLayout::TopToBottom);
-    moveInsideCanvas(userPosition_.isNull()
-                         ? QPoint((canvas.width() - width()) / 2, canvas.height() - height() - 12)
-                         : userPosition_);
-    show();
-    raise();
-    return;
+    moveInsideCanvas(QPoint((canvas.width() - width()) / 2, canvas.height() - height() - 12));
+  } else {
+    const int x = selection.right() - width() + 1;
+    const int below = selection.bottom() + 12;
+    const int above = selection.top() - height() - 12;
+    const bool flip = below + height() + 8 > canvas.height() &&
+                      above >= parentWidget()->contentsRect().top() + 8;
+    // Keep the primary row closest to the selection when options open above it.
+    stack_->setDirection(flip ? QBoxLayout::BottomToTop : QBoxLayout::TopToBottom);
+    moveInsideCanvas(QPoint(x, flip ? above : below));
   }
-  const int x = selection.right() - width() + 1;
-  int y = selection.bottom() + 12;
-  const int above = selection.top() - height() - 12;
-  const bool flip = y + height() + 8 > canvas.height() && above >= 8;
-  if (flip) y = above;
-  // Keep the primary row closest to the selection when options open above it.
-  stack_->setDirection(flip ? QBoxLayout::BottomToTop : QBoxLayout::TopToBottom);
-  moveInsideCanvas(userPosition_.isNull() ? QPoint(x, y) : userPosition_);
+  // Flipping the rows normally queues a layout pass. Finish it now so
+  // the next press sees the new grip and button positions immediately.
+  stack_->activate();
   show();
   raise();
 }
 
 void ScreenshotToolbar::moveInsideCanvas(QPoint position) {
-  const QSize canvas = parentWidget()->size();
-  move(qBound(8, position.x(), qMax(8, canvas.width() - width() - 8)),
-       qBound(8, position.y(), qMax(8, canvas.height() - height() - 8)));
+  const auto bounds = parentWidget()->contentsRect().adjusted(8, 8, -8, -8);
+  move(qBound(bounds.left(), position.x(), qMax(bounds.left(), bounds.right() + 1 - width())),
+       qBound(bounds.top(), position.y(), qMax(bounds.top(), bounds.bottom() + 1 - height())));
+}
+
+void ScreenshotToolbar::placeGrip(QPoint anchor) {
+  // The options row can flip sides or the buttons can wrap on a narrow
+  // display. Anchor the grip itself, independent of the toolbar's top edge.
+  const int top = anchor.y() - stack_->contentsMargins().top();
+  const bool flip = top + height() + 8 > parentWidget()->height();
+  stack_->setDirection(flip ? QBoxLayout::BottomToTop : QBoxLayout::TopToBottom);
+  stack_->activate();
+  moveInsideCanvas(anchor - grip_->mapTo(this, QPoint()));
+  userGrip_ = grip_->mapTo(parentWidget(), QPoint());
+}
+
+void ScreenshotToolbar::dragTo(QPoint pointer) {
+  placeGrip(pointer - dragOffset_);
 }
 
 bool ScreenshotToolbar::eventFilter(QObject* watched, QEvent* event) {
@@ -357,7 +387,7 @@ bool ScreenshotToolbar::eventFilter(QObject* watched, QEvent* event) {
   if (event->type() == QEvent::MouseButtonPress) {
     auto* mouse = static_cast<QMouseEvent*>(event);
     if (mouse->button() == Qt::LeftButton) {
-      dragOffset_ = grip_->mapTo(this, mouse->pos());
+      dragOffset_ = mouse->pos();
       grip_->setCursor(Qt::ClosedHandCursor);
     }
     return true;
@@ -365,8 +395,11 @@ bool ScreenshotToolbar::eventFilter(QObject* watched, QEvent* event) {
   if (event->type() == QEvent::MouseMove) {
     auto* mouse = static_cast<QMouseEvent*>(event);
     if (mouse->buttons().testFlag(Qt::LeftButton)) {
-      moveInsideCanvas(grip_->mapTo(parentWidget(), mouse->pos()) - dragOffset_);
-      userPosition_ = pos();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+      emit dragRequested(mouse->globalPosition().toPoint());
+#else
+      emit dragRequested(mouse->globalPos());
+#endif
     }
     return true;
   }

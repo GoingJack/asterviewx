@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ScreenRecordOptions.h"
+#include "ScreenshotDesktop.h"
 #include "ScreenshotEditor.h"
 #include "ScreenshotSize.h"
 
@@ -34,6 +35,8 @@ class ScreenSelectionOverlay final : public QWidget {
   void begin(const ScreenRecordOptions& options);
   void beginScreenshot(QScreen* screen, const QImage& source, bool detectRegions = true,
                        ScreenshotUnit unit = ScreenshotUnit::Points);
+  void beginDesktopScreenshot(const QVector<ScreenshotDesktop::Frame>& frames,
+                              bool detectRegions = true, ScreenshotUnit unit = ScreenshotUnit::Points);
   bool isLongScreenshot() const { return reviewScroll_ != nullptr; }
   void setPaused(bool paused);
   WId toolbarId() const { return toolbarWindow_->winId(); }
@@ -64,9 +67,7 @@ class ScreenSelectionOverlay final : public QWidget {
   bool eventFilter(QObject* watched, QEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void closeEvent(QCloseEvent* event) override;
-#ifdef Q_OS_MACOS
   void hideEvent(QHideEvent* event) override;
-#endif
 
  private:
   friend class DesktopTests;
@@ -87,6 +88,25 @@ class ScreenSelectionOverlay final : public QWidget {
   void updateSelection(const QRect& rect, const QRect& exactPixels = {});
   void updateHover(QPointF position);
   void refreshCandidate();
+  void paintCanvas(QWidget* view, int index);
+  void updateCanvas();
+  void setCanvasCursor(Qt::CursorShape shape);
+  void releaseCanvasMouse();
+  void resetDesktop();
+  void useSingleScreen(int index);
+  bool surfaceEvent(QWidget* window, QEvent* event);
+  QPointF pointerPosition(const QMouseEvent* event);
+  QPointF desktopPosition(QPointF global);
+  QPoint globalOrigin(int index) const;
+  QRect localRect(int index, QRect canvasArea) const;
+  QRect pickerRect() const;
+  int selectionSurface() const;
+  void moveScreenshotToolbar(QPoint globalPointer);
+  void placeSizeLabel();
+  QWidget* surfaceWindow(int index);
+  void addStroke();
+  QImage selectedImage() const;
+  QSize selectedPixels() const;
   void updateToolbar();
   using Output = ScreenshotOutput;
   void finishScreenshot(Output output = Output::Copy);
@@ -123,6 +143,17 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenRecordOptions options_;
   Mode mode_ = Mode::Recording;
   ScreenshotEditor editor_;
+  struct Surface {
+    QPointer<QScreen> screen;
+    QWidget* window;
+    QRect geometry;
+    ScreenshotPicker* picker;
+  };
+  QVector<Surface> surfaces_;
+  ScreenshotDesktop desktop_;
+  int activeSurface_ = 0;
+  int toolbarSurface_ = -1;
+  int textSurface_ = 0;
   ScreenshotSizeFormat sizeFormat_;
   ScreenshotEditor::Stroke stroke_;
   ScreenshotToolbar* screenshotTools_ = nullptr;

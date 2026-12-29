@@ -1,6 +1,5 @@
 #include "ScreenshotPicker.h"
 
-#include <QScreen>
 #include <xcb/xcb.h>
 #include <cstdlib>
 #include <memory>
@@ -40,9 +39,9 @@ xcb_window_t rootOf(xcb_connection_t* c, int screen) {
 }
 }  // namespace
 
-void ScreenshotPicker::captureWindows(QScreen* screen) {
-  const auto scale = screen->devicePixelRatio();
-  desktop_ = QRect(desktop_.topLeft() * scale, desktop_.size() * scale);
+void ScreenshotPicker::captureWindows(QScreen*) {
+  // XCB positions are native even when Qt scales each screen's size.
+  desktop_.setSize(pixelSize_);
   int index = 0;
   auto* c = xcb_connect(nullptr, &index);
   const auto root = rootOf(c, index);

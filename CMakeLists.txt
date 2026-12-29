@@ -98,6 +98,8 @@ add_library(asterviewx_core STATIC
   src/ScreenRecordRadioButton.h
   src/ScreenRecordSetupDialog.cpp
   src/ScreenRecordSetupDialog.h
+  src/ScreenshotDesktop.cpp
+  src/ScreenshotDesktop.h
   src/ScreenshotEditor.cpp
   src/ScreenshotEditor.h
   src/ScreenshotSize.h
@@ -118,6 +120,7 @@ add_library(asterviewx_core STATIC
   src/PinnedScreenshot.cpp
   src/PinnedScreenshot.h
   src/ScreenSelectionOverlay.cpp
+  src/ScreenSelectionOverlay_desktop.cpp
   src/ScreenSelectionOverlay_scroll.cpp
   src/ScreenSelectionOverlay.h
   src/VideoEngine.cpp
@@ -341,6 +344,24 @@ if(BUILD_TESTING)
   endif()
   add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  if(QT_PACKAGE STREQUAL "Qt6" AND Qt6Core_VERSION VERSION_GREATER_EQUAL 6.5)
+    add_executable(asterviewx_multiscreen_tests tests/MultiScreenTests.cpp resources/player-icons.qrc)
+    target_link_libraries(asterviewx_multiscreen_tests PRIVATE asterviewx_core Qt6::Test)
+    foreach(layout IN ITEMS horizontal vertical triple)
+      set(config "virtual-screens")
+      if(NOT layout STREQUAL "horizontal")
+        string(APPEND config "-${layout}")
+      endif()
+      add_test(NAME screenshot_${layout} COMMAND asterviewx_multiscreen_tests)
+      # Keep the platform option free of drive-letter colons on Windows.
+      set_tests_properties(screenshot_${layout} PROPERTIES TIMEOUT 30
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen:configfile=${config}.json;QT_FORCE_STDERR_LOGGING=1")
+      if(WIN32)
+        set_property(TEST screenshot_${layout} APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+      endif()
+    endforeach()
+  endif()
   if(APPLE)
     target_sources(asterviewx_desktop_tests PRIVATE tests/DesktopTests_mac.mm)
     set_target_properties(asterviewx_desktop_tests PROPERTIES OBJCXX_STANDARD 17)

@@ -45,7 +45,7 @@ class Bubble final : public QWidget {
     if (panel) {
       connect(owner, &QObject::destroyed, this, &QWidget::close);
       target.moveTopLeft(owner->mapTo(panel, area.topLeft()));
-      bounds = panel->rect().adjusted(margin, margin, -margin, -margin);
+      bounds = panel->contentsRect().adjusted(margin, margin, -margin, -margin);
     } else {
       target.moveTopLeft(owner->mapToGlobal(area.topLeft()));
       auto* screen = QGuiApplication::screenAt(target.center());
@@ -174,8 +174,11 @@ QPointer<Bubble> current;
 void display(QWidget* owner, const QRect& area, const QString& text, Placement placement) {
   hideText();
   if (!owner || !owner->isVisible() || text.isEmpty() || area.isEmpty()) return;
-  auto* parent = owner->parentWidget();
-  auto* panel = parent && parent->property(embedded).toBool() ? parent : nullptr;
+  // A toolbar button may be nested in several rows. Stay in the owner's
+  // native window even when that window has a parent on another display.
+  auto* panel = owner->isWindow() ? nullptr : owner->parentWidget();
+  while (panel && !panel->property(embedded).toBool())
+    panel = panel->isWindow() ? nullptr : panel->parentWidget();
   current = new Bubble(owner, area, text, placement, panel);
   current->show();
 }

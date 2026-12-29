@@ -76,6 +76,8 @@ void ScreenshotEditor::redo() {
 }
 
 void ScreenshotEditor::apply(const Stroke& stroke) {
+  // A shared undo step need not detach an untouched display's image.
+  if (!stroke.clip.isEmpty() && pixelRect(stroke.clip).isEmpty()) return;
   QPainter painter(&rendered_);
   draw(painter, stroke);
 }

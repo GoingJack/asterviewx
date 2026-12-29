@@ -51,11 +51,18 @@ void ScreenSelectionOverlay::startScrolling() {
   const auto hint = [this](const QString& text) {
     AppToolTip::showText(screenshotTools_, text, AppToolTip::Placement::Above);
   };
-  if (editor_.canUndo() || !textEdit_->isHidden()) {
+  const int index = desktop_.containing(selection_);
+  if (!surfaces_.isEmpty() && index < 0) {
+    hint(tr("Select an area on one display for scrolling."));
+    return;
+  }
+  if (editor_.canUndo() || desktop_.canUndo() || !textEdit_->isHidden()) {
     hint(tr("Undo annotations first. You can annotate the finished image."));
     return;
   }
-  const auto pixels = selectionPixels_.isEmpty() ? editor_.pixelRect(selection_) : selectionPixels_;
+  const auto& editor = index < 0 ? editor_ : desktop_.editor(index);
+  const auto pixels = selectionPixels_.isEmpty() ? editor.pixelRect(localRect(index, selection_))
+                                                  : selectionPixels_;
   if (pixels.width() < ScrollStitcher::minWidth || pixels.height() < ScrollStitcher::minHeight) {
     hint(tr("Select a larger area for scrolling (at least %1 × %2 pixels).")
              .arg(ScrollStitcher::minWidth).arg(ScrollStitcher::minHeight));
@@ -76,6 +83,16 @@ void ScreenSelectionOverlay::startScrolling() {
 #elif defined(Q_OS_MACOS)
   canOverlap = true;  // ScreenCaptureKit excludes the entire overlay.
 #endif
+  if (index >= 0) {
+    if (!surfaces_[index].screen) return cancel();
+    // Keep the full desktop available if the controls won't fit here.
+    ScrollCapturePanel probe(surfaceWindow(index));
+    if (!probe.place(localRect(index, selection_), canOverlap)) {
+      hint(tr("Leave space above or below the selection for the controls."));
+      return;
+    }
+    useSingleScreen(index);
+  }
   ScreenRecordOptions options;
   options.showCursor = false;
   auto source = ScreenCaptureSource::create(targetScreen_, selection_, options, winId(), 0);
@@ -197,6 +214,7 @@ void ScreenSelectionOverlay::reviewScroll(const QImage& image, Output output, bo
 }
 
 QRect ScreenSelectionOverlay::canvasRect() const {
+  if (!surfaces_.isEmpty()) return desktop_.bounds();
   return reviewScroll_ ? QRect(QPoint(), reviewSize_) : rect();
 }
 

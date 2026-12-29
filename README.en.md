@@ -33,7 +33,7 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 - **Transcribe audio or video offline.** Press `Ctrl+Shift+T`, right-click the video and choose **Current video → Transcribe audio or video…**, or drop an audio file into the window. If the file has multiple audio tracks, choose one to transcribe. **Enhance speech** is off by default. It can reduce steady background noise but may miss quiet speech and cannot reliably isolate a single speaker. Double-click text to edit it. Uncheck unwanted rows before copying or saving the rest as TXT or SRT. Keep the bundled `speech` folder. Transcription on x64 requires AVX2.
 - **[Extract text](#copy-text-from-images).** Click **OCR** in the image viewer or press `E` after selecting a screenshot region. Copy a few words or save the full text as a TXT file.
 - **[Clipboard history](#clipboard-history).** Press `Ctrl+Alt+V` to find copied text, links, or file names. Select a copied image to extract text.
-- **Annotate a screenshot.** Hover over a window or control and click to select it, or drag to select an area. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
+- **Annotate a screenshot.** Click a window or control, or drag across displays to capture one image. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
 - **[Take a scrolling screenshot](#scrolling-screenshots).** Press `S` after selecting a region to capture a whole conversation, document, or web page.
 - **Record your screen.** Capture a region or the entire screen. MP4 supports 30 or 60 fps for up to 30 minutes, with optional system and microphone audio. Silent GIFs run at 10 fps for up to 3 minutes.
 

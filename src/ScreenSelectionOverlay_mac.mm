@@ -3,10 +3,36 @@
 
 #include "ScrollWheel.h"
 #include <QGuiApplication>
+#include <QPoint>
+#include <QRect>
 #include <QtGui/qwindowdefs.h>
 
 bool macAutoScrollAllowed() {
   return AXIsProcessTrusted();
+}
+
+// Before the panel is shown its NSWindow can still report the primary
+// display. Match the shared origin just inside the AppKit frame.
+static NSScreen* selectionScreen(QPoint origin) {
+  if (QGuiApplication::platformName() != QStringLiteral("cocoa")) return nil;
+  const auto screens = NSScreen.screens;
+  const auto point = NSMakePoint(origin.x() + 1, NSMaxY(screens.firstObject.frame) - origin.y() - 1);
+  for (NSScreen* screen in screens)
+    if (NSPointInRect(point, screen.frame)) return screen;
+  return nil;
+}
+
+QSize macSelectionDisplaySize(QRect geometry) {
+  NSScreen* screen = selectionScreen(geometry.topLeft());
+  if (!screen) return geometry.size();
+  return QSize(qRound(NSWidth(screen.frame)), qRound(NSHeight(screen.frame)));
+}
+
+int macSelectionTopInset(QPoint origin) {
+  if (@available(macOS 12.0, *)) {
+    if (NSScreen* screen = selectionScreen(origin)) return qRound(screen.safeAreaInsets.top);
+  }
+  return 0;
 }
 
 bool scrollUnderPointer(int direction, quintptr& target, int units) {
@@ -40,7 +66,10 @@ void prepareMacSelectionWindow(WId windowId, bool screenshot) {
   // when AppKit reports the panel as visible and key.
   window.hidesOnDeactivate = !screenshot;
   if (screenshot) {
-    window.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+    // AppKit otherwise treats a press on the screen seam as a request
+    // to resize this borderless panel, stealing the drag from the canvas.
+    window.styleMask = (window.styleMask | NSWindowStyleMaskNonactivatingPanel)
+                       & ~NSWindowStyleMaskResizable;
     window.collectionBehavior |= NSWindowCollectionBehaviorMoveToActiveSpace;
   } else {
     window.styleMask &= ~NSWindowStyleMaskNonactivatingPanel;

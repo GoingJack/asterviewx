@@ -74,7 +74,11 @@
 #include <QWheelEvent>
 #include <QWindow>
 #ifdef Q_OS_MACOS
+#include <CoreGraphics/CGWindow.h>
+void dragOnMac(WId windowId, QPoint start, QPoint end);
+qreal macTestScale(QScreen* screen);
 bool screenshotCoversDock(WId id);
+bool screenshotPanelMatchesDisplay(WId id, int topInset);
 bool screenshotHasKeyboardFocus(WId id);
 qint64 frontmostProcessId();
 void disableTestWindowAnimation(WId id);
@@ -128,13 +132,15 @@ class ScrollCard final : public QWidget {
   }
 };
 
-bool solid(const QImage& image, int channel) {
-  if (image.isNull()) return false;
-  const auto color = image.pixelColor(image.width() / 2, image.height() / 2);
+bool solid(QColor color, int channel) {
   const int components[]{color.red(), color.green(), color.blue()};
   for (int i = 0; i < 3; ++i)
     if (channel == i ? components[i] < 180 : components[i] > 75) return false;
   return true;
+}
+
+bool solid(const QImage& image, int channel) {
+  return !image.isNull() && solid(image.pixelColor(image.width() / 2, image.height() / 2), channel);
 }
 
 QWidget* toolbar(const ScreenSelectionOverlay& overlay) {
@@ -149,6 +155,54 @@ void drag(QWidget* widget, QPoint from, QPoint to) {
   QTest::mousePress(widget, Qt::LeftButton, Qt::NoModifier, from);
   QTest::mouseRelease(widget, Qt::LeftButton, Qt::NoModifier, to);
 }
+
+#ifdef Q_OS_MACOS
+QRect screenshotTestArea(const QVector<QRect>& screens, bool& rising) {
+  if (screens.size() == 2) {
+    const auto a = screens.first();
+    const auto b = screens.last();
+    const auto edge = a.adjusted(-1, -1, 1, 1).intersected(b);
+    if (edge.isEmpty() || a.intersects(b)) return {};
+    // Span empty corners at short seams and sample below the menu bar.
+    const auto size = qMax(edge.width(), edge.height()) < 320
+        ? QSize(424, 464) : QSize(192, edge.width() > edge.height() ? 256 : 144);
+    const QRect area(edge.center() - QPoint(size.width() / 2, size.height() / 2), size);
+    const auto spans = [&](QPoint p, QPoint q) {
+      return (a.contains(p) && b.contains(q)) || (a.contains(q) && b.contains(p));
+    };
+    rising = !spans(area.topLeft(), area.bottomRight());
+    if (rising && !spans(area.bottomLeft(), area.topRight())) return {};
+    return area;
+  }
+
+  // A staggered row, a column and a T arrangement have different usable
+  // diagonals. Find a drag with space for a color sample on every screen.
+  QVector<QPoint> points;
+  for (const auto& screen : screens) {
+    const auto r = screen.adjusted(168, 168, -168, -168);
+    points << r.topLeft() << r.topRight() << r.bottomLeft() << r.bottomRight();
+  }
+  QRect best;
+  for (auto from : points) {
+    for (auto to : points) {
+      if (from.x() >= to.x()) continue;
+      const auto area = ScreenshotEditor::dragRect(from, to);
+      if (!best.isEmpty() && qint64(area.width()) * area.height() >= qint64(best.width()) * best.height())
+        continue;
+      bool fits = true;
+      for (const auto& screen : screens) {
+        const auto part = area.intersected(screen);
+        if (part.width() < 144 || part.height() < 144) fits = false;
+      }
+      if (fits) {
+        rising = from.y() > to.y();
+        best = area;
+      }
+    }
+  }
+  return best;
+}
+#endif
 }  // namespace
 
 class DesktopTests final : public QObject {
@@ -2062,6 +2116,184 @@ class DesktopTests final : public QObject {
   }
 
 #ifdef Q_OS_MACOS
+  void screenshotAcrossDisplays() {
+    if (QGuiApplication::platformName() != "cocoa" ||
+        !QCoreApplication::arguments().contains("screenshotAcrossDisplays"))
+      QSKIP("Run screenshotAcrossDisplays explicitly on an extended macOS desktop");
+    if (__builtin_available(macOS 10.15, *)) {
+      if (!CGPreflightScreenCaptureAccess()) QSKIP("Requires existing screen recording permission");
+    }
+    auto* primary = QGuiApplication::primaryScreen();
+    QVERIFY(primary);
+    auto screens = primary->virtualSiblings();
+    if (screens.size() != 2 && screens.size() != 3) QSKIP("Requires two or three extended displays");
+    screens.removeAll(primary);
+    screens.prepend(primary);
+    // In the fractional-scale fixtures one auxiliary screen has a Qt
+    // override. Measure its expected position relative to the shared
+    // corner, or the start of its overlap with the main display.
+    QVector<QRect> layout;
+    for (auto* screen : screens) {
+      auto rect = screen->geometry();
+      const auto scale = macTestScale(screen);
+      if (scale != 1) {
+        const auto origin = rect.topLeft();
+        QPoint anchor(qMax(0, origin.x()), qMax(0, origin.y()));
+        if (screens.size() == 3) {
+          QRect joint(origin, origin + QPoint(qRound(rect.width() * scale), qRound(rect.height() * scale)));
+          for (auto* other : screens)
+            if (other != screen) joint &= other->geometry().adjusted(0, 0, 1, 1);
+          if (joint.size() == QSize(1, 1)) anchor = joint.topLeft();
+        }
+        rect.moveTopLeft(anchor + (origin - anchor) / scale);
+      }
+      layout.append(rect);
+    }
+    const auto screenIndex = [&](QPoint point) {
+      for (int i = 0; i < layout.size(); ++i)
+        if (layout[i].contains(point)) return i;
+      return -1;
+    };
+    int rootIndex = 0;
+    const auto globalPoint = [&](QPoint point) {
+      int i = screenIndex(point);
+      if (i < 0) i = rootIndex;
+      return point - layout[i].topLeft() + screens[i]->geometry().topLeft();
+    };
+    bool rising = false;
+    const auto area = screenshotTestArea(layout, rising);
+    QVERIFY2(!area.isEmpty(), "No usable drag spanning every display");
+
+    MainWindow window;
+    TestCard cards[3];
+    const QColor colors[] = {Qt::red, Qt::green, Qt::blue};
+    const int channels[] = {0, screens.size() == 2 ? 2 : 1, 2};
+    qreal scale = 1;
+    for (int i = 0; i < screens.size(); ++i) {
+      auto* screen = screens[i];
+      scale = qMax(scale, screen->devicePixelRatio());
+      qInfo() << "Display" << i << screen->geometry() << screen->devicePixelRatio();
+      auto* card = &cards[i];
+      card->color = colors[channels[i]];
+      card->blueStrip = false;
+      card->setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+      disableTestWindowAnimation(card->winId());
+      card->windowHandle()->setScreen(screen);
+      const auto center = globalPoint(area.intersected(layout[i]).center());
+      const QRect patch(center - QPoint(82, 70), QSize(164, 140));
+      card->setGeometry(patch.intersected(screen->geometry()));
+      card->show();
+      card->raise();
+      QVERIFY(QTest::qWaitForWindowExposed(card));
+      QVERIFY(card->geometry().contains(center));
+    }
+    QTest::qWait(120);  // Allow WindowServer to composite the cards before the grab.
+    const auto cleanup = qScopeGuard([&] { window.finishScreenShot(); });
+    // A failed native grab opens a modal warning inside the deferred capture.
+    QTimer::singleShot(2000, &window, [] {
+      if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+        qWarning() << warning->text();
+        warning->reject();
+      }
+    });
+    window.takeScreenShot();
+    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 3000);
+    auto* overlay = window.screenSelectionOverlay_;
+    rootIndex = screens.indexOf(overlay->windowHandle()->screen());
+    QVERIFY(rootIndex >= 0);
+    // Observe the final image and global rectangle without pinning, saving or copying.
+    QVERIFY(disconnect(overlay, nullptr, &window, nullptr));
+    QSignalSpy pins(overlay, &ScreenSelectionOverlay::screenshotPinRequested);
+    auto views = overlay->findChildren<QWidget*>("screenshotSurface");
+    views.prepend(overlay);
+    auto* bar = overlay->findChild<ScreenshotToolbar*>();
+    QVERIFY(bar);
+    auto* grip = bar->findChild<QWidget*>("shotGrip");
+    auto* mosaic = bar->findChild<QPushButton*>("shot-mosaic");
+    auto* pin = bar->findChild<QPushButton*>("shot-pin");
+    auto* label = overlay->findChild<QLabel*>("selectionSize");
+    QVERIFY(grip && mosaic && pin && label);
+    const auto center = [](QWidget* button) { return button->mapToGlobal(button->rect().center()); };
+    const auto bounds = [](QWidget* widget) { return QRect(widget->mapToGlobal(QPoint()), widget->size()); };
+    QCOMPARE(views.size(), screens.size());
+    for (auto* view : views) {
+      QTRY_VERIFY_WITH_TIMEOUT(screenshotCoversDock(view->winId()), 1000);
+      QVERIFY(screenshotPanelMatchesDisplay(view->winId(), view->contentsMargins().top()));
+    }
+    qInfo() << "Selection" << area << "expected pixels" << area.size() * scale;
+    for (const bool reverse : {false, true}) {
+      auto start = globalPoint(rising ? area.bottomLeft() : area.topLeft());
+      auto end = globalPoint(rising ? area.topRight() : area.bottomRight());
+      if (reverse) qSwap(start, end);
+      QWidget *origin = nullptr, *destination = nullptr;
+      for (auto* view : views) {
+        if (view->geometry().contains(start)) origin = view;
+        if (view->geometry().contains(end)) destination = view;
+      }
+      QVERIFY(origin && destination && origin != destination);
+      dragOnMac(origin->winId(), start, end);
+      QTRY_COMPARE_WITH_TIMEOUT(overlay->selection().size(), area.size(), 1000);
+      QVERIFY(bar->isVisible() && label->isVisible());
+      QVERIFY(bar->window()->contentsRect().contains(bar->geometry()));
+      QVERIFY(label->window()->contentsRect().contains(label->geometry()));
+      QVERIFY(!bounds(bar).intersects(bounds(label)));
+      if (!rising && screens.size() == 2)
+        QVERIFY(bar->window()->geometry().contains(globalPoint(area.bottomRight())));
+      if (!reverse) {
+        // Exercise the controls at their new global positions after dragging
+        // the grip through the seam into a window with a different scale.
+        // Visit the initial host last to include a round trip.
+        auto hosts = views;
+        hosts.removeAll(bar->window());
+        hosts.append(bar->window());
+        for (auto* host : hosts) {
+          QTest::keyClick(origin, Qt::Key_R);
+          QCOMPARE(bar->tool(), ScreenshotEditor::Rectangle);
+          const auto target = host->geometry().topLeft() + QPoint(48, 102);
+          dragOnMac(bar->window()->winId(), center(grip), target);
+          QTRY_COMPARE_WITH_TIMEOUT(bar->parentWidget(), host, 1000);
+          QCOMPARE(center(grip), target);
+          QCOMPARE(bar->devicePixelRatioF(), host->devicePixelRatioF());
+          QTRY_COMPARE_WITH_TIMEOUT(QApplication::widgetAt(center(mosaic)), mosaic, 1000);
+          dragOnMac(host->winId(), center(mosaic), center(mosaic));
+          QTRY_COMPARE_WITH_TIMEOUT(bar->tool(), ScreenshotEditor::Mosaic, 1000);
+          QCOMPARE(bar->parentWidget(), host);
+          QCOMPARE(center(grip), target);
+          QVERIFY(host->contentsRect().contains(bar->geometry()));
+          QVERIFY(!bounds(bar).intersects(bounds(label)));
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::widgetAt(center(pin)), pin, 1000);
+        dragOnMac(bar->window()->winId(), center(pin), center(pin));
+      } else {
+        QTest::keyClick(origin, Qt::Key_T, Qt::ControlModifier);
+      }
+      QTRY_COMPARE_WITH_TIMEOUT(pins.size(), 1, 1000);
+      if (!reverse) QTest::keyClick(origin, Qt::Key_V);
+      const auto result = pins.takeFirst();
+      QCOMPARE(result.at(1).toRect(), QRect(globalPoint(area.topLeft()), area.size()));
+      const auto image = result.first().value<QImage>();
+      QCOMPARE(image.size(), area.size() * scale);
+      for (auto point : {area.topLeft(), area.topRight(), area.bottomLeft(), area.bottomRight()}) {
+        if (screenIndex(point) < 0)
+          QCOMPARE(image.pixelColor((point - area.topLeft()) * scale), QColor(Qt::black));
+      }
+      for (int i = 0; i < screens.size(); ++i) {
+        const auto center = area.intersected(layout[i]).center() - area.topLeft();
+        QVERIFY(solid(image.pixelColor(center * scale), channels[i]));
+      }
+      QTest::mouseClick(origin, Qt::RightButton, {}, origin->mapFromGlobal(start));
+      QVERIFY(overlay->selection().isEmpty());
+    }
+    QSignalSpy cancelled(overlay, &ScreenSelectionOverlay::cancelled);
+    if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_DISPLAY_REMOVAL")) {
+      QTRY_COMPARE_WITH_TIMEOUT(cancelled.size(), 1, 10000);
+    } else {
+      QTest::keyClick(views.last(), Qt::Key_Escape);
+      QCOMPARE(cancelled.size(), 1);
+    }
+    for (auto* view : views) QVERIFY(!view->isVisible());
+  }
+
   void screenshotKeepsOtherAppActive() {
     if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
     const auto native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2711,13 +2943,12 @@ class DesktopTests final : public QObject {
     QTRY_VERIFY_WITH_TIMEOUT(hit(copy) == copy, 1000);
     auto* grip = bar->findChild<QWidget*>("shotGrip");
     QVERIFY(grip);
-    const QPoint before = bar->pos();
     const QPoint start = grip->mapTo(&overlay, grip->rect().center());
     const QPoint target = start - QPoint(0, 110);
     QTest::mousePress(overlay.windowHandle(), Qt::LeftButton, {}, start);
     QTest::mouseMove(overlay.windowHandle(), target);
     QTest::mouseRelease(overlay.windowHandle(), Qt::LeftButton, {}, target);
-    QTRY_VERIFY_WITH_TIMEOUT(bar->y() < before.y() - 80, 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(grip->mapTo(&overlay, grip->rect().center()), target, 1000);
     const QPoint moved = bar->pos();
     QTest::keyClick(&overlay, Qt::Key_P);
     QCOMPARE(bar->pos(), moved);

@@ -1,5 +1,43 @@
 # AsterViewX 自测记录
 
+## 跨显示器截图
+
+在启用 `BUILD_TESTING=ON` 的 Qt 6.5 及以上构建中，可以只用一块显示器复测。以下命令以 `build/multiscreen` 为构建目录。Qt 离屏插件只在测试进程里创建虚拟桌面，不需要录屏权限。
+
+```sh
+cmake --build build/multiscreen --target asterviewx_multiscreen_tests
+ctest --test-dir build/multiscreen -R '^screenshot_(horizontal|vertical|triple)$' --output-on-failure
+```
+
+[双屏用例](tests/MultiScreenTests.cpp)使用[左右排列](tests/virtual-screens.json)的 100% 和 200% 色卡，以及[上下排列](tests/virtual-screens-vertical.json)的 100% 和 150% 色卡。分别检查正反向拖选、负坐标、取色、标注、撤销重做、贴图坐标、单屏原始像素、全选与空白区域。另用物理像素原点模拟缩放后相邻的显示器，逐像素核对小选区的接缝。设置 `ASTERVIEWX_TEST_UI` 为已有目录的绝对路径可导出两张合成色卡。
+
+两组布局都故意错开了屏幕。用例从两个方向拖选，让左上角和右下角同时落在桌面空白处，逐像素比较合成结果。界面用例检查缩放圆点是否位于可见边段、工具栏能否换屏和上下翻转、展开选项是否遮挡尺寸标签，以及方向键是否会把选区移出所有屏幕。
+
+[三屏用例](tests/virtual-screens-triple.json)把 1× 左屏下移，1.5× 右屏上移，2× 主屏居中。依次让三块屏幕承载初始窗口，检查跨屏拖选、标注与撤销、贴图、展开的工具栏在三屏间往返、窄屏换行及悬浮提示。另用色卡逐像素检查 1.5× 屏放在左侧、上方和 T 形交点两侧时的拼接。
+
+macOS 原生测试需要将桌面扩展到两块或三块显示器，并已有录屏权限。它会在每块屏幕短暂显示不同颜色的测试卡，通过播放器截图入口采集各屏，在进程内发送 AppKit 鼠标事件，只在内存中检查输出。常规 CTest 不运行此项。
+
+```sh
+cmake --build build/multiscreen --target asterviewx_desktop_tests
+ASTERVIEWX_TEST_DESKTOP=1 build/multiscreen/asterviewx_desktop_tests screenshotAcrossDisplays
+```
+
+复测三种缩放时，可保留 2× 内屏，连接两块 1× 副屏。下面的命令只对测试进程中名为 `Aster B` 的副屏应用 Qt 1.5× 缩放。该屏的 macOS 原生缩放仍为 1×。
+
+```sh
+QT_SCREEN_SCALE_FACTORS='Aster B=1.5' ASTERVIEWX_TEST_DESKTOP=1 \
+  build/multiscreen/asterviewx_desktop_tests screenshotAcrossDisplays
+```
+
+2026-12-29，macOS 26.6.2、Apple Silicon、Qt 6.5.4。内置屏幕为 1800 × 1169 pt，缩放 2×。测试使用临时系统虚拟屏，Windows 和 Linux 的原生多屏采集本轮未实测。
+
+- 1280 × 800 pt 的副屏放在左侧，分别以 1× 和 2× 测试。两个方向拖选 192 × 144 pt 均得到 384 × 288 px 的图像。副屏放在上下方时，192 × 256 pt 选区导出 384 × 512 px。
+- 1× 副屏在左右两侧分别上移、下移，再在上下两侧分别左移、右移。两屏只共用 32 或 128 pt 的边。双向拖选 424 × 464 pt，检查 848 × 928 px 的输出、两侧颜色、空白角填黑及全局贴图坐标。原生事件还会拖动展开的工具栏到另一屏，核对手柄位置，点击马赛克和贴图按钮。
+- 三屏共测 16 类布局、19 组配置，包括左右错位、上下错位、T 形、阶梯、600 pt 窄屏和共用边只有 32 或 48 pt 的布局。5 组保留系统倍率（1× / 1× / 2× 或 1× / 2× / 2×），14 组使用 Qt 1× / 1.5× / 2×。全部通过双向拖选、三屏色卡、空白角、贴图位置及工具栏换屏检查。
+- 另在 5 组布局中将展开的工具栏依次拖到三块屏幕和边角。检查 1,635 次可用按钮的中心命中，同时核对 Qt 控件和 AppKit 最前方窗口。回读 65 次复制按钮和 100 次悬浮提示的屏幕像素，未发现错位或裁切。
+- 1.5× 屏处于负坐标时，用 AppKit 的屏幕尺寸核对实际接缝。横向、纵向连续色带分别得到 4000 × 520 和 520 × 2738 px。另在两种 T 形交点截取 520 × 400 或 400 × 520 px，交点各方向均无多余黑色像素。
+- 副屏按 Esc 会关闭所有选区窗口。设置 `ASTERVIEWX_TEST_DISPLAY_REMOVAL=1` 后在 10 秒内移除副屏，会自动取消截图。
+
 ## 滚动长截图
 
 2026-12-27，Windows 11 x64，MSVC Release，Qt 5.15.16 和 6.5.10。两套构建分别在简体中文和英文下运行[长截图专项](tests/ScrollTests.cpp)，开启 4K 样本后每次 43 项通过，含初始化和清理。另在 125%、150%、175% 和 200% 缩放运行面板布局、实时裁剪、撤销、回滚定位、编辑和跨屏裁剪测试。说明中的日程图由 `schedulePreview` 使用合成内容和实际界面生成。

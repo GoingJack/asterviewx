@@ -1,0 +1,6 @@
+{
+  "screens": [
+    {"name": "A", "x": -800, "y": 0, "width": 800, "height": 600, "logicalDpi": 96, "logicalBaseDpi": 96},
+    {"name": "B", "x": 0, "y": -80, "width": 1440, "height": 1280, "logicalDpi": 192, "logicalBaseDpi": 96}
+  ]
+}

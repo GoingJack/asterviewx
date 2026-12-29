@@ -59,7 +59,6 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QSettings>
-#include <QSet>
 #include <QShortcut>
 #include <QSlider>
 #include <QShowEvent>
@@ -1910,15 +1909,37 @@ void MainWindow::takeScreenShot() {
     screenshotStarting_ = false;
     QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
     if (!screen) screen = QGuiApplication::primaryScreen();
-    const auto source = screen ? screen->grabWindow(0) : QPixmap();
-    if (source.isNull()) {
+    QVector<ScreenshotDesktop::Frame> frames;
+    if (screen) {
+      auto screens = screen->virtualSiblings();
+      screens.removeAll(screen);
+      screens.prepend(screen);
+      // Freeze every display before showing any of the selection windows.
+      QList<QPoint> origins;
+      for (auto* display : screens) {
+        const auto bounds = display->geometry();
+        if (origins.contains(bounds.topLeft())) continue;  // Mirrored displays.
+        origins.append(bounds.topLeft());
+#if defined(Q_OS_MACOS) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        // Qt 5 Cocoa interprets an unbounded grab as a virtual-desktop grab.
+        const auto shot = display->grabWindow(0, bounds.x(), bounds.y(), bounds.width(), bounds.height());
+#else
+        const auto shot = display->grabWindow(0);
+#endif
+        if (shot.isNull()) {
+          frames.clear();
+          break;
+        }
+        frames.append(ScreenshotDesktop::Frame{display, bounds, shot.toImage()});
+      }
+    }
+    if (frames.isEmpty()) {
       finishScreenShot();
       QMessageBox::warning(this, tr("Screenshot"), tr("Unable to capture the selected screen."));
       return;
     }
     createScreenSelectionOverlay();
-    screenSelectionOverlay_->beginScreenshot(screen, source.toImage(), true,
-                                              settings_->values().screenshotUnit);
+    screenSelectionOverlay_->beginDesktopScreenshot(frames, true, settings_->values().screenshotUnit);
   });
 }
 

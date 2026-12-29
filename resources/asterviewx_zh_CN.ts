@@ -93,6 +93,8 @@
 </context>
 <context>
   <name>ScreenSelectionOverlay</name>
+  <message><source>Select an area on one display for scrolling.</source><translation>滚动长截图请在同一块屏幕内选取区域。</translation></message>
+  <message><source>Choose a smaller area that includes a display.</source><translation>请缩小选区，并确保选区包含屏幕内容。</translation></message>
   <message><source>Undo annotations first. You can annotate the finished image.</source><translation>请先撤销标注，拼接完成后可在长图上标注。</translation></message>
   <message><source>Select a larger area for scrolling (at least %1 × %2 pixels).</source><translation>请扩大选区，长截图至少需要 %1 × %2 像素。</translation></message>
   <message><source>Select a smaller area for scrolling.</source><translation>选区过大，请缩小长截图范围。</translation></message>

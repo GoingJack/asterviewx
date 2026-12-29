@@ -20,7 +20,10 @@ class ScreenshotToolbar final : public QWidget {
   using Tool = ScreenshotEditor::Tool;
   explicit ScreenshotToolbar(QWidget* parent);
   void reset();
+  bool fitsOutside(const QRect& selection, const QRect& bounds) const;
   void place(const QRect& selection);
+  void resetPosition() { userGrip_ = {}; }
+  void dragTo(QPoint pointer);
   void setHistory(bool canUndo, bool canRedo);
   void setReview(bool review);
   Tool tool() const { return tool_; }
@@ -30,6 +33,7 @@ class ScreenshotToolbar final : public QWidget {
   void changeSize(int delta);
 
  signals:
+  void dragRequested(QPoint globalPointer);
   void toolChanged();
   void styleChanged();
   void undoRequested();
@@ -45,6 +49,8 @@ class ScreenshotToolbar final : public QWidget {
   bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
+  bool compactLayout(int width) const;
+  void placeGrip(QPoint anchor);
   void moveInsideCanvas(QPoint position);
   void refreshOptions();
   void setSize(int size);
@@ -55,9 +61,8 @@ class ScreenshotToolbar final : public QWidget {
   QBoxLayout* row_ = nullptr;
   QWidget* drawing_ = nullptr;
   QWidget* grip_ = nullptr;
-  QRect lastSelection_;
   QPoint dragOffset_;
-  QPoint userPosition_;
+  QPoint userGrip_;
   QWidget* actions_ = nullptr;
   QWidget* divider_ = nullptr;
   QWidget* options_ = nullptr;
