@@ -2,11 +2,7 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-build_dir=${BUILD_DIR:-"$project_dir/build/package-macos"}
 dist_dir=${DIST_DIR:-"$project_dir/dist"}
-stage_dir="$build_dir/install"
-source_app="$stage_dir/asterviewx.app"
-output_app="$dist_dir/AsterViewX.app"
 
 fail() {
   echo "package-macos: $*" >&2
@@ -20,6 +16,37 @@ require_command() {
 if [ "$(uname -s)" != "Darwin" ]; then
   fail "This script must run on macOS."
 fi
+
+dev=OFF
+app_name=AsterViewX
+codesign_identity=${CODESIGN_IDENTITY:--}
+if [ "$#" -eq 1 ] && [ "$1" = "--dev" ]; then
+  dev=ON
+  app_name="AsterViewX Dev"
+  build_dir=${BUILD_DIR:-"$project_dir/build/package-macos-dev"}
+  # Select by fingerprint. Never silently fall back to an ad-hoc signature.
+  codesign_identity=$(security find-identity -v -p codesigning |
+    awk -v want="${CODESIGN_IDENTITY:-}" '/"Apple Development:/ && length($2) == 40 &&
+      (want == "" || toupper($2) == toupper(want)) { print $2 }' | sort -u)
+  [ "${#codesign_identity}" -eq 40 ] ||
+    fail "Expected one valid Apple Development identity. Set CODESIGN_IDENTITY to its SHA-1 fingerprint."
+  # Reuse SDK paths on subsequent local builds.
+  if [ -f "$build_dir/CMakeCache.txt" ]; then
+    cached_path() {
+      sed -n "s|^$1:[^=]*=||p" "$build_dir/CMakeCache.txt"
+    }
+    QT_PREFIX=${QT_PREFIX:-$(cached_path CMAKE_PREFIX_PATH)}
+    VLC_ROOT=${VLC_ROOT:-$(cached_path VLC_ROOT)}
+    FFMPEG_ROOT=${FFMPEG_ROOT:-$(cached_path FFMPEG_ROOT)}
+  fi
+elif [ "$#" -eq 0 ]; then
+  build_dir=${BUILD_DIR:-"$project_dir/build/package-macos"}
+else
+  fail "Usage: $0 [--dev]"
+fi
+stage_dir="$build_dir/install"
+source_app="$stage_dir/asterviewx.app"
+output_app="$dist_dir/$app_name.app"
 
 if [ -z "${QT_PREFIX:-}" ]; then
   if command -v qmake6 >/dev/null 2>&1; then
@@ -60,6 +87,7 @@ require_command codesign
 
 cmake -S "$project_dir" -B "$build_dir" \
   -DCMAKE_BUILD_TYPE="${BUILD_TYPE:-Release}" \
+  -DASTER_MACOS_DEV="$dev" \
   -DASTER_SPEECH=ON \
   -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
   -DVLC_ROOT="$VLC_ROOT" \
@@ -80,7 +108,7 @@ cmake --install "$build_dir" --prefix "$stage_dir"
 mkdir -p "$dist_dir"
 if [ -e "$output_app" ]; then
   case "$output_app" in
-    "$project_dir"/dist/AsterViewX.app|"$dist_dir"/AsterViewX.app)
+    "$dist_dir/AsterViewX.app"|"$dist_dir/AsterViewX Dev.app")
       rm -rf -- "$output_app"
       ;;
     *) fail "Refusing to replace unexpected path: $output_app" ;;
@@ -179,9 +207,15 @@ if ! otool -l "$executable" | awk '/LC_RPATH/{getline; getline; print $2}' | \
   install_name_tool -add_rpath '@executable_path/../Frameworks' "$executable"
 fi
 
-# Ad-hoc signing is the default for local testing. Set CODESIGN_IDENTITY to a
-# Developer ID Application identity for distribution/notarization workflows.
-codesign_identity=${CODESIGN_IDENTITY:--}
+# Apply the development identity only to the finished package, not to the
+# raw CMake output or the install tree that macOS may also discover.
+if [ "$dev" = ON ]; then
+  plist="$output_app/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string com.asterviewx.player.dev "$plist"
+  plutil -replace CFBundleName -string "$app_name" "$plist"
+  plutil -replace CFBundleDisplayName -string "$app_name" "$plist"
+fi
+
 if [ "$codesign_identity" = "-" ]; then
   # Hardened Runtime enables library validation, which rejects third-party
   # libraries when an ad-hoc signature has no Team ID. Use plain ad-hoc signing

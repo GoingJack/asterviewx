@@ -95,6 +95,17 @@ open build/mac/asterviewx.app
 
 可用 `FFMPEG_PREFIX=/path/to/new-sdk ./scripts/build-ffmpeg-macos.sh` 构建 FFmpeg 7.1.1 和静态集成的 dav1d 1.5.4。与系统权限、声音和屏幕录制相关的功能需要在真实桌面环境中验证。
 
+### macOS 本地开发版
+
+需要反复调试录屏权限时，先按上文设置 Qt、VLC 和 FFmpeg 路径并准备离线转写组件。钥匙串中只有一个有效的 Apple Development 签名身份时，脚本会自动选用它。若有多个，请用 `security find-identity -v -p codesigning` 查找目标证书，将其 SHA-1 指纹通过环境变量 `CODESIGN_IDENTITY` 传给脚本。开发版签名失败时不会退回临时签名。
+
+```bash
+./scripts/package-macos.sh --dev
+open "dist/AsterViewX Dev.app"
+```
+
+后续构建会复用 `build/package-macos-dev` 缓存的 SDK 路径。只有最终签名的开发版使用 `com.asterviewx.player.dev`，构建和安装暂存目录中的应用使用 `com.asterviewx.player.dev.build`。首次使用录屏时，请在“系统设置 → 隐私与安全性 → 录屏与系统录音”中授权 **AsterViewX Dev**。开发版有独立的偏好设置、本地数据目录和单实例锁。两版使用相同的全局快捷键时，先退出另一版再测试。
+
 ## 发布版本
 
 [Release packages](../.github/workflows/release.yml) 使用三个独立的 GitHub 托管环境构建。Windows 和 macOS 使用 Qt 6，Ubuntu 24.04 使用系统提供的 Qt 5 和媒体库。

@@ -245,8 +245,16 @@ if(LIBVLC_PLUGIN_DIR)
 endif()
 
 if(APPLE)
+  option(ASTER_MACOS_DEV "Build with a separate local development profile" OFF)
+  set(aster_bundle_id "com.asterviewx.player")
+  if(ASTER_MACOS_DEV)
+    # Only the signed package gets the final development identifier.
+    set(aster_bundle_id "com.asterviewx.player.dev.build")
+    target_compile_definitions(asterviewx PRIVATE ASTER_MACOS_DEV)
+  endif()
   set_target_properties(asterviewx PROPERTIES
     MACOSX_BUNDLE TRUE
+    MACOSX_BUNDLE_GUI_IDENTIFIER "${aster_bundle_id}"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in"
     MACOSX_BUNDLE_ICON_FILE "AsterViewX.icns"
     BUILD_RPATH "${LIBVLC_LIBRARY_DIR}"

@@ -47,7 +47,12 @@ int runPlayer(QApplication& app, bool& restart) {
 int main(int argc, char* argv[]) {
   configureDesktop();
   QApplication app(argc, argv);
+#ifdef ASTER_MACOS_DEV
+  // Keep the single-instance socket, settings and local data separate.
+  QCoreApplication::setApplicationName("AsterViewX Dev");
+#else
   QCoreApplication::setApplicationName("AsterViewX");
+#endif
   QCoreApplication::setOrganizationName("AsterViewX");
 
   bool restart = false;
