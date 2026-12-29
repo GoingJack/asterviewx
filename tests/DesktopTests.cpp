@@ -73,6 +73,10 @@
 #include <QWidget>
 #include <QWheelEvent>
 #include <QWindow>
+#ifdef Q_OS_MACOS
+bool screenshotCoversDock(WId id);
+void disableTestWindowAnimation(WId id);
+#endif
 #ifdef Q_OS_WIN
 #include "AudioEndpoint_win.h"
 #include <mmsystem.h>
@@ -1885,6 +1889,30 @@ class DesktopTests final : public QObject {
   }
 
 #ifdef Q_OS_MACOS
+  void screenshotDockCoverage() {
+    if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size(), QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    ScreenSelectionOverlay overlay;
+    overlay.beginScreenshot(screen, surface, false);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    QTRY_VERIFY_WITH_TIMEOUT(screenshotCoversDock(overlay.winId()), 500);
+    const auto end = overlay.rect().bottomRight();
+    drag(&overlay, end - QPoint(159, 99), end);
+    QCOMPARE(overlay.selection(), QRect(end - QPoint(159, 99), QSize(160, 100)));
+    QVERIFY(screenshotCoversDock(overlay.winId()));
+    bool loweredForSave = false;
+    connect(&overlay, &ScreenSelectionOverlay::screenshotSaveAsRequested, &overlay,
+            [&] { loweredForSave = !screenshotCoversDock(overlay.winId()); });
+    QTest::keyClick(&overlay, Qt::Key_S, Qt::ControlModifier);
+    QVERIFY(loweredForSave);
+    QVERIFY(screenshotCoversDock(overlay.winId()));
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+    QVERIFY(!overlay.isVisible());
+  }
+
   void screenshotAutoSelection() {
     if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
     auto* screen = QGuiApplication::primaryScreen();
@@ -1894,6 +1922,9 @@ class DesktopTests final : public QObject {
     QWidget second(nullptr, Qt::FramelessWindowHint);
     first.setGeometry(QRect(80, 90, 360, 270).translated(origin));
     second.setGeometry(QRect(210, 160, 290, 220).translated(origin));
+    // Snapshot stable window bounds, not a frame of the macOS opening animation.
+    disableTestWindowAnimation(first.winId());
+    disableTestWindowAnimation(second.winId());
     first.show();
     first.raise();
     QVERIFY(QTest::qWaitForWindowExposed(&first));
@@ -1907,6 +1938,7 @@ class DesktopTests final : public QObject {
     hud.setAttribute(Qt::WA_TranslucentBackground);
     hud.setAttribute(Qt::WA_ShowWithoutActivating);
     hud.setGeometry(screen->geometry());
+    disableTestWindowAnimation(hud.winId());
     hud.show();
     QVERIFY(QTest::qWaitForWindowExposed(&hud));
 
@@ -2625,6 +2657,50 @@ class DesktopTests final : public QObject {
     QTest::keyClick(&overlay, Qt::Key_Escape);
   }
 
+  void screenshotKeepsPlayerVisible() {
+    if (QGuiApplication::platformName() != "offscreen") QSKIP("Uses a private virtual screen");
+    MainWindow window;
+    // A known patch of the player must be present in the frozen image.
+    QLabel marker(&window);
+    marker.setGeometry(50, 50, 80, 80);
+    marker.setStyleSheet("background: #17c062;");
+    marker.raise();
+    window.showFullScreen();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const auto point = marker.mapToGlobal(marker.rect().center()) * window.devicePixelRatioF();
+    const QColor expected("#17c062");
+    // Force Qt to render the first frame on the offscreen backend.
+    QCOMPARE(window.grab().toImage().pixelColor(point), expected);
+    QSignalSpy visibility(window.windowHandle(), &QWindow::visibleChanged);
+    emit window.settings_->screenshotRequested();
+    QVERIFY(window.isVisible() && window.isFullScreen());
+    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
+    auto* overlay = window.screenSelectionOverlay_;
+    QCOMPARE(overlay->editor_.image().pixelColor(point), expected);
+    QTest::keyClick(overlay, Qt::Key_Escape);
+    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(window.isVisible() && window.isFullScreen());
+    QVERIFY(visibility.isEmpty());
+
+    // Give the virtual display a capture surface while the player is away.
+    QWidget desktop;
+    desktop.showFullScreen();
+    QVERIFY(QTest::qWaitForWindowExposed(&desktop));
+    window.showMinimized();
+    window.takeScreenShot();
+    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
+    QVERIFY(window.isMinimized());
+    QTest::keyClick(window.screenSelectionOverlay_, Qt::Key_Escape);
+    QVERIFY(window.isMinimized());
+    window.showNormal();
+    window.hide();
+    window.takeScreenShot();
+    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
+    QVERIFY(!window.isVisible());
+    QTest::keyClick(window.screenSelectionOverlay_, Qt::Key_Escape);
+    QVERIFY(!window.isVisible());
+  }
+
   void screenshotOutput() {
     // Keep the file chooser inside the test application and the file inside its profile.
     const auto native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2657,7 +2733,10 @@ class DesktopTests final : public QObject {
     answerFileDialog(path);
     QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
     QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.isVisible());
     QCOMPARE(QImage(path).convertToFormat(pixels.format()), pixels);
+    window.showMaximized();
+    QTRY_VERIFY(window.isMaximized());
     window.createScreenSelectionOverlay();
     overlay = window.screenSelectionOverlay_;
     overlay->beginScreenshot(screen, surface, false);
@@ -2666,11 +2745,9 @@ class DesktopTests final : public QObject {
     const auto origin = overlay->mapToGlobal(QPoint(68, 80));
     QTest::keyClick(overlay, Qt::Key_A);
     drag(overlay, {120, 130}, {251, 186});
-    window.restoreWindowAfterScreenshot_ = true;
-    window.screenshotWindowState_ = Qt::WindowMaximized;
     QTest::keyClick(overlay, Qt::Key_T, Qt::ControlModifier);
     QVERIFY(!window.screenSelectionOverlay_);
-    QTRY_VERIFY(window.isMaximized());
+    QVERIFY(window.isVisible() && window.isMaximized());
     QPointer<PinnedScreenshot> pin;
     for (auto* widget : QApplication::topLevelWidgets())
       if (auto* candidate = qobject_cast<PinnedScreenshot*>(widget)) pin = candidate;

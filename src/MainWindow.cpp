@@ -1917,21 +1917,22 @@ void MainWindow::showSettings(bool clipboardPage) {
 void MainWindow::takeScreenShot() {
   if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_) return;
   if (screenSelectionOverlay_ || screenshotStarting_ || screenRecorder_.isActive()) return;
+  // Only wait for a transient menu or clipboard popup to disappear. The
+  // player itself stays in the desktop snapshot, wherever the user left it.
+  const bool dismissingPopup = qobject_cast<QAction*>(sender()) ||
+                              (historyDialog_ && historyDialog_->isVisible());
   if (historyDialog_) historyDialog_->hide();
 #ifdef Q_OS_MACOS
   QString error;
-  if (!screenRecorder_.requestScreenRecordingPermission(&error)) {
+  if (QGuiApplication::platformName() == QStringLiteral("cocoa") &&
+      !screenRecorder_.requestScreenRecordingPermission(&error)) {
     QMessageBox::warning(this, tr("Screenshot"), error);
     return;
   }
 #endif
 
-  // Hide the player and its context menu before grabbing the desktop.
-  restoreWindowAfterScreenshot_ = isVisible() && !isMinimized();
-  screenshotWindowState_ = windowState();
   screenshotStarting_ = true;
-  if (restoreWindowAfterScreenshot_) hide();
-  QTimer::singleShot(200, this, [this] {
+  QTimer::singleShot(dismissingPopup ? 200 : 0, this, [this] {
     if (!screenshotStarting_ || quitting_) return;
     screenshotStarting_ = false;
     QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
@@ -2128,15 +2129,6 @@ void MainWindow::saveLongScreenshot(const QImage& image, const QString& path, bo
 
 void MainWindow::finishScreenShot() {
   destroyScreenSelectionOverlay();
-  if (restoreWindowAfterScreenshot_) {
-    if (screenshotWindowState_.testFlag(Qt::WindowFullScreen)) showFullScreen();
-    else if (screenshotWindowState_.testFlag(Qt::WindowMaximized)) showMaximized();
-    else showNormal();
-    raise();
-    activateWindow();
-  }
-  restoreWindowAfterScreenshot_ = false;
-  screenshotWindowState_ = {};
   screenshotStarting_ = false;
 }
 
@@ -2667,7 +2659,6 @@ void MainWindow::closeEvent(QCloseEvent* event) {
   if (qApp->isSavingSession()) quitting_ = true;
 #endif
   if (!quitting_ && !closeWhenSaved_ && settings_->values().closeToTray && trayAvailable()) {
-    restoreWindowAfterScreenshot_ = false;
     restoreWindowAfterRecording_ = false;
     hide();
     event->ignore();

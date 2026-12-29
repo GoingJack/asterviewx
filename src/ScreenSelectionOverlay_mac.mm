@@ -24,6 +24,15 @@ bool scrollUnderPointer(int direction, quintptr& target, int units) {
   return true;
 }
 
+// Qt maps WindowStaysOnTopHint to the modal panel level, below the Dock.
+// The frozen screenshot must receive clicks over the whole screen, while
+// recording keeps the normal Qt level so the live desktop stays usable.
+void setMacSelectionLevel(WId windowId, bool screenshot) {
+  if (QGuiApplication::platformName() != QStringLiteral("cocoa")) return;
+  NSView* view = reinterpret_cast<NSView*>(windowId);
+  view.window.level = screenshot ? NSStatusWindowLevel + 1 : NSModalPanelWindowLevel;
+}
+
 // The recording mask is visual only after capture begins. Keep it in a
 // separate native window from the toolbar and pass every click through to the
 // application underneath, with a dedicated selection mask and toolbar.

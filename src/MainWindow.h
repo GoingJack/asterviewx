@@ -205,8 +205,6 @@ class MainWindow final : public CommonWindow {
   bool recordingWasFullScreen_ = false;
   bool closeWhenSaved_ = false;
   QStringList captureDirectories_;
-  bool restoreWindowAfterScreenshot_ = false;
-  Qt::WindowStates screenshotWindowState_;
   bool screenshotStarting_ = false;
   AppSettings* settings_ = nullptr;
   ClipboardHistory* history_ = nullptr;

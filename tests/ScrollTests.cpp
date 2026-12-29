@@ -190,8 +190,15 @@ class ScrollTests final : public QObject {
     QVERIFY(panel && panel->isVisible());
     QTRY_VERIFY_WITH_TIMEOUT(panel->isActiveWindow(), 1000);
     QVERIFY(!overlay.geometry().intersects(page.geometry()));
-    for (auto* shade : overlay.scrollShades_)
+    QRegion covered(overlay.geometry());
+    for (auto* shade : overlay.scrollShades_) {
       QVERIFY(!shade->geometry().intersects(page.geometry()));
+      covered += shade->geometry();
+    }
+    const auto bounds = screen->geometry();
+    QVERIFY(covered.contains(QPoint(bounds.center().x(), bounds.bottom() - 12)));
+    QVERIFY(covered.contains(QPoint(bounds.left() + 12, bounds.center().y())));
+    QVERIFY(covered.contains(QPoint(bounds.right() - 12, bounds.center().y())));
     QTRY_COMPARE_WITH_TIMEOUT(hit(area.center()), page.windowHandle(), 1000);
     // Deliver test wheel input only to the native hit-test result, without
     // posting a system-wide event or moving the user's pointer.

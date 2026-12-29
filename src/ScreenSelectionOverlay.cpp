@@ -34,6 +34,7 @@
 #endif
 
 #ifdef Q_OS_MACOS
+void setMacSelectionLevel(WId windowId, bool screenshot);
 void setScreenRecordingOverlayClickThrough(WId windowId, bool enabled);
 #endif
 
@@ -259,6 +260,7 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
                                                                              : "00:00 / 30:00");
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
+  setMacSelectionLevel(winId(), false);
   setScreenRecordingOverlayClickThrough(winId(), false);
 #endif
   QScreen* target = QGuiApplication::screenAt(QCursor::pos());
@@ -301,6 +303,7 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   durationLabel_->hide();
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
+  setMacSelectionLevel(winId(), true);
   setScreenRecordingOverlayClickThrough(winId(), false);
 #endif
   if (!target) target = QGuiApplication::primaryScreen();
@@ -341,9 +344,18 @@ void ScreenSelectionOverlay::finishScreenshot(Output output) {
       geometry.moveCenter(mapToGlobal(rect().center()));
     }
     emit screenshotPinRequested(image, geometry);
-  } else if (output == Output::SaveAs)
+  } else if (output == Output::SaveAs) {
+#ifdef Q_OS_MACOS
+    // The native save panel runs at NSModalPanelWindowLevel. Let it
+    // receive clicks, then cover the Dock again if the user cancels.
+    QPointer<ScreenSelectionOverlay> guard(this);
+    setMacSelectionLevel(winId(), false);
+#endif
     emit screenshotSaveAsRequested(image);
-  else if (output == Output::Ocr)
+#ifdef Q_OS_MACOS
+    if (guard && guard->mode_ == Mode::Screenshot) setMacSelectionLevel(guard->winId(), true);
+#endif
+  } else if (output == Output::Ocr)
     emit screenshotOcrRequested(image);
   else
     emit screenshotRequested(image);

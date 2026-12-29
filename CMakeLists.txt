@@ -337,15 +337,20 @@ if(BUILD_TESTING)
   endif()
   add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
+  if(APPLE)
+    target_sources(asterviewx_desktop_tests PRIVATE tests/DesktopTests_mac.mm)
+    set_target_properties(asterviewx_desktop_tests PROPERTIES OBJCXX_STANDARD 17)
+  endif()
+  add_test(NAME screenshot_visibility COMMAND asterviewx_desktop_tests screenshotKeepsPlayerVisible)
   add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
-  set_tests_properties(scroll_output PROPERTIES TIMEOUT 60 ENVIRONMENT
+  set_tests_properties(screenshot_visibility scroll_output PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests
     clipboardHistoryIntegration settingsPageTabs)
   set_tests_properties(clipboard_integration PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   if(WIN32)
-    set_property(TEST scroll_output APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+    set_property(TEST screenshot_visibility scroll_output APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     set_property(TEST clipboard_integration APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)
   endif()

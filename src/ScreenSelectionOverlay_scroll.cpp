@@ -116,11 +116,11 @@ void ScreenSelectionOverlay::beginScrolling(std::unique_ptr<ScreenCaptureSource>
     const auto origin = scrollScreen_.topLeft();
     setGeometry(panel->geometry().translated(origin));
     panel->move(0, 0);
-    // AppKit repositions small tool windows below the menu bar. Clip them
-    // first so the upper shade cannot slide into the captured area.
-    const auto strips = outside.translated(origin)
-                            .intersected(targetScreen_->availableGeometry())
-                            .subtracted(geometry());
+    // AppKit can move small panels down below the menu bar. Only clip
+    // that edge: availableGeometry() also excludes the Dock on three sides.
+    auto bounds = targetScreen_->geometry();
+    bounds.setTop(targetScreen_->availableGeometry().top());
+    const auto strips = outside.translated(origin).intersected(bounds).subtracted(geometry());
     for (const auto& strip : strips) {
       auto* shade = new ScrollShade(this, strip, selection_.translated(origin));
       scrollShades_.append(shade);
