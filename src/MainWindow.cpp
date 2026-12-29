@@ -183,6 +183,25 @@ MainWindow::MainWindow(QWidget* parent) : CommonWindow(parent) {
   resize(initialSize);
   setWindowTitle(tr("AsterViewX"));
   qApp->installEventFilter(this);
+#ifdef Q_OS_MACOS
+  // Cocoa also sends ApplicationActive on Dock reopen when already active.
+  // Only the primary player should respond, never an independent preview.
+  connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+    if (state != Qt::ApplicationActive || (isVisible() && !isMinimized()) ||
+        QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
+    // Let a shortcut finish opening its own window before deciding who needs focus.
+    QTimer::singleShot(0, this, [this] {
+      if (qApp->applicationState() != Qt::ApplicationActive || (isVisible() && !isMinimized()) ||
+          quitting_ || closeWhenSaved_ || screenshotStarting_ || screenSelectionOverlay_ ||
+          screenRecorder_.isActive() || QApplication::activeModalWidget() ||
+          QApplication::activePopupWidget() ||
+          (historyDialog_ && historyDialog_->isVisible() && !historyDialog_->isMinimized())) return;
+      auto* active = QApplication::activeWindow();
+      if (active && active != this && active->isVisible() && !active->isMinimized()) return;
+      showPlayer();
+    });
+  });
+#endif
   restoreSettings();
   loadSavedScreenshots();
   loadSavedRecordings();

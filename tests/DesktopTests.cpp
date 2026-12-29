@@ -1334,6 +1334,64 @@ class DesktopTests final : public QObject {
   }
 #endif
 
+#ifdef Q_OS_MACOS
+  void macPlayerActivation() {
+    MainWindow window;
+    window.enableSystemTray();
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    const auto hidePlayer = [&] {
+      if (window.trayAvailable())
+        window.close();
+      else
+        window.hide();
+    };
+    const auto activate = [] {
+      emit qApp->applicationStateChanged(Qt::ApplicationActive);
+      QCoreApplication::processEvents();
+    };
+
+    // A Dock reopen is delivered even if the app was already active.
+    hidePlayer();
+    QVERIFY(!window.isVisible());
+    activate();
+    QTRY_VERIFY_WITH_TIMEOUT(window.isVisible(), 1000);
+    QVERIFY(!window.isMinimized());
+
+    window.showMinimized();
+    QTRY_VERIFY(window.isMinimized());
+    emit qApp->applicationStateChanged(Qt::ApplicationInactive);
+    QVERIFY(window.isMinimized());
+    activate();
+    QTRY_VERIFY_WITH_TIMEOUT(window.isVisible() && !window.isMinimized(), 1500);
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    hidePlayer();
+    window.screenshotStarting_ = true;
+    activate();
+    QVERIFY(!window.isVisible());
+    window.screenshotStarting_ = false;
+    window.createScreenSelectionOverlay();
+    activate();
+    QVERIFY(!window.isVisible());
+    window.destroyScreenSelectionOverlay();
+    window.showClipboardHistory();
+    activate();
+    QVERIFY(window.historyDialog_->isVisible() && !window.isVisible());
+    window.historyDialog_->hide();
+    QDialog settings;
+    settings.setModal(true);
+    settings.show();
+    activate();
+    QVERIFY(!window.isVisible());
+    settings.close();
+    window.trayQuit_->trigger();
+    activate();
+    QVERIFY(!window.isVisible());
+  }
+#endif
+
   void systemTray() {
     if (!QSystemTrayIcon::isSystemTrayAvailable()) QSKIP("System tray unavailable");
     const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
