@@ -2849,6 +2849,23 @@ class DesktopTests final : public QObject {
     QTest::keyClick(&overlay, Qt::Key_Escape);
   }
 
+  void screenshotHoverColors() {
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size(), QImage::Format_RGB32);
+    surface.fill(Qt::white);
+    ScreenSelectionOverlay overlay;
+    overlay.beginScreenshot(screen, surface, false);
+    overlay.hoverRect_ = QRect(40, 40, 120, 80);
+
+    // Render the overlay without the cursor-dependent magnifier.
+    QImage preview(surface.size(), QImage::Format_RGB32);
+    overlay.render(&preview, {}, {}, QWidget::DrawWindowBackground);
+    QCOMPARE(preview.pixelColor(100, 80), surface.pixelColor(100, 80));
+    QCOMPARE(preview.pixelColor(41, 80), QColor("#6590ff"));
+    QVERIFY(preview.pixelColor(20, 80).lightness() < 200);
+  }
+
   void screenshotKeepsPlayerVisible() {
     if (QGuiApplication::platformName() != "offscreen") QSKIP("Uses a private virtual screen");
     MainWindow window;

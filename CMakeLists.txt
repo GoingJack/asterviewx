@@ -343,7 +343,8 @@ if(BUILD_TESTING)
     target_sources(asterviewx_desktop_tests PRIVATE tests/DesktopTests_mac.mm)
     set_target_properties(asterviewx_desktop_tests PROPERTIES OBJCXX_STANDARD 17)
   endif()
-  add_test(NAME screenshot_visibility COMMAND asterviewx_desktop_tests screenshotKeepsPlayerVisible)
+  add_test(NAME screenshot_visibility COMMAND asterviewx_desktop_tests
+    screenshotKeepsPlayerVisible screenshotHoverColors)
   add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
   add_test(NAME playback_settings COMMAND asterviewx_desktop_tests playbackSettings)
   add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests

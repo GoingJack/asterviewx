@@ -592,7 +592,7 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
     shaded.addRect(rect());
     shaded.addRect(hoverRect_);
     p.fillPath(shaded, QColor(5, 9, 20, 115));
-    p.setBrush(QColor(91, 115, 255, 17));
+    p.setBrush(Qt::NoBrush);
     p.setPen(QPen(QColor("#6590ff"), 2));
     p.drawRect(hoverRect_.adjusted(1, 1, -1, -1));
   } else if (!selection_.isNull()) {
