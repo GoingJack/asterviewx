@@ -430,6 +430,10 @@ if(BUILD_TESTING)
   set_tests_properties(screenshot_visibility scroll_output playback_settings clipboard_integration
     PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
+  if(QT_PACKAGE STREQUAL "Qt5")
+    # The Qt 5 offscreen plugin compares native grab bounds to logical window bounds.
+    set_property(TEST screenshot_visibility APPEND PROPERTY ENVIRONMENT "QT_FONT_DPI=96")
+  endif()
   if(WIN32)
     set_property(TEST screenshot_visibility scroll_output playback_settings clipboard_integration
       APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")

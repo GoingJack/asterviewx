@@ -202,6 +202,7 @@ QImage ScreenSelectionOverlay::selectedImage() const {
 // The live scrolling backend takes coordinates relative to a single screen.
 void ScreenSelectionOverlay::useSingleScreen(int index) {
   targetScreen_ = surfaces_[index].screen;
+  const auto geometry = surfaces_[index].geometry;
   const auto margins = surfaceWindow(index)->contentsMargins();
   selection_ = localRect(index, selection_);
   editor_ = desktop_.editor(index);
@@ -211,6 +212,6 @@ void ScreenSelectionOverlay::useSingleScreen(int index) {
   resetDesktop();
   setContentsMargins(margins);
   windowHandle()->setScreen(targetScreen_);
-  setGeometry(targetScreen_->geometry());
+  setGeometry(geometry);
   updateSelection(selection_, selectionPixels_);
 }

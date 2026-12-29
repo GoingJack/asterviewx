@@ -35,7 +35,7 @@ class ScreenSelectionOverlay final : public QWidget {
   void begin(const ScreenRecordOptions& options);
   void beginScreenshot(QScreen* screen, const QImage& source, bool detectRegions = true,
                        ScreenshotUnit unit = ScreenshotUnit::Points);
-  void beginDesktopScreenshot(const QVector<ScreenshotDesktop::Frame>& frames,
+  void beginDesktopScreenshot(QVector<ScreenshotDesktop::Frame> frames,
                               bool detectRegions = true, ScreenshotUnit unit = ScreenshotUnit::Points);
   bool isLongScreenshot() const { return reviewScroll_ != nullptr; }
   void setPaused(bool paused);

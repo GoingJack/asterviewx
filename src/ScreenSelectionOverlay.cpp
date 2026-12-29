@@ -322,7 +322,7 @@ void ScreenSelectionOverlay::resetDesktop() {
   picker_ = nullptr;
 }
 
-void ScreenSelectionOverlay::beginDesktopScreenshot(const QVector<ScreenshotDesktop::Frame>& frames,
+void ScreenSelectionOverlay::beginDesktopScreenshot(QVector<ScreenshotDesktop::Frame> frames,
                                                      bool detectRegions, ScreenshotUnit unit) {
   resetScrolling();
   resetDesktop();
@@ -348,8 +348,17 @@ void ScreenSelectionOverlay::beginDesktopScreenshot(const QVector<ScreenshotDesk
   restoreFocus_ = ClipboardPlatform::popupFocusRestorer();
 #endif
   if (frames.isEmpty()) return cancel();
-  for (const auto& frame : frames)
+  const auto platform = QGuiApplication::platformName();
+  for (auto& frame : frames) {
     if (!frame.screen || frame.geometry.isEmpty() || frame.image.isNull()) return cancel();
+#ifdef Q_OS_WIN
+    // A full Windows grab carries native pixels and the scale at capture time.
+    // Keep the desktop origin, but never give a physical size to setGeometry:
+    // Qt would scale it again when creating the overlay's native window.
+    if (platform == "windows" && frame.image.devicePixelRatio() != 1)
+      frame.geometry.setSize(frame.image.size() / frame.image.devicePixelRatio());
+#endif
+  }
 
   const auto& first = frames.first();
   targetScreen_ = first.screen;
@@ -358,7 +367,6 @@ void ScreenSelectionOverlay::beginDesktopScreenshot(const QVector<ScreenshotDesk
   const bool multi = frames.size() > 1;
   if (multi) {
     editor_ = {};
-    const auto platform = QGuiApplication::platformName();
     QVector<QSize> systemSizes;
     for (const auto& frame : frames) {
       if (platform == "windows" || platform == "xcb") systemSizes.append(frame.image.size());
@@ -388,8 +396,11 @@ void ScreenSelectionOverlay::beginDesktopScreenshot(const QVector<ScreenshotDesk
       view->setMouseTracking(true);
       view->setCursor(Qt::CrossCursor);
     }
-    view->winId();
-    view->windowHandle()->setScreen(frame.screen);
+    // Create a single Windows overlay directly at its final size.
+    if (multi || platform != "windows") {
+      view->winId();
+      view->windowHandle()->setScreen(frame.screen);
+    }
 #ifdef Q_OS_MACOS
     prepareMacSelectionWindow(view->winId(), true);
 #endif
@@ -399,7 +410,8 @@ void ScreenSelectionOverlay::beginDesktopScreenshot(const QVector<ScreenshotDesk
     // hints clear of the camera housing on notched displays.
     view->setContentsMargins(0, macSelectionTopInset(frame.geometry.topLeft()), 0, 0);
 #endif
-    auto* picker = detectRegions ? new ScreenshotPicker(frame.screen, frame.image.size(), this) : nullptr;
+    auto* picker = detectRegions
+        ? new ScreenshotPicker(frame.screen, frame.geometry, frame.image.size(), this) : nullptr;
     if (picker) {
       connect(picker, &ScreenshotPicker::changed, this, [this, picker] {
         if (picker == picker_) refreshCandidate();

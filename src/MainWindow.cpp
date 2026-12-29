@@ -1981,9 +1981,13 @@ void MainWindow::takeScreenShot() {
         const auto bounds = display->geometry();
         if (origins.contains(bounds.topLeft())) continue;  // Mirrored displays.
         origins.append(bounds.topLeft());
-#if defined(Q_OS_MACOS) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-        // Qt 5 Cocoa interprets an unbounded grab as a virtual-desktop grab.
-        const auto shot = display->grabWindow(0, bounds.x(), bounds.y(), bounds.width(), bounds.height());
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        // Qt 5 Cocoa grabs the entire virtual desktop without bounds. Its
+        // offscreen plugin needs a bounded rectangle to find the backing store.
+        const auto platform = QGuiApplication::platformName();
+        const auto shot = platform == "cocoa" || platform == "offscreen"
+            ? display->grabWindow(0, bounds.x(), bounds.y(), bounds.width(), bounds.height())
+            : display->grabWindow(0);
 #else
         const auto shot = display->grabWindow(0);
 #endif

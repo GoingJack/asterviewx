@@ -18,7 +18,7 @@ class ScreenshotPicker final : public QObject {
     QVector<QRect> controls;
   };
 
-  ScreenshotPicker(QScreen* screen, QSize pixels, QObject* parent);
+  ScreenshotPicker(QScreen* screen, QRect geometry, QSize pixels, QObject* parent);
   void track(QPointF position);
   void pause();
   void toggleWindowOnly();

@@ -16,8 +16,8 @@ QRect project(const QRect& r, const QSize& from, const QSize& to) {
 }
 }  // namespace
 
-ScreenshotPicker::ScreenshotPicker(QScreen* screen, QSize pixels, QObject* parent)
-    : QObject(parent), desktop_(screen->geometry()), canvasSize_(screen->size()), pixelSize_(pixels) {
+ScreenshotPicker::ScreenshotPicker(QScreen* screen, QRect geometry, QSize pixels, QObject* parent)
+    : QObject(parent), desktop_(geometry), canvasSize_(geometry.size()), pixelSize_(pixels) {
   captureWindows(screen);
   settle_.setInterval(55);
   settle_.setSingleShot(true);

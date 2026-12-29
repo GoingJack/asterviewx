@@ -66,6 +66,7 @@
 #include "VideoPreviewLoader.h"
 
 #include <QApplication>
+#include <QBackingStore>
 #include <QPainter>
 #include <QPushButton>
 #include <QScreen>
@@ -2562,6 +2563,76 @@ class DesktopTests final : public QObject {
 #endif
 
 #ifdef Q_OS_WIN
+  void screenshotNativeScale() {
+    if (QGuiApplication::platformName() != "windows" ||
+        !QCoreApplication::arguments().contains("screenshotNativeScale") ||
+        QGuiApplication::screens().size() != 1)
+      QSKIP("Run screenshotNativeScale explicitly on a single Windows display");
+    QSettings().setValue("clipboard/enabled", false);
+    MainWindow window;
+    auto* screen = QGuiApplication::primaryScreen();
+    const QSize pixels(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    const QRect logical(QPoint(), pixels / screen->devicePixelRatio());
+    ScrollCard card;
+    card.page = QImage(pixels, QImage::Format_RGB32);
+    card.page.fill(QColor("#314161"));
+    QPainter painter(&card.page);
+    QVector<QPoint> targets;
+    for (int x : {1, 3, 5, 7}) {
+      for (int y : {1, 3, 5, 7}) {
+        const QPoint point(pixels.width() * x / 8, pixels.height() * y / 8);
+        targets.append(point);
+        painter.fillRect(QRect(point, QSize(13, 9)), QColor(45 + 20 * x, 75 + 20 * y, 120));
+      }
+    }
+    painter.end();
+    card.setGeometry(logical);
+    card.show();
+    card.raise();
+    QVERIFY(QTest::qWaitForWindowExposed(&card));
+    QTest::qWait(100);
+    emit window.settings_->screenshotRequested();
+    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
+    auto* overlay = window.screenSelectionOverlay_;
+    QVERIFY(QTest::qWaitForWindowExposed(overlay));
+    const auto frozen = overlay->editor_.image();
+    QCOMPARE(frozen.size(), pixels);
+    for (auto point : targets) QCOMPARE(frozen.pixelColor(point), card.page.pixelColor(point));
+    for (bool stale : {false, true}) {
+      if (stale) {
+        // Reproduce a physical screen size reported as a logical window size.
+        window.createScreenSelectionOverlay();
+        overlay = window.screenSelectionOverlay_;
+        auto shot = frozen;
+        shot.setDevicePixelRatio(screen->devicePixelRatio());
+        overlay->beginDesktopScreenshot({{screen, QRect(QPoint(), pixels), shot}});
+        QVERIFY(QTest::qWaitForWindowExposed(overlay));
+      }
+      auto* loupe = overlay->findChild<QWidget*>("screenshotLoupe");
+      QVERIFY(loupe);
+      loupe->hide();
+      overlay->hoverRect_ = logical;
+      overlay->repaint();
+      QTest::qWait(60);
+      RECT native{};
+      QVERIFY(GetWindowRect(reinterpret_cast<HWND>(overlay->winId()), &native));
+      QCOMPARE(QSize(native.right - native.left, native.bottom - native.top), pixels);
+      QCOMPARE(overlay->geometry(), logical);
+      const auto shown = screen->grabWindow(0).toImage();
+      QCOMPARE(shown.size(), pixels);
+      for (auto point : targets) {
+        QCOMPARE(shown.pixelColor(point), frozen.pixelColor(point));
+        QCOMPARE(shown.pixelColor(point - QPoint(1, 1)), frozen.pixelColor(point - QPoint(1, 1)));
+      }
+      const QRect area(logical.center(), QSize(160, 100));
+      drag(overlay, area.topLeft(), area.bottomRight());
+      const auto scale = screen->devicePixelRatio();
+      QCOMPARE(overlay->selectedImage(), frozen.copy(QRect(area.topLeft() * scale, area.size() * scale)));
+      QTest::keyClick(overlay, Qt::Key_Escape);
+      QVERIFY(!window.screenSelectionOverlay_);
+    }
+  }
+
   void screenshotAutoSelection() {
     auto* screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
@@ -3170,7 +3241,7 @@ class DesktopTests final : public QObject {
     QSignalSpy pins(&overlay, &ScreenSelectionOverlay::screenshotPinRequested);
     overlay.beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(&overlay));
-    const QRect crop(48, 40, qMin(size.width() - 60, 636), 270);
+    const QRect crop(48, 40, qMin(size.width() - 60, 636), qMin(size.height() - 40, 270));
     drag(&overlay, crop.bottomRight(), crop.topLeft());
     auto* bar = toolbar(overlay);
     QVERIFY(bar && bar->isVisible());
@@ -3210,8 +3281,16 @@ class DesktopTests final : public QObject {
     QTest::keyClick(&overlay, Qt::Key_S, Qt::ControlModifier);
     QCOMPARE(saveAs.count(), 1);
     const auto marked = saveAs.first().first().value<QImage>();
-    QCOMPARE(marked.width(), qRound((crop.x() + crop.width()) * dpr) - qRound(crop.x() * dpr));
-    QVERIFY(marked != surface.copy(QRect(crop.topLeft() * dpr, marked.size())));
+    // Fractional DPI rounds the screen dimensions to whole pixels. Project
+    // both edges onto those actual dimensions, including the last row.
+    const auto pixel = [&](QPoint p) {
+      return QPoint(qRound(qreal(p.x()) * surface.width() / size.width()),
+                    qRound(qreal(p.y()) * surface.height() / size.height()));
+    };
+    const auto first = pixel(crop.topLeft());
+    const auto end = pixel(crop.bottomRight() + QPoint(1, 1));
+    QCOMPARE(marked.size(), QSize(end.x() - first.x(), end.y() - first.y()));
+    QVERIFY(marked != surface.copy(QRect(first, marked.size())));
     QVERIFY(undo->isEnabled() && !redo->isEnabled());
     QTest::keyClick(&overlay, Qt::Key_Z, Qt::ControlModifier);
     QVERIFY(redo->isEnabled());
@@ -3267,6 +3346,9 @@ class DesktopTests final : public QObject {
     const QColor expected("#17c062");
     // Force Qt to render the first frame on the offscreen backend.
     QCOMPARE(window.grab().toImage().pixelColor(point), expected);
+    // The offscreen plugin has no OpenGL compositor. Publish the painted
+    // player to the virtual display before exercising the screenshot action.
+    window.backingStore()->flush(window.rect());
     QSignalSpy visibility(window.windowHandle(), &QWindow::visibleChanged);
     emit window.settings_->screenshotRequested();
     QVERIFY(window.isVisible() && window.isFullScreen());
