@@ -110,6 +110,10 @@ AppSettings::AppSettings(QWidget* window)
   history.imageMiB = settings.value("clipboard/imageMiB", history.imageMiB).toInt();
   history.days = settings.value("clipboard/days", history.days).toInt();
   saved.closeToTray = settings.value("application/closeToTray", saved.closeToTray).toBool();
+  saved.autoPlay = settings.value("player/autoPlay", saved.autoPlay).toBool();
+  saved.nativeRenderer = settings.value("player/nativeRenderer", saved.nativeRenderer).toBool();
+  saved.showFps = settings.value("player/showFps", saved.showFps).toBool();
+  saved.showVideoInfo = settings.value("player/showVideoInfo", saved.showVideoInfo).toBool();
   saved.language = savedLanguage();
 #ifdef Q_OS_WIN
   saved.ocrEngine = savedOcrEngine();
@@ -220,6 +224,10 @@ QString AppSettings::configure(Preferences values, Mode mode) {
     settings.remove("screenshot/global");
     settings.remove("screenRecord/global");
     settings.setValue("application/closeToTray", values.closeToTray);
+    settings.setValue("player/autoPlay", values.autoPlay);
+    settings.setValue("player/nativeRenderer", values.nativeRenderer);
+    settings.setValue("player/showFps", values.showFps);
+    settings.setValue("player/showVideoInfo", values.showVideoInfo);
     settings.setValue(languageKey, languageCode(values.language));
 #ifdef Q_OS_WIN
     settings.setValue(ocrEngineKey, engineCode(values.ocrEngine));

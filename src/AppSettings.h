@@ -28,6 +28,10 @@ class AppSettings final : public QObject {
     ScreenshotUnit screenshotUnit = ScreenshotUnit::Points;
     QKeySequence recording{QStringLiteral("Ctrl+Shift+R")};
     bool closeToTray = true;
+    bool autoPlay = true;
+    bool nativeRenderer = false;
+    bool showFps = true;
+    bool showVideoInfo = false;
     Language language = Language::System;
     Ocr::Engine ocrEngine = Ocr::Engine::Automatic;
     QKeySequence clipboardKey{QStringLiteral("Ctrl+Alt+V")};

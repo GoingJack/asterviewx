@@ -28,8 +28,9 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 ## Quick start
 
 - **Browse your library.** Drop files or folders into the window. Click a video to preview it or double-click to play. Search by filename, mark favorites, and resume playback. Removing an item from the library leaves the original file on disk.
+- **Control playback.** Hover over the speaker to adjust volume or click to mute. Right-click the video to change playback speed or toggle full screen. Go to **Application settings → Video playback** to choose a renderer, set autoplay, and show the frame rate or video information.
 - **Compare frames.** Press `Ctrl+N` to open the current video or image in a separate window. Open the same file more than once to compare playback positions or zoom levels. You can also change speed, switch audio tracks, and load external subtitles.
-- **Transcribe audio or video offline.** Press `Ctrl+Shift+T`, right-click a video, or drop an audio file into the window. If the file has multiple audio tracks, choose one to transcribe. **Enhance speech** is off by default. It can reduce steady background noise but may miss quiet speech and cannot reliably isolate a single speaker. Double-click text to edit it. Uncheck unwanted rows before copying or saving the rest as TXT or SRT. Keep the bundled `speech` folder. Transcription on x64 requires AVX2.
+- **Transcribe audio or video offline.** Press `Ctrl+Shift+T`, right-click the video and choose **Current video → Transcribe audio or video…**, or drop an audio file into the window. If the file has multiple audio tracks, choose one to transcribe. **Enhance speech** is off by default. It can reduce steady background noise but may miss quiet speech and cannot reliably isolate a single speaker. Double-click text to edit it. Uncheck unwanted rows before copying or saving the rest as TXT or SRT. Keep the bundled `speech` folder. Transcription on x64 requires AVX2.
 - **[Extract text](#copy-text-from-images).** Click **OCR** in the image viewer or press `E` after selecting a screenshot region. Copy a few words or save the full text as a TXT file.
 - **[Clipboard history](#clipboard-history).** Press `Ctrl+Alt+V` to find copied text, links, or file names. Select a copied image to extract text.
 - **Annotate a screenshot.** Hover over a window or control and click to select it, or drag to select an area. Add arrows, text, or pixelation. Press `Enter` to save a PNG and copy it, or `Ctrl+T` to pin it on screen.
@@ -43,7 +44,7 @@ AsterViewX is a desktop media player for Windows, macOS, and Linux. Step through
 
 ## Scrolling screenshots
 
-Press `Ctrl+Shift+A` (`⌘⇧A` on macOS), select the content, then click **Scroll** or press `S`. Move the pointer inside and scroll up or down. Press `A` to start or stop automatic scrolling. The green outline tracks the visible part of the image.
+Press `Ctrl+Shift+A` (`⌘⇧A` on macOS), select the content, then click the up-down arrow icon on the toolbar or press `S`. Move the pointer inside and scroll up or down. Press `A` to start or stop automatic scrolling. The green outline tracks the visible part of the image.
 
 <img src="docs/images/scroll-en.png" width="720" alt="Three days of events in a single screenshot with the second day outlined in green in the live preview">
 

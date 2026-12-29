@@ -43,6 +43,10 @@ class AppSettingsDialog final : public QDialog {
   QButtonGroup* screenshotUnits_;
   ShortcutEdit* recording_ = nullptr;
   QTabBar* tabs_;
+  QCheckBox* autoPlay_;
+  QButtonGroup* renderer_;
+  QCheckBox* showFps_;
+  QCheckBox* showVideoInfo_;
   ShortcutEdit* clipboardKey_ = nullptr;
   QButtonGroup* clipboardStyles_;
   QCheckBox* enableHistory_;

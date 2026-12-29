@@ -144,8 +144,6 @@ ScreenshotToolbar::ScreenshotToolbar(QWidget* parent) : QWidget(parent) {
   actions->addWidget(separator(actions_), 0, Qt::AlignVCenter);
   actions->addSpacing(5);
   scroll_ = action("shot-scroll", tr("Scrolling screenshot"), "S", &ScreenshotToolbar::scrollRequested);
-  scroll_->setText(tr("Scroll"));
-  scroll_->setFixedWidth(scroll_->fontMetrics().horizontalAdvance(scroll_->text()) + 42);
   action("ocr", tr("Extract text (OCR)"), "E", &ScreenshotToolbar::ocrRequested);
   action("shot-pin", tr("Pin to screen"), "Ctrl+T", &ScreenshotToolbar::pinRequested);
   action("download", tr("Save as…"), "Ctrl+S", &ScreenshotToolbar::saveAsRequested);
@@ -153,8 +151,6 @@ ScreenshotToolbar::ScreenshotToolbar(QWidget* parent) : QWidget(parent) {
   auto* done = action("screenshot-copy", tr("Save and copy"), "Enter / Ctrl+C",
                       &ScreenshotToolbar::copyRequested);
   done->setObjectName("captureAction");
-  done->setText(tr("Copy"));
-  done->setFixedWidth(qMax(74, done->fontMetrics().horizontalAdvance(done->text()) + 42));
   row_->addWidget(actions_, 0, Qt::AlignCenter);
 
   options_ = new QWidget(this);

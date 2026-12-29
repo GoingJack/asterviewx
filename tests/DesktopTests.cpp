@@ -75,6 +75,7 @@
 #include <QWindow>
 #ifdef Q_OS_MACOS
 bool screenshotCoversDock(WId id);
+bool screenshotHasKeyboardFocus(WId id);
 void disableTestWindowAnimation(WId id);
 #endif
 #ifdef Q_OS_WIN
@@ -595,7 +596,7 @@ class DesktopTests final : public QObject {
     QPointer<MainWindow> first = qobject_cast<MainWindow*>(*window.previews_.begin());
     QVERIFY(first && first->isVisible() && !first->parentWidget());
     QVERIFY(!first->tray_ && !first->settings_ && !first->playlistPanel_);
-    QVERIFY(!first->recordButton_->isVisible());
+    QCOMPARE(first->controls_->findChildren<QPushButton*>().size(), 2);
     QCOMPARE(first->selectedVideoFile(), red);
     QVERIFY(first->windowTitle() != window.windowTitle());
     QTRY_VERIFY(first->canCaptureVideoFrame() && first->positionSlider_->maximum() > 9000);
@@ -952,7 +953,7 @@ class DesktopTests final : public QObject {
     bool found = false;
     for (auto* item : menu.actions())
       if (item->text() == window.clipboardActionText()) found = true;
-    QVERIFY(found);
+    QVERIFY(!found);
 
     window.trayClipboard_->trigger();
     QPointer<ClipboardDialog> dialog = window.historyDialog_;
@@ -1026,9 +1027,9 @@ class DesktopTests final : public QObject {
     auto* tabs = dialog.findChild<QTabBar*>("settingsTabs");
     auto* pages = dialog.findChild<QStackedWidget*>();
     QVERIFY(tabs && pages);
-    QCOMPARE(tabs->count(), 2);
+    QCOMPARE(tabs->count(), 3);
     const auto initial = dialog.size();
-    for (const int page : {0, 1, 0}) {
+    for (const int page : {0, 1, 2, 0}) {
       const auto tab = tabs->tabRect(page);
       QTest::mouseClick(tabs, Qt::LeftButton, Qt::NoModifier, tab.center());
       QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
@@ -1037,7 +1038,8 @@ class DesktopTests final : public QObject {
       QCOMPARE(dialog.size(), initial);
       if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI")) {
         const QDir images(qEnvironmentVariable("ASTERVIEWX_TEST_UI"));
-        QVERIFY(dialog.grab().save(images.filePath(page ? "tabs-history.png" : "tabs-general.png")));
+        const QStringList files{"tabs-general.png", "tabs-playback.png", "tabs-history.png"};
+        QVERIFY(dialog.grab().save(images.filePath(files.at(page))));
       }
       // The bar can have sufficient height while its individual labels clip
       // under the native Windows style. Check the clickable tab rectangles.
@@ -1045,7 +1047,7 @@ class DesktopTests final : public QObject {
       QVERIFY(tab.height() >= 34);
       QVERIFY(tab.height() >= tabs->fontMetrics().height() + 8);
       QVERIFY(tab.width() >= tabs->fontMetrics().horizontalAdvance(tabs->tabText(page)) + 24);
-      QVERIFY(qAbs(tabs->tabRect(0).width() - tabs->tabRect(1).width()) <= 1);
+      QVERIFY(qAbs(tabs->tabRect(0).width() - tab.width()) <= 1);
     }
   }
 
@@ -1384,13 +1386,18 @@ class DesktopTests final : public QObject {
 
     hidePlayer();
     window.screenshotStarting_ = true;
-    activate();
+    // The shortcut can finish before the deferred activation check runs.
+    emit qApp->applicationStateChanged(Qt::ApplicationActive);
+    window.finishScreenShot();
+    QCoreApplication::processEvents();
     QVERIFY(!window.isVisible());
-    window.screenshotStarting_ = false;
     window.createScreenSelectionOverlay();
     activate();
     QVERIFY(!window.isVisible());
-    window.destroyScreenSelectionOverlay();
+    window.finishScreenShot();
+    activate();
+    QTRY_VERIFY(window.isVisible());
+    hidePlayer();
     window.showClipboardHistory();
     activate();
     QVERIFY(window.historyDialog_->isVisible() && !window.isVisible());
@@ -1475,36 +1482,26 @@ class DesktopTests final : public QObject {
       window.openMediaFiles({QDir(media).filePath("红色.mp4")});
       QTRY_VERIFY(window.canCaptureVideoFrame());
     }
-    window.autoPlayCheck_->setChecked(true);
     AppMenu context(&window);
     window.populateVideoMenu(context);
-    const auto submenu = [](AppMenu* parent, const QString& title) -> AppMenu* {
-      for (auto* child : parent->findChildren<AppMenu*>(QString(), Qt::FindDirectChildrenOnly))
-        if (child->title() == title) return child;
-      return nullptr;
-    };
-    auto* display = submenu(&context, MainWindow::tr("Display"));
-    QVERIFY(display);
-    auto* renderer = submenu(display, MainWindow::tr("Video renderer"));
-    QVERIFY(renderer);
+    auto* rates = window.playbackRateMenu_;
+    if (media.isEmpty()) window.addPlaybackMenus(context);
+    QVERIFY(context.actions().contains(rates->menuAction()));
     context.popup(window.mapToGlobal(QPoint(40, 60)));
     QVERIFY(QTest::qWaitForWindowExposed(&context));
-    context.setActiveAction(display->menuAction());
+    context.setActiveAction(rates->menuAction());
     QTest::keyClick(&context, Qt::Key_Right);
-    QVERIFY(QTest::qWaitForWindowExposed(display));
-    display->setActiveAction(renderer->menuAction());
-    QTest::keyClick(display, Qt::Key_Right);
-    QVERIFY(QTest::qWaitForWindowExposed(renderer));
+    QVERIFY(QTest::qWaitForWindowExposed(rates));
 
     const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
-    const QRect bounds = context.geometry() | display->geometry() | renderer->geometry();
+    const QRect bounds = context.geometry() | rates->geometry();
     QPixmap preview;
     if (!screenshots.isEmpty()) {
       preview = QPixmap(bounds.size() * context.devicePixelRatioF());
       preview.setDevicePixelRatio(context.devicePixelRatioF());
       preview.fill(Qt::transparent);
     }
-    for (auto* menu : {&context, display, renderer}) {
+    for (auto* menu : {&context, rates}) {
       const auto image = menu->grab().toImage();
       if (!preview.isNull()) {
         QPainter painter(&preview);
@@ -1536,12 +1533,206 @@ class DesktopTests final : public QObject {
     }
     if (!screenshots.isEmpty())
       QVERIFY(preview.save(QDir(screenshots).filePath("menu.png")));
-    QTest::keyClick(renderer, Qt::Key_Escape);
-    QTRY_VERIFY(!renderer->isVisible() && display->isVisible());
-    QTest::keyClick(display, Qt::Key_Escape);
-    QTRY_VERIFY(!display->isVisible() && context.isVisible());
+    QTest::keyClick(rates, Qt::Key_Escape);
+    QTRY_VERIFY(!rates->isVisible() && context.isVisible());
     QTest::keyClick(&context, Qt::Key_Escape);
     QTRY_VERIFY(!context.isVisible());
+  }
+
+  void playbackSettings() {
+    QSettings prefs;
+    prefs.setValue("player/nativeRenderer", true);
+    prefs.setValue("player/showVideoInfo", true);
+    MainWindow window;
+    QVERIFY(window.nativeRenderer_ && window.showVideoInfo_ && window.showFps_ && !window.autoPlay_);
+    AppSettingsDialog dialog(window.settings_, true);
+    dialog.show();
+    auto* tabs = dialog.findChild<QTabBar*>("settingsTabs");
+    QVERIFY(tabs);
+    tabs->setCurrentIndex(1);
+    auto* playback = dialog.findChild<QWidget*>("playbackSettings");
+    QVERIFY(playback && playback->isVisible());
+    auto* automatic = playback->findChild<QCheckBox*>("autoPlay");
+    auto* fps = playback->findChild<QCheckBox*>("showFps");
+    auto* info = playback->findChild<QCheckBox*>("showVideoInfo");
+    auto* gl = playback->findChild<QPushButton*>("rendererOpenGL");
+    auto* vlc = playback->findChild<QPushButton*>("rendererNative");
+    QVERIFY(automatic && fps && info && gl && vlc);
+    QVERIFY(!automatic->isChecked() && fps->isChecked() && info->isChecked() && vlc->isChecked());
+    dialog.findChild<QPushButton*>("resetSettings")->click();
+    QVERIFY(automatic->isChecked() && fps->isChecked() && !info->isChecked() && gl->isChecked());
+    fps->click();
+    QVERIFY(window.showFps_ && window.nativeRenderer_);
+    dialog.findChild<QPushButton*>("confirm")->click();
+    QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    QVERIFY(!window.nativeRenderer_ && !window.showVideoInfo_ && !window.showFps_ && window.autoPlay_);
+    window.saveSettings();
+    MainWindow restored;
+    QVERIFY(!restored.nativeRenderer_ && !restored.showFps_ && !restored.showVideoInfo_ && restored.autoPlay_);
+    AppSettingsDialog cancelled(restored.settings_, true);
+    cancelled.findChild<QPushButton*>("rendererNative")->click();
+    cancelled.reject();
+    QVERIFY(!restored.nativeRenderer_);
+    QVERIFY(!prefs.value("player/nativeRenderer").toBool());
+  }
+
+  void playerControls() {
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    QSettings().setValue("player/volume", 50);
+    MainWindow window;
+    window.resize(1000, 562);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.openMediaFiles({media.filePath("红色.mp4"), media.filePath("蓝色.mp4")});
+    QTRY_VERIFY(window.canCaptureVideoFrame() && window.positionSlider_->maximum() >= 19000);
+    window.showControlsTemporarily();
+    auto* bar = window.controls_;
+    auto* speaker = window.muteButton_;
+    auto* volume = window.volumeSlider_;
+    auto* progress = window.positionSlider_;
+    QCOMPARE(bar->findChildren<QPushButton*>().size(), 2);
+    QCOMPARE(bar->findChildren<QSlider*>().size(), 1);
+    QCOMPARE(volume->orientation(), Qt::Vertical);
+    QVERIFY(!volume->isVisible());
+    QVERIFY(progress->width() > bar->width() * .6);
+    const auto move = [&](QWidget* widget) {
+      QTest::mouseMove(window.windowHandle(), widget->mapTo(&window, widget->rect().center()));
+    };
+    const auto target = QPoint(progress->width() / 3, progress->height() / 2);
+    QTest::mousePress(progress, Qt::LeftButton, {}, progress->rect().center());
+    QVERIFY(window.seeking_);
+    QTest::mouseRelease(progress, Qt::LeftButton, {}, target);
+    QVERIFY(!window.seeking_ && !window.engine_.isPlaying());
+    QTRY_VERIFY(window.canCaptureVideoFrame() && qAbs(progress->value() - 6667) < 250);
+    move(window.timeLabel_);
+    move(speaker);
+    QTRY_VERIFY(volume->isVisible());
+    QVERIFY(volume->geometry().bottom() < bar->y());
+    QCOMPARE(volume->mapToGlobal(volume->rect().center()).x(), speaker->mapToGlobal(speaker->rect().center()).x());
+    move(volume);
+    QTest::qWait(280);
+    QVERIFY(volume->isVisible());
+    const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
+    if (!screenshots.isEmpty()) {
+      auto* surface = window.videoStack_;
+      const QRect crop(0, surface->height() - 200, surface->width(), 200);
+      QVERIFY(surface->grab(crop).save(QDir(screenshots).filePath("player-volume.png")));
+    }
+    const int x = volume->width() / 2;
+    QTest::mousePress(volume, Qt::LeftButton, {}, {x, 3});
+    QCOMPARE(window.engine_.volume(), 100);
+    QVERIFY(volume->isSliderDown());
+    QTest::mouseRelease(volume, Qt::LeftButton, {}, {x, volume->height() - 2});
+    QCOMPARE(window.engine_.volume(), 0);
+    QTest::mouseClick(volume, Qt::LeftButton, {}, {x, volume->height() / 2});
+    QVERIFY(qAbs(window.engine_.volume() - 50) <= 1);
+    const int level = volume->value();
+    speaker->click();
+    QCOMPARE(window.engine_.volume(), 0);
+    speaker->click();
+    QCOMPARE(window.engine_.volume(), level);
+    QWheelEvent wheel(speaker->rect().center(), speaker->mapToGlobal(speaker->rect().center()),
+                      QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(speaker, &wheel);
+    QVERIFY(window.engine_.volume() > level);
+    move(window.timeLabel_);
+    QTRY_VERIFY_WITH_TIMEOUT(!volume->isVisible(), 900);
+    QTest::mouseClick(progress, Qt::LeftButton, {}, progress->rect().center());
+    QVERIFY(qAbs(progress->value() - 10000) <= 100);
+    QVERIFY(!window.engine_.isPlaying());
+    window.resize(748, 460);
+    // The controls follow the video stack on the next layout pass.
+    QTRY_VERIFY(window.videoStack_->rect().contains(bar->geometry()));
+    move(speaker);
+    QTRY_VERIFY(volume->isVisible());
+    QCOMPARE(volume->mapToGlobal(volume->rect().center()).x(), speaker->mapToGlobal(speaker->rect().center()).x());
+    move(progress);
+    QTRY_VERIFY(!volume->isVisible());
+    AppMenu context(&window);
+    window.populateVideoMenu(context);
+    QVERIFY(context.actions().contains(window.playbackRateMenu_->menuAction()));
+    QVERIFY(context.actions().contains(window.openPreviewAction_));
+    for (auto* action : context.actions()) {
+      QVERIFY(action->text() != window.clipboardActionText());
+      QVERIFY(action->text() != window.recordingActionText());
+      QVERIFY(action->text() != MainWindow::tr("Application settings…"));
+      QVERIFY(action->text() != MainWindow::tr("Auto play"));
+      QVERIFY(action->text() != MainWindow::tr("Display"));
+      QVERIFY(!action->text().startsWith(MainWindow::tr("Take screenshot\t%1").arg("")));
+    }
+    window.openPreviewAction_->trigger();
+    QCOMPARE(window.previews_.size(), 1);
+    auto* preview = qobject_cast<MainWindow*>(*window.previews_.begin());
+    QVERIFY(preview);
+    auto prefs = window.settings_->values();
+    prefs.showFps = false;
+    prefs.showVideoInfo = true;
+    QVERIFY(window.settings_->save(prefs).isEmpty());
+    QVERIFY(preview->showVideoInfo_ && !preview->showFps_);
+    preview->volumeSlider_->setValue(12);
+    QVERIFY(window.volumeSlider_->value() != 12);
+    preview->close();
+    QTRY_VERIFY(window.previews_.isEmpty());
+    move(speaker);
+    QTRY_VERIFY(volume->isVisible());
+    QTest::mousePress(volume, Qt::LeftButton, {}, volume->rect().center());
+    QVERIFY(volume->isSliderDown());
+    QEvent deactivate(QEvent::WindowDeactivate);
+    QCoreApplication::sendEvent(&window, &deactivate);
+    QVERIFY(!volume->isSliderDown() && !volume->isVisible());
+    QTest::mouseRelease(volume, Qt::LeftButton, {}, volume->rect().center());
+    const auto previous = volume->value();
+    QTest::keyClick(speaker, Qt::Key_Up);
+    QCOMPARE(volume->value(), previous + 5);
+    QVERIFY(volume->isVisible());
+    window.showEmptyMediaState();
+    QVERIFY(!volume->isVisible());
+    window.close();
+  }
+
+  void playbackTrackMenus() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const auto submenu = [](AppMenu& menu, const QString& title) -> QMenu* {
+      for (auto* action : menu.actions())
+        if (action->text() == title) return action->menu();
+      return nullptr;
+    };
+    const QString audioTitle = MainWindow::tr("Audio track");
+    const QString subtitleTitle = MainWindow::tr("Subtitles");
+    const QString loadText = MainWindow::tr("Load subtitle file…");
+    window.openMediaFiles({media.filePath("tracks.mkv")});
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    AppMenu paused;
+    window.populateVideoMenu(paused);
+    QVERIFY(!submenu(paused, audioTitle));
+    auto* load = submenu(paused, subtitleTitle);
+    QVERIFY(load && load->actions().size() == 1);
+    QCOMPARE(load->actions().first()->text(), loadText);
+
+    window.playCurrent();
+    using Track = VideoEngine::TrackType;
+    QTRY_VERIFY_WITH_TIMEOUT(window.engine_.isPlaying() &&
+                             window.engine_.tracks(Track::Audio).size() >= 3 &&
+                             window.engine_.tracks(Track::Subtitle).size() >= 2, 8000);
+    AppMenu playing;
+    window.populateVideoMenu(playing);
+    auto* audio = submenu(playing, audioTitle);
+    auto* subtitles = submenu(playing, subtitleTitle);
+    QVERIFY(audio && subtitles);
+    const auto choices = window.engine_.tracks(Track::Audio);
+    QCOMPARE(audio->actions().size(), choices.size());
+    QCOMPARE(subtitles->actions().last()->text(), loadText);
+    audio->actions().last()->trigger();
+    QTRY_COMPARE(window.engine_.selectedTrack(Track::Audio), choices.last().id);
+    window.close();
   }
 
   void playbackRateControl() {
@@ -1553,14 +1744,13 @@ class DesktopTests final : public QObject {
     window.resize(window.minimumSize());
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* button = window.playbackRateButton_;
     auto* menu = window.playbackRateMenu_;
-    QVERIFY(!button->isVisible());
+    QVERIFY(!window.controls_->isVisible());
     window.openMediaFiles({fixtures.absoluteFilePath("红色.mp4")});
     QTRY_VERIFY(window.canCaptureVideoFrame());
     window.showControlsTemporarily();
-    QTRY_VERIFY(button->isVisible() && button->isEnabled());
-    QCOMPARE(button->text(), QString("1×"));
+    QTRY_VERIFY(window.controls_->isVisible());
+    QVERIFY(menu->actions().at(2)->isChecked());
     const QString screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
     window.togglePlaylistPanel();
     window.resize(window.minimumSize());
@@ -1568,28 +1758,31 @@ class DesktopTests final : public QObject {
     QTest::qWait(350);
     if (!screenshots.isEmpty())
       QVERIFY(window.grab().save(QDir(screenshots).filePath("speed-narrow.png")));
-    QVERIFY(window.controls_->rect().contains(window.playlistButton_->geometry()));
-    QVERIFY(window.controls_->rect().contains(window.fullscreenButton_->geometry()));
-    QVERIFY(window.playlistButton_->isChecked());
+    QVERIFY(window.playlistPanel_->isVisible());
+    QVERIFY(window.controls_->rect().contains(window.muteButton_->geometry()));
     QVERIFY(window.timeLabel_->width() >=
             window.timeLabel_->fontMetrics().horizontalAdvance(window.timeLabel_->text()));
     QVERIFY(window.timeLabel_->geometry().right() < window.positionSlider_->geometry().left());
-    QVERIFY(window.positionSlider_->geometry().right() < button->geometry().left());
-    QVERIFY(button->geometry().right() < window.muteButton_->geometry().left());
+    QVERIFY(window.positionSlider_->geometry().right() < window.muteButton_->geometry().left());
     window.updateTimelinePreview(window.positionSlider_->width());
     QTRY_VERIFY(window.timelinePreview_->isVisible());
     QVERIFY(window.timelinePreviewTime_->text().contains("02:02:05"));
     QVERIFY(window.timelinePreviewTime_->contentsRect().width() >=
             window.timelinePreviewTime_->fontMetrics().horizontalAdvance(window.timelinePreviewTime_->text()));
     window.hideTimelinePreview();
-    window.fullscreenButton_->click();
+    AppMenu context(&window);
+    window.populateVideoMenu(context);
+    auto* full = context.actions().last();
+    QCOMPARE(full->text(), MainWindow::tr("Full screen"));
+    full->trigger();
     QTRY_VERIFY(window.isFullScreen());
-    QCOMPARE(window.fullscreenButton_->toolTip(), MainWindow::tr("Exit full screen"));
+    AppMenu fullContext(&window);
+    window.populateVideoMenu(fullContext);
+    QCOMPARE(fullContext.actions().last()->text(), MainWindow::tr("Exit full screen"));
     QTest::keyClick(&window, Qt::Key_Escape);
     QTRY_VERIFY(!window.isFullScreen());
-    QCOMPARE(window.fullscreenButton_->toolTip(), MainWindow::tr("Full screen"));
     window.togglePlaylistPanel();
-    QVERIFY(!window.playlistButton_->isChecked());
+    QVERIFY(!window.playlistPanel_->isVisible());
     window.resize(window.minimumSize());
     window.setVideoTimeline(0, 20000);
     QCoreApplication::processEvents();
@@ -1597,12 +1790,10 @@ class DesktopTests final : public QObject {
     const auto actions = menu->actions();
     const QList<float> rates{0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
     QCOMPARE(actions.size(), rates.size());
-    // Send both clicks through the window system so Qt tracks the movement
-    // from the button to the menu item without moving the user's cursor.
-    const auto openMenu = [&window, button] {
-      const auto center = button->mapTo(&window, button->rect().center());
-      QTest::mouseMove(window.windowHandle(), center);
-      QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, center);
+    const auto openMenu = [&] {
+      context.popup(window.mapToGlobal(QPoint(24, 50)));
+      context.setActiveAction(menu->menuAction());
+      QTest::keyClick(&context, Qt::Key_Right);
     };
     const auto choose = [menu](QAction* action) {
       if (!QTest::qWaitForWindowExposed(menu, 2000)) return false;
@@ -1611,48 +1802,17 @@ class DesktopTests final : public QObject {
       QTest::mouseClick(menu->windowHandle(), Qt::LeftButton, {}, center);
       return !menu->isVisible() && action->isChecked();
     };
-    // Sample the empty edge of the button and the adjacent gap in the bar.
-    const auto background = [&window, button](int x = 4) {
-      const auto barImage = window.controls_->grab().toImage();
-      const auto point = QPoint(button->x() + x, button->geometry().center().y());
-      return barImage.pixelColor(point * barImage.devicePixelRatio());
-    };
-    const auto outside = window.timeLabel_->mapTo(&window, window.timeLabel_->rect().center());
-    QTest::mouseMove(window.windowHandle(), outside);
-    const QColor bar = background(-2);
-    QCOMPARE(background(), bar);
-    QTest::mouseMove(window.windowHandle(), button->mapTo(&window, button->rect().center()));
-    QVERIFY(background().lightness() > bar.lightness());
-    QTest::mouseMove(window.windowHandle(), outside);
-    QCOMPARE(background(), bar);
-    openMenu();
-    QVERIFY(QTest::qWaitForWindowExposed(menu));
-    QTest::mouseMove(menu->windowHandle(), menu->rect().center());
-    QVERIFY(button->isDown());
-    QVERIFY(background().lightness() > bar.lightness());
-    QTest::mouseMove(window.windowHandle(), outside);
-    QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, outside);
-    QTRY_VERIFY(!menu->isVisible());
-    QVERIFY(!button->isDown());
-    QTest::mouseMove(window.windowHandle(), outside + QPoint(2, 0));
-    QTRY_COMPARE_WITH_TIMEOUT(background(), bar, 500);
-    QCOMPARE(window.engine_.playbackRate(), 1.0f);
     for (int i = 0; i < rates.size(); ++i) {
       openMenu();
       QTRY_VERIFY(menu->isVisible());
-      QVERIFY(menu->geometry().bottom() < button->mapToGlobal(QPoint()).y());
       auto* action = actions.at(i);
       QCOMPARE(action->text(), QString("%1×").arg(rates.at(i)));
       QVERIFY(choose(action));
-      QVERIFY(!button->isDown());
-      QTest::mouseMove(window.windowHandle(), outside);
-      QTRY_COMPARE_WITH_TIMEOUT(background(), bar, 500);
       QCOMPARE(window.engine_.playbackRate(), rates.at(i));
-      QCOMPARE(button->text(), action->text());
+      QVERIFY(menu->title().contains(action->text()));
       for (auto* option : actions) QCOMPARE(option->isChecked(), option == action);
       QVERIFY(!window.engine_.isPlaying());
     }
-
     openMenu();
     QVERIFY(choose(actions.at(2)));
     window.playCurrent();
@@ -1665,19 +1825,13 @@ class DesktopTests final : public QObject {
     window.controlsIdleTimeMs_ = 3000;
     window.updateControlsVisibility();
     QCOMPARE(window.controlsIdleTimeMs_, 0);
-    // The real pointer may be outside the test window. Keep the bar visible
-    // while comparing its colors after Esc, independently of the idle fade.
-    window.controlsHideTimer_->stop();
     if (!screenshots.isEmpty()) {
       QVERIFY(window.grab().save(QDir(screenshots).filePath("speed-player.png")));
       QVERIFY(menu->grab().save(QDir(screenshots).filePath("speed-menu.png")));
     }
     QTest::keyClick(menu, Qt::Key_Escape);
     QTRY_VERIFY(!menu->isVisible());
-    QVERIFY(!button->isDown());
-    QTest::mouseMove(window.windowHandle(), outside);
-    QTRY_COMPARE_WITH_TIMEOUT(background(), bar, 500);
-    window.controlsHideTimer_->start();
+    QTest::keyClick(&context, Qt::Key_Escape);
     QCOMPARE(window.engine_.playbackRate(), 2.0f);
 
     // Compare the VLC media clock against wall time on both sides of a live change.
@@ -1691,7 +1845,7 @@ class DesktopTests final : public QObject {
         QTest::keyClick(&context, Qt::Key_Right);
         QTRY_VERIFY(menu->isVisible());
         QVERIFY(choose(actions.first()));
-        QCOMPARE(button->text(), QString("0.5×"));
+        QVERIFY(menu->title().contains("0.5×"));
       }
       QVERIFY(window.engine_.isPlaying());
       const qint64 settling = window.engine_.time();
@@ -1710,12 +1864,12 @@ class DesktopTests final : public QObject {
     openMenu();
     QTRY_VERIFY(menu->isVisible());
     QVERIFY(choose(actions.at(3)));
-    QCOMPARE(button->text(), QString("1.25×"));
+    QVERIFY(menu->title().contains("1.25×"));
     QVERIFY(!window.engine_.isPlaying());
     QTRY_COMPARE(QSettings().value("player/rate").toFloat(), 1.25f);
     window.close();
     MainWindow restored;
-    QCOMPARE(restored.playbackRateButton_->text(), QString("1.25×"));
+    QCOMPARE(restored.engine_.playbackRate(), 1.25f);
     QVERIFY(restored.playbackRateMenu_->actions().at(3)->isChecked());
   }
 
@@ -1738,9 +1892,9 @@ class DesktopTests final : public QObject {
     window.togglePlaylistPanel();
     window.showControlsTemporarily();
     QTest::qWait(200);
-    QVERIFY(window.recordButton_->isVisible());
+    QVERIFY(window.playButton_->isVisible());
     QVERIFY(!window.fpsLabel_->isVisible());
-    QVERIFY(window.recordButton_->geometry().intersects(window.controls_->rect()));
+    QVERIFY(window.controls_->rect().contains(window.playButton_->geometry()));
     if (!screenshots.isEmpty())
       QVERIFY(window.grab().save(QDir(screenshots).filePath("player.png")));
     window.playCurrent();
@@ -1753,7 +1907,9 @@ class DesktopTests final : public QObject {
     window.seekBy(10000);
     QTRY_VERIFY(window.engine_.time() >= 9500);
     const auto position = window.positionSlider_->value();
-    window.rendererCombo_->setCurrentIndex(1);
+    auto preferences = window.settings_->values();
+    preferences.nativeRenderer = true;
+    QVERIFY(window.settings_->save(preferences).isEmpty());
     QTRY_VERIFY_WITH_TIMEOUT(window.engine_.renderMode() == VideoEngine::RenderMode::NativeWindow &&
                                  window.vlcPlaybackStarted_ && window.engine_.isPlaying(),
                              8000);
@@ -1764,7 +1920,8 @@ class DesktopTests final : public QObject {
     window.togglePlayback();
     QTRY_VERIFY(!window.engine_.isPlaying());
     const auto pausedAt = window.positionSlider_->value();
-    window.rendererCombo_->setCurrentIndex(0);
+    preferences.nativeRenderer = false;
+    QVERIFY(window.settings_->save(preferences).isEmpty());
     QTRY_VERIFY(window.canCaptureVideoFrame());
     QVERIFY(!window.engine_.isPlaying());
     QVERIFY(qAbs(window.positionSlider_->value() - pausedAt) < 350);
@@ -1889,6 +2046,39 @@ class DesktopTests final : public QObject {
   }
 
 #ifdef Q_OS_MACOS
+  void screenshotKeepsOtherAppActive() {
+    if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QProcess target;
+    target.start(QCoreApplication::applicationFilePath(), {"--hotkey-target", "Screenshot test"});
+    const auto cleanup = qScopeGuard([&] {
+      target.terminate();
+      target.waitForFinished(2000);
+    });
+    QVERIFY(target.waitForStarted());
+    QTRY_COMPARE(qApp->applicationState(), Qt::ApplicationInactive);
+    QSignalSpy states(qApp, &QGuiApplication::applicationStateChanged);
+
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size(), QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    window.createScreenSelectionOverlay();
+    auto* overlay = window.screenSelectionOverlay_;
+    overlay->beginScreenshot(screen, surface, false);
+    QVERIFY(QTest::qWaitForWindowExposed(overlay));
+    QTRY_VERIFY(screenshotHasKeyboardFocus(overlay->winId()));
+    drag(overlay, {40, 60}, {300, 240});
+    QTest::keyClick(overlay, Qt::Key_Escape);
+    QVERIFY(!window.screenSelectionOverlay_);
+    QTest::qWait(150);  // Cocoa delivers process activation asynchronously.
+    QVERIFY(window.isVisible());
+    QVERIFY(states.isEmpty());
+    QCOMPARE(qApp->applicationState(), Qt::ApplicationInactive);
+  }
+
   void screenshotDockCoverage() {
     if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
     auto* screen = QGuiApplication::primaryScreen();
@@ -2320,10 +2510,12 @@ class DesktopTests final : public QObject {
     QVERIFY(undo->isEnabled());
     QTest::keyClick(&overlay, Qt::Key_Return);
     QCOMPARE(saved.count(), 2);
-    auto* save = window->findChild<QPushButton*>("captureAction");
-    QVERIFY(save);
+    auto* copy = window->findChild<QPushButton*>("captureAction");
+    QVERIFY(copy && copy->text().isEmpty() && !copy->icon().isNull());
+    QVERIFY(!copy->toolTip().isEmpty() && !copy->accessibleName().isEmpty());
+    QCOMPARE(copy->size(), arrow->size());
     undo->click();
-    save->click();
+    copy->click();
     QCOMPARE(saved.count(), 3);
     const auto marked = saved.at(1).first().value<QImage>();
     const auto clean = saved.at(2).first().value<QImage>();
@@ -2697,7 +2889,15 @@ class DesktopTests final : public QObject {
     window.takeScreenShot();
     QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
     QVERIFY(!window.isVisible());
-    QTest::keyClick(window.screenSelectionOverlay_, Qt::Key_Escape);
+    drag(window.screenSelectionOverlay_, {40, 60}, {300, 240});
+#ifdef Q_OS_MACOS
+    emit qApp->applicationStateChanged(Qt::ApplicationActive);
+#endif
+    QTest::keyClick(window.screenSelectionOverlay_, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QVERIFY(!window.screenSelectionOverlay_);
+    QCOMPARE(window.imageModel_->rowCount(), 1);
+    QVERIFY(!QApplication::clipboard()->image().isNull());
     QVERIFY(!window.isVisible());
   }
 

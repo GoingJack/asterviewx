@@ -152,23 +152,23 @@ bool ScrollCapturePanel::place(QRect selection, bool canOverlap) {
     setGeometry(x, y, side, h);
     title_->setGeometry(13, 6, width() - 50, 30);
     close_->setGeometry(width() - 38, 5, 30, 30);
-    preview_->setGeometry(12, 42, width() - 24, h - 273);
-    dimensions_->setGeometry(8, h - 227, width() - 16, 22);
+    const int controlsY = h - 183;
+    preview_->setGeometry(12, 42, width() - 24, controlsY - 46);
+    dimensions_->setGeometry(8, controlsY, width() - 16, 22);
     dimensions_->setAlignment(Qt::AlignCenter);
-    message_->setGeometry(10, h - 206, width() - 20, 37);
+    message_->setGeometry(10, controlsY + 21, width() - 20, 37);
     message_->setAlignment(Qt::AlignCenter);
     trimAbove_->setIcon({});
     trimBelow_->setIcon({});
     trimAbove_->setText(tr("Cut top"));
     trimBelow_->setText(tr("Cut end"));
-    trimAbove_->setGeometry(12, h - 166, 71, 30);
-    trimBelow_->setGeometry(85, h - 166, 71, 30);
-    undoTrim_->setGeometry(158, h - 166, 32, 30);
-    automatic_->setGeometry(12, h - 130, width() - 24, 34);
+    trimAbove_->setGeometry(12, controlsY + 61, 71, 30);
+    trimBelow_->setGeometry(85, controlsY + 61, 71, 30);
+    undoTrim_->setGeometry(158, controlsY + 61, 32, 30);
+    automatic_->setGeometry(12, controlsY + 97, width() - 24, 34);
     automatic_->setText(tr("Auto scroll"));
-    for (int i = 0; i < actions_.size(); ++i) actions_[i]->setGeometry(12 + i * 46, h - 90, 40, 34);
-    copy_->setText(tr("Save and copy"));
-    copy_->setGeometry(12, h - 49, width() - 24, 37);
+    for (int i = 0; i < actions_.size(); ++i) actions_[i]->setGeometry(12 + i * 36, h - 46, 34, 34);
+    copy_->setGeometry(width() - 46, h - 46, 34, 34);
   } else {
     const int w = qMin(708, canvas.width() - 16);
     const int h = 74;
@@ -184,7 +184,7 @@ bool ScrollCapturePanel::place(QRect selection, bool canOverlap) {
     title_->hide();
     preview_->setGeometry(9, 9, 46, 56);
     const int buttonWidth = w >= 450 ? 36 : (w >= 390 ? 32 : 28);
-    const int copyWidth = w >= 540 ? 137 : (w >= 464 ? 80 : 42);
+    const int copyWidth = 36;
     const int autoWidth = w >= 600 ? 132 : buttonWidth;
     const int actionsWidth = autoWidth + 3 * buttonWidth;
     const int first = w - 18 - copyWidth - buttonWidth - actionsWidth;
@@ -197,7 +197,6 @@ bool ScrollCapturePanel::place(QRect selection, bool canOverlap) {
     undoTrim_->setGeometry(first + autoWidth + 2 * buttonWidth, 4, buttonWidth, 32);
     for (int i = 0; i < actions_.size(); ++i)
       actions_[i]->setGeometry(first + i * actionsWidth / 4, 38, actionsWidth / 4, 32);
-    if (w >= 464) copy_->setText(w >= 540 ? tr("Save and copy") : tr("Copy"));
     copy_->setGeometry(w - 12 - buttonWidth - copyWidth, 19, copyWidth, 36);
     close_->setGeometry(w - 8 - buttonWidth, 20, buttonWidth, 34);
   }

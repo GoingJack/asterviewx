@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CommonWindow.h"
+#include "PlayerSlider.h"
 #include "ScreenRecordOptions.h"
 #include "ScreenRecorderService.h"
 #include "VideoEngine.h"
@@ -19,9 +20,7 @@ class ClipboardDialog;
 class ClipboardHistory;
 class QAction;
 class QSystemTrayIcon;
-class QCheckBox;
 class QCloseEvent;
-class QComboBox;
 class QDragEnterEvent;
 class QDropEvent;
 class QEvent;
@@ -39,7 +38,6 @@ class QPropertyAnimation;
 class QScreen;
 class QResizeEvent;
 class QShowEvent;
-class QSlider;
 class QStackedWidget;
 class QTimer;
 class ScreenSelectionOverlay;
@@ -81,7 +79,8 @@ class MainWindow final : public CommonWindow {
   void nextMedia();
   void togglePlayback();
   void stopPlayback();
-  void switchRenderer(int index);
+  void applyPlaybackSettings();
+  void switchRenderer();
   void updatePosition(qint64 timeMs, qint64 durationMs, double position);
   void updateState(int state);
   void beginSeek();
@@ -142,6 +141,7 @@ class MainWindow final : public CommonWindow {
   void previewVideoIndex(int index);
   void showPausedVideoFrameAt(qint64 timeMs);
   void stepVideoFrame(bool backward);
+  void requestPlaybackSeek(qint64 timeMs);
   void seekBy(qint64 milliseconds);
   void updatePlaybackRateControls();
   void populateVideoMenu(AppMenu& menu);
@@ -155,6 +155,7 @@ class MainWindow final : public CommonWindow {
   void positionTimelinePreview();
   void hideTimelinePreview();
   void setVideoTimeline(qint64 timeMs, qint64 durationMs);
+  void updateTimeLabel(qint64 timeMs, qint64 durationMs);
   void requestVideoDurations(const QModelIndex& parent, int first, int last);
   void showImageIndex(int index);
   void syncImageView();
@@ -172,9 +173,10 @@ class MainWindow final : public CommonWindow {
   void saveSettings();
   void scheduleSaveSettings();
   void toggleFullScreen();
-  QString formattedTime(qint64 milliseconds) const;
+  QString formattedTime(qint64 milliseconds, qint64 durationMs = 0) const;
   VideoEngine::RenderMode selectedRenderMode() const;
   void layoutControls();
+  void showVolumeSlider();
   void layoutNotices();
   void syncControlAvailability();
   void showVideoMenuAtGlobal(const QPoint& globalPosition);
@@ -233,21 +235,14 @@ class MainWindow final : public CommonWindow {
   QLabel* timelinePreviewTime_ = nullptr;
   QTimer* recordNoticeTimer_ = nullptr;
   QTimer* volumeNoticeTimer_ = nullptr;
-  QPushButton* previousMediaButton_ = nullptr;
   QPushButton* playButton_ = nullptr;
-  QPushButton* nextMediaButton_ = nullptr;
-  QPushButton* playbackRateButton_ = nullptr;
   AppMenu* playbackRateMenu_ = nullptr;
   QPushButton* muteButton_ = nullptr;
   QPushButton* homeRecordButton_ = nullptr;
-  QPushButton* recordButton_ = nullptr;
-  QPushButton* playlistButton_ = nullptr;
-  QPushButton* fullscreenButton_ = nullptr;
-  QSlider* positionSlider_ = nullptr;
-  QSlider* volumeSlider_ = nullptr;
+  PlayerSlider* positionSlider_ = nullptr;
+  PlayerSlider* volumeSlider_ = nullptr;
   QLabel* timeLabel_ = nullptr;
-  QComboBox* rendererCombo_ = nullptr;
-  QCheckBox* autoPlayCheck_ = nullptr;
+  QTimer* volumeHideTimer_ = nullptr;
   QTimer* controlsHideTimer_ = nullptr;
   QGraphicsOpacityEffect* controlsOpacity_ = nullptr;
   QPropertyAnimation* controlsAnimation_ = nullptr;
@@ -266,6 +261,8 @@ class MainWindow final : public CommonWindow {
   bool playbackStarting_ = false;
   bool pauseWhenPlaybackStarts_ = false;
   bool vlcPlaybackStarted_ = false;
+  bool autoPlay_ = true;
+  bool nativeRenderer_ = false;
   bool showFps_ = true;
   bool showVideoInfo_ = false;
   double renderedFps_ = 0.0;

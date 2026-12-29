@@ -352,6 +352,9 @@ class ScrollTests final : public QObject {
     overlay.updateSelection({20, 30, 300, 220});
     const auto* start = overlay.findChild<QPushButton*>("shot-scroll");
     QVERIFY(start && start->isVisible() && !start->icon().isNull());
+    QVERIFY(start->text().isEmpty());
+    QVERIFY(!start->accessibleName().isEmpty() && start->toolTip().contains("(S)"));
+    QCOMPARE(start->width(), start->height());
     QList<QImage> frames;
     for (int y = 0; y <= 2760; y += 230) frames << page.copy(0, y, 600, 440);
     overlay.beginScrolling(std::make_unique<Frames>(frames), true);
@@ -418,6 +421,10 @@ class ScrollTests final : public QObject {
       QCoreApplication::processEvents();
       QVERIFY(!region.intersects(panel.geometry()));
       QVERIFY(canvas.rect().contains(panel.geometry()));
+      auto* copy = panel.findChild<QPushButton*>("scrollCopy");
+      QVERIFY(copy && copy->text().isEmpty() && !copy->icon().isNull());
+      QVERIFY(!copy->toolTip().isEmpty() && !copy->accessibleName().isEmpty());
+      QCOMPARE(copy->width(), copy->height());
       const auto buttons = panel.findChildren<QPushButton*>();
       for (const auto* button : buttons) {
         QVERIFY2(panel.rect().contains(button->geometry()), qPrintable(button->objectName()));

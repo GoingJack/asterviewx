@@ -68,6 +68,8 @@ add_library(asterviewx_core STATIC
   src/OcrPanel.h
   src/FolderScanner.cpp
   src/FolderScanner.h
+  src/PlayerSlider.cpp
+  src/PlayerSlider.h
   src/PlaylistModel.cpp
   src/PlaylistModel.h
   src/PlaylistPanel.cpp
@@ -343,15 +345,15 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME screenshot_visibility COMMAND asterviewx_desktop_tests screenshotKeepsPlayerVisible)
   add_test(NAME scroll_output COMMAND asterviewx_desktop_tests scrollingScreenshotOutput)
-  set_tests_properties(screenshot_visibility scroll_output PROPERTIES TIMEOUT 60 ENVIRONMENT
-    "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
+  add_test(NAME playback_settings COMMAND asterviewx_desktop_tests playbackSettings)
   add_test(NAME clipboard_integration COMMAND asterviewx_desktop_tests
     clipboardHistoryIntegration settingsPageTabs)
-  set_tests_properties(clipboard_integration PROPERTIES TIMEOUT 60 ENVIRONMENT
+  set_tests_properties(screenshot_visibility scroll_output playback_settings clipboard_integration
+    PROPERTIES TIMEOUT 60 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;ASTERVIEWX_TEST_DESKTOP=1;QT_FORCE_STDERR_LOGGING=1")
   if(WIN32)
-    set_property(TEST screenshot_visibility scroll_output APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
-    set_property(TEST clipboard_integration APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
+    set_property(TEST screenshot_visibility scroll_output playback_settings clipboard_integration
+      APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     target_link_libraries(asterviewx_desktop_tests PRIVATE winmm ole32)
   endif()
   add_executable(asterviewx_soak tests/RecorderSoak.cpp)

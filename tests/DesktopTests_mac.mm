@@ -6,6 +6,10 @@ void disableTestWindowAnimation(WId id) {
   reinterpret_cast<NSView*>(id).window.animationBehavior = NSWindowAnimationBehaviorNone;
 }
 
+bool screenshotHasKeyboardFocus(WId id) {
+  return reinterpret_cast<NSView*>(id).window.isKeyWindow;
+}
+
 // Qt's topLevelAt skips other processes, including the Dock. Ask AppKit
 // which window would receive the click without moving the user's pointer.
 bool screenshotCoversDock(WId id) {

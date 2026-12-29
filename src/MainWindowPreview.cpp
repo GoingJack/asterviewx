@@ -9,7 +9,6 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
-#include <QComboBox>
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QScreen>
@@ -54,9 +53,8 @@ MainWindow::MainWindow(MainWindow& owner, const MainWindow& source, const QStrin
   volumeSlider_->setValue(source.volumeSlider_->value());
   engine_.setPlaybackRate(source.engine_.playbackRate());
   updatePlaybackRateControls();
-  rendererCombo_->setCurrentIndex(source.rendererCombo_->currentIndex());
-  showFps_ = source.showFps_;
-  showVideoInfo_ = source.showVideoInfo_;
+  applyPlaybackSettings();
+  connect(owner.settings_, &AppSettings::preferencesSaved, this, &MainWindow::applyPlaybackSettings);
   if (source.subtitles_.contains(video)) subtitles_.insert(video, source.subtitles_.value(video));
 
   // Start on the displayed frame, even if the source player is running.

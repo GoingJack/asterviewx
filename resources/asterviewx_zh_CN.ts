@@ -277,8 +277,6 @@
   <message><source>Pin to screen</source><translation>贴到屏幕</translation></message>
   <message><source>Save as…</source><translation>另存为…</translation></message>
   <message><source>Save and copy (Enter)</source><translation>保存并复制 (Enter)</translation></message>
-  <message><source>Save and copy</source><translation>保存并复制</translation></message>
-  <message><source>Copy</source><translation>复制</translation></message>
   <message><source>Preparing…</source><translation>正在准备…</translation></message>
   <message><source>Move the pointer inside</source><translation>鼠标移入选区后开始滚动</translation></message>
   <message><source>Allow Accessibility in System Settings</source><translation>请在系统设置中允许辅助功能</translation></message>
@@ -303,7 +301,6 @@
 <context>
   <name>ScreenshotToolbar</name>
   <message><source>Scrolling screenshot</source><translation>滚动长截图</translation></message>
-  <message><source>Scroll</source><translation>长截图</translation></message>
   <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Drag to move the toolbar</source><translation>拖动调整工具栏位置</translation></message>
   <message><source>Select</source><translation>选区</translation></message>
@@ -322,7 +319,6 @@
   <message><source>Save as…</source><translation>另存为…</translation></message>
   <message><source>Cancel</source><translation>取消</translation></message>
   <message><source>Save and copy</source><translation>保存并复制</translation></message>
-  <message><source>Copy</source><translation>复制</translation></message>
   <message><source>Pixelate</source><translation>像素化</translation></message>
   <message><source>Blur</source><translation>模糊</translation></message>
   <message><source>Cover</source><translation>纯色遮盖</translation></message>
@@ -474,6 +470,20 @@ The complete file is at %2</source><translation>无法保存录屏。%1
 </context>
 <context>
   <name>AppSettingsDialog</name>
+  <message><source>Video playback</source><translation>视频播放</translation></message>
+  <message><source>Playback</source><translation>播放方式</translation></message>
+  <message><source>Play videos automatically when opened</source><translation>打开视频时自动播放</translation></message>
+  <message><source>The last video stays paused when you reopen the app.</source><translation>重新启动应用时，上次观看的视频仍会保持暂停。</translation></message>
+  <message><source>Video renderer</source><translation>视频渲染器</translation></message>
+  <message><source>OpenGL YUV</source><translation>OpenGL YUV</translation></message>
+  <message><source>Render decoded frames with OpenGL</source><translation>使用 OpenGL 渲染解码后的画面</translation></message>
+  <message><source>VLC native</source><translation>VLC 原生</translation></message>
+  <message><source>Use VLC's built-in video output</source><translation>使用 VLC 内置的视频输出</translation></message>
+  <message><source>Try VLC native if the video is blank or playback is choppy.</source><translation>如果播放时画面空白或卡顿，可以尝试 VLC 原生渲染。</translation></message>
+  <message><source>On-screen information</source><translation>画面信息</translation></message>
+  <message><source>Show frame rate during OpenGL playback</source><translation>使用 OpenGL 播放时显示帧率</translation></message>
+  <message><source>Show video information</source><translation>显示视频信息</translation></message>
+  <message><source>Display the resolution, codec and bitrate in the upper right corner.</source><translation>在画面右上角显示分辨率、编码格式和码率等信息。</translation></message>
   <message><source>Display style</source><translation>显示方式</translation></message>
   <message><source>Classic window</source><translation>经典窗口</translation></message>
   <message><source>Quick popup</source><translation>快捷弹窗</translation></message>

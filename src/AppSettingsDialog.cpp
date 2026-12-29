@@ -341,14 +341,18 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   tabs_->setDrawBase(false);
   tabs_->setCursor(Qt::PointingHandCursor);
   tabs_->addTab(tr("General"));
+  tabs_->addTab(tr("Video playback"));
   tabs_->addTab(tr("Clipboard history"));
   layout->addWidget(tabs_);
   auto* pages = new QStackedWidget(this);
   auto* general = new QWidget;
   general->setObjectName("generalSettings");
+  auto* playback = new QWidget;
+  playback->setObjectName("playbackSettings");
   auto* history = new QWidget;
   history->setObjectName("historySettings");
   pages->addWidget(general);
+  pages->addWidget(playback);
   pages->addWidget(history);
   connect(tabs_, &QTabBar::currentChanged, pages, &QStackedWidget::setCurrentIndex);
   layout->addWidget(pages);
@@ -525,15 +529,33 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   if (!trayAvailable) hint(tr("The system tray is unavailable on this desktop."));
   root->addStretch();
 
-  root = new QVBoxLayout(history);
-  root->setContentsMargins(0, 0, 0, 0);
-  root->setSpacing(7);
   auto toggle = [&](const char* name, const QString& text) {
-    auto* box = new ScreenRecordCheckBox(text, history);
+    auto* box = new ScreenRecordCheckBox(text, root->parentWidget());
     box->setObjectName(name);
     root->addWidget(box);
     return box;
   };
+  root = new QVBoxLayout(playback);
+  root->setContentsMargins(0, 4, 0, 0);
+  root->setSpacing(9);
+  root->addWidget(label(tr("Playback"), "sectionTitle"));
+  autoPlay_ = toggle("autoPlay", tr("Play videos automatically when opened"));
+  hint(tr("The last video stays paused when you reopen the app."));
+  separator();
+  renderer_ = choiceRow(tr("Video renderer"),
+      {"rendererOpenGL", tr("OpenGL YUV"), tr("Render decoded frames with OpenGL")},
+      {"rendererNative", tr("VLC native"), tr("Use VLC's built-in video output")});
+  hint(tr("Try VLC native if the video is blank or playback is choppy."));
+  separator();
+  root->addWidget(label(tr("On-screen information"), "sectionTitle"));
+  showFps_ = toggle("showFps", tr("Show frame rate during OpenGL playback"));
+  showVideoInfo_ = toggle("showVideoInfo", tr("Show video information"));
+  hint(tr("Display the resolution, codec and bitrate in the upper right corner."));
+  root->addStretch();
+
+  root = new QVBoxLayout(history);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(7);
   enableHistory_ = toggle("enableHistory", tr("Record clipboard changes from all apps"));
   hint(tr("Only new copies are recorded, including while running in the tray. Pause before copying secrets."));
   grid = new QGridLayout;
@@ -625,7 +647,7 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
 }
 
 void AppSettingsDialog::showClipboardSettings() {
-  tabs_->setCurrentIndex(1);
+  tabs_->setCurrentIndex(2);
   enableHistory_->setFocus();
 }
 
@@ -666,6 +688,10 @@ AppSettings::Preferences AppSettingsDialog::editedValues() const {
   values.clipboard = {enableHistory_->isChecked(), persistent_->isChecked(), directPaste_->isChecked(),
                       deduplicate_->isChecked(), limit_->value(), imageMiB_->value(), days_->value()};
   values.closeToTray = closeToTray_->isChecked();
+  values.autoPlay = autoPlay_->isChecked();
+  values.nativeRenderer = renderer_->checkedId() == 1;
+  values.showFps = showFps_->isChecked();
+  values.showVideoInfo = showVideoInfo_->isChecked();
   values.language = static_cast<AppSettings::Language>(languages_->checkedId());
 #ifdef Q_OS_WIN
   values.ocrEngine = static_cast<Ocr::Engine>(ocrEngine_->currentData().toInt());
@@ -692,6 +718,10 @@ void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
   imageMiB_->setValue(history.imageMiB);
   days_->setValue(history.days);
   closeToTray_->setChecked(values.closeToTray);
+  autoPlay_->setChecked(values.autoPlay);
+  renderer_->button(int(values.nativeRenderer))->setChecked(true);
+  showFps_->setChecked(values.showFps);
+  showVideoInfo_->setChecked(values.showVideoInfo);
   updateRestartOption();
   check();
 }

@@ -36,4 +36,4 @@ cmake -S . -B build/package-macos -DBUILD_TESTING=ON
 cmake --build build/package-macos --target asterviewx_tests --parallel "$BUILD_JOBS"
 DYLD_LIBRARY_PATH="$app/Contents/Frameworks" VLC_PLUGIN_PATH="$app/Contents/PlugIns/vlc" \
   build/package-macos/asterviewx_tests saveSafely writeEncodedImage hardLinkProtection \
-    screenshotPixelsAndUndo screenshotAnnotations audioClockAndMix gifRoundTrip
+    screenshotPixelsAndUndo screenshotAnnotations audioClockAndMix gifRoundTrip timelinePixelMapping

@@ -33,6 +33,18 @@ void setMacSelectionLevel(WId windowId, bool screenshot) {
   view.window.level = screenshot ? NSStatusWindowLevel + 1 : NSModalPanelWindowLevel;
 }
 
+void prepareMacSelectionWindow(WId windowId, bool screenshot) {
+  if (QGuiApplication::platformName() != QStringLiteral("cocoa")) return;
+  NSWindow* window = reinterpret_cast<NSView*>(windowId).window;
+  // A nonactivating panel can receive keys without raising the player behind it.
+  if (screenshot)
+    window.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+  else
+    window.styleMask &= ~NSWindowStyleMaskNonactivatingPanel;
+  window.ignoresMouseEvents = NO;
+  setMacSelectionLevel(windowId, screenshot);
+}
+
 // The recording mask is visual only after capture begins. Keep it in a
 // separate native window from the toolbar and pass every click through to the
 // application underneath, with a dedicated selection mask and toolbar.

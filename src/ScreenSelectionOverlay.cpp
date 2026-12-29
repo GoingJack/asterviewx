@@ -34,6 +34,7 @@
 #endif
 
 #ifdef Q_OS_MACOS
+void prepareMacSelectionWindow(WId windowId, bool screenshot);
 void setMacSelectionLevel(WId windowId, bool screenshot);
 void setScreenRecordingOverlayClickThrough(WId windowId, bool enabled);
 #endif
@@ -260,8 +261,7 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
                                                                              : "00:00 / 30:00");
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
-  setMacSelectionLevel(winId(), false);
-  setScreenRecordingOverlayClickThrough(winId(), false);
+  prepareMacSelectionWindow(winId(), false);
 #endif
   QScreen* target = QGuiApplication::screenAt(QCursor::pos());
   if (!target) target = QGuiApplication::primaryScreen();
@@ -303,8 +303,7 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   durationLabel_->hide();
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
-  setMacSelectionLevel(winId(), true);
-  setScreenRecordingOverlayClickThrough(winId(), false);
+  prepareMacSelectionWindow(winId(), true);
 #endif
   if (!target) target = QGuiApplication::primaryScreen();
   if (!target) {
@@ -323,8 +322,11 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   }
   updateHover(QCursor::pos() - target->geometry().topLeft());
   show();
+#ifndef Q_OS_MACOS
+  // On Cocoa, raise() brings the whole application to the foreground.
   raise();
   activateWindow();
+#endif
   setFocus();
   update();
 }

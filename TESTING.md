@@ -183,6 +183,10 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 
 必须在测试进程继承的环境里设置 `ASTERVIEWX_TEST_MEDIA`。未设置时，依赖视频样本的测试会标记跳过。可在 `Testing/Temporary/LastTest.log` 查看逐项结果。常规 CTest 不会采集桌面或音频设备。设置 `ASTERVIEWX_TEST_UI` 为已有输出目录时可导出测试窗口的截图。
 
+### 视频进度条
+
+运行 `asterviewx_tests timelinePixelMapping timelineClickAlignment playbackTransitions`。第一项直接检查渲染出的圆心和目标毫秒值，覆盖短片、长视频、轨道两端和超宽窗口，无需媒体样本。后两项使用上面的合成视频，验证点击、拖动、跨小时跳转和播放中旧进度延迟返回。可设置 `QT_SCALE_FACTOR` 复测不同缩放比例。
+
 ### 剪贴板历史
 
 在 Windows 11 x64 上分别用 Qt 5.15.16 和 Qt 6.5.10 验证了中英文界面、两种布局及退出后恢复。两组 `clipboard` 各通过 10 项，`clipboard_integration` 各通过 4 项，统计包含初始化和清理。原生设置页在多个缩放比例下验证了两个标签的文字高度、等宽布局和切换行为。本机不允许创建独立窗口站，`clipboard_windows` 跳过。
@@ -212,17 +216,22 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 - Windows 交互测试 `digitShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1`，并确保 `Ctrl+Shift+4` 未被占用。在测试设置窗口中依次按住 Ctrl、Shift，再按 4。测试会保存并重新加载临时配置。切换到独立测试窗口后再按一次该组合，验证后台截图入口收到请求，在采集桌面之前取消。
 - Windows 交互测试 `globalShortcutDelivery` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并单独运行。待独立测试窗口出现后，依次按 `Ctrl+Shift+A`、`Ctrl+Shift+R`，等设置页自动关闭并开始合成录屏后再按一次 `Ctrl+Shift+R`。检查后台已进入截图流程、录屏设置可用、停止后 MP4 可解码。该测试不读取桌面或声音设备。
 - `recordingLayout` 检查用键盘切换 MP4 / GIF 以及设置面板的大小。
-- `menuAppearance` 检查右键菜单和两级子菜单的透明圆角、勾号尺寸及 Esc 逐层关闭。设置 `ASTERVIEWX_TEST_UI` 时会将三个菜单按实际位置导出为 `menu.png`。
+- `menuAppearance` 检查视频右键菜单和播放速度子菜单的透明圆角、勾号尺寸及 Esc 逐层关闭。设置 `ASTERVIEWX_TEST_UI` 时会将两个菜单按实际位置导出为 `menu.png`。
 - `recordingPreviewAfterStop` 用合成双路音频和 1394 × 952 的选区生成 MP4。停止后检查入库、122 × 84 缩略图的行跨度和末像素、自动播放首帧及原尺寸预览，无需读取麦克风或真实桌面。
 - `screenshotToolbarStacking` 通过鼠标命中测试验证选中马赛克、绘制、拖动工具栏、贴近屏幕边缘和全屏选区时仍能操作复制按钮。`captureToolbars` 检查窄屏布局和独立录屏控制条。
 - Windows 的 `screenshotAutoSelection` 启动独立的测试窗口，验证跨进程按钮识别、Tab 切换、单击选区、右键重选、手动拖动和像素裁剪。截图内容来自合成图像。
 - `screenshotSelection`、`screenshotEditing`、`screenshotMagnifier` 和 `screenshotOutput` 使用合成图像验证选区、标注、撤销重做、取色、另存及置顶贴图。测试不读取真实桌面内容，也不会写入系统剪贴板。另存文件写入测试临时目录。
 
-底部倍速按钮可单独验证。设置好 `ASTERVIEWX_TEST_MEDIA` 后，运行以下命令。测试使用合成视频，检查最小窗口布局、7 档菜单、右键同步、取消选择、暂停状态和设置恢复。播放中还会比较 `2×` 和 `0.5×` 的媒体进度与实际耗时。这项测试不采集桌面或音频设备。
+设置好 `ASTERVIEWX_TEST_MEDIA` 后，可使用合成视频验证播放功能，无需采集桌面或音频设备。
+
+- `playbackSettings` 检查旧版设置读取、恢复默认、取消及保存后重新打开。
+- `playerControls` 检查播放条布局、音量浮条、静音恢复、进度跳转、右键菜单和独立窗口的偏好同步。设置 `ASTERVIEWX_TEST_UI` 时会导出 `player-volume.png`。
+- `playbackTrackMenus` 检查未加载音轨时隐藏空菜单、播放中切换音轨和外挂字幕入口。
+- `playbackRateControl` 检查最小窗口布局、右键菜单的 7 档倍速、取消选择、暂停状态和设置恢复。播放中还会比较 `2×` 和 `0.5×` 的媒体进度与实际耗时。
 
 ```powershell
 $env:ASTERVIEWX_TEST_DESKTOP = '1'
-.\build-vs\Release\asterviewx_desktop_tests.exe playbackRateControl
+.\build-vs\Release\asterviewx_desktop_tests.exe playbackSettings playerControls playbackTrackMenus playbackRateControl
 Remove-Item Env:\ASTERVIEWX_TEST_DESKTOP
 ```
 

@@ -122,10 +122,10 @@ QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3
 #speechDialog QProgressBar::chunk { background: #8398ff; border-radius: 2px; }
 
 /* Playback */
-#controls {
-  background: #1e222e;
-  border: 1px solid #3c4354;
-  border-radius: 15px;
+#controls, QSlider#volumePopup {
+  background: rgba(17, 18, 25, 185);
+  border: none;
+  border-radius: 8px;
 }
 #controls QPushButton, #imageBar QToolButton {
   background: transparent;
@@ -134,34 +134,45 @@ QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3
   padding: 0;
   color: #f4f6fc;
 }
-#controls QPushButton:checked, #imageBar QToolButton:checked { background: #394879; }
-#controls QPushButton:hover, #imageBar QToolButton:hover { background: #353d50; }
-#controls QPushButton:pressed, #imageBar QToolButton:pressed { background: #465068; }
+#imageBar QToolButton:checked { background: #394879; }
+#imageBar QToolButton:hover { background: #353d50; }
+#imageBar QToolButton:pressed { background: #465068; }
+#controls QPushButton:hover { background: rgba(255,255,255,24); }
+#controls QPushButton:pressed { background: rgba(255,255,255,44); }
 #controls QPushButton:focus, #imageBar QToolButton:focus { border-color: #a8bbff; }
-#controls QPushButton#playToggle { border-radius: 19px; background: #5067e5; }
-#controls QPushButton#playToggle:hover { background: #6a7ffe; }
-#controls QPushButton#playToggle:pressed { background: #3d50bf; }
-#controls QPushButton#playbackRateButton { font-size: 14px; font-weight: 600; }
-#controls QLabel { color: #edf0fb; background: transparent; font-size: 14px; }
-#controls QSlider { padding: 0 7px; min-height: 26px; background: transparent; }
-#controls QSlider::groove:horizontal {
+#controls QLabel { color: #f7f7fa; background: transparent; font-size: 13px; }
+#controls QSlider { padding: 0 5px; min-height: 28px; background: transparent; }
+QSlider#volumePopup { padding: 10px 0; }
+#controls QSlider::groove:horizontal, QSlider#volumePopup::groove:vertical {
   border: none;
-  height: 4px;
   border-radius: 2px;
-  background: #505768;
+  background: rgba(255, 255, 255, 54);
 }
+#controls QSlider::groove:horizontal { height: 4px; }
+QSlider#volumePopup::groove:vertical { width: 4px; }
 #controls QSlider::sub-page:horizontal {
   border-radius: 2px;
-  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #7c90ff, stop:1 #6acaff);
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #8d98ff, stop:1 #586bec);
+}
+QSlider#volumePopup::add-page:vertical {
+  border-radius: 2px;
+  background: #6071f4;
 }
 #controls QSlider::handle:horizontal {
-  width: 12px;
-  margin: -4px 0;
-  border-radius: 6px;
-  background: #f8faff;
+  width: 10px;
+  margin: -3px 0;
+  border-radius: 5px;
+  background: #fafaff;
 }
-#controls QSlider::handle:horizontal:hover { background: #b7d9ff; }
-#controls QSlider::handle:horizontal:pressed { background: #91b2ff; }
+QSlider#volumePopup::handle:vertical {
+  height: 10px;
+  margin: 0 -3px;
+  border-radius: 5px;
+  background: #fafaff;
+}
+#controls QSlider::handle:horizontal:pressed, QSlider#volumePopup::handle:vertical:pressed {
+  background: #d9dfff;
+}
 #playerNotice, #videoInfo, #fpsCounter {
   background: rgba(23, 27, 39, 235);
   color: #f0f4ff;
@@ -435,6 +446,7 @@ QDialog#recordSetup, QDialog#appSettings { background: #1b1f2b; }
   border: 1px solid #36415a; border-radius: 7px;
 }
 #settingsTabs::tab:first { margin-right: 4px; }
+#settingsTabs::tab:middle { margin: 0 2px; }
 #settingsTabs::tab:last { margin-left: 4px; }
 #settingsTabs::tab:hover { color: white; background: #252d42; }
 #settingsTabs::tab:selected { background: #364b9d; border-color: #728aff; color: white; }
@@ -588,7 +600,7 @@ QDialog#clipboardHistory[quick="true"] { background: transparent; }
 #screenshotToolbar QPushButton:hover { background: #374158; }
 #screenshotToolbar QPushButton:checked { background: #384b85; border-color: #738ef4; }
 #screenshotToolbar QPushButton:pressed { background: #485a8f; }
-#screenshotToolbar QPushButton#captureAction { background: #485fdf; color: white; font-size: 14px; }
+#screenshotToolbar QPushButton#captureAction { background: #485fdf; }
 #screenshotToolbar QPushButton#captureAction:hover { background: #6075ee; }
 #screenshotToolbar QPushButton#screenshot-close:hover { background: #bc3e54; }
 #scrollCapturePanel {
@@ -610,7 +622,7 @@ QDialog#clipboardHistory[quick="true"] { background: transparent; }
 #scrollCapturePanel #scrollAuto { background: #333e59; }
 #scrollCapturePanel #scrollAuto:checked { background: #235b54; }
 #scrollCapturePanel QPushButton:hover, #scrollCapturePanel #scrollAuto:hover { background: #414f6d; }
-#scrollCapturePanel #scrollCopy { background: #485fdf; font-weight: 600; }
+#scrollCapturePanel #scrollCopy { background: #485fdf; }
 #scrollCapturePanel #scrollCopy:hover { background: #6075ee; }
 #scrollCapturePanel #scrollClose:hover { background: #bc3e54; }
 #scrollCapturePanel QPushButton:disabled { color: #8c99b5; }

@@ -28,6 +28,7 @@ extern "C" {
 #include <QRandomGenerator>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -48,6 +49,7 @@ extern "C" {
 #include <QFile>
 #include <QImageReader>
 #include <QSignalSpy>
+#include <QSignalBlocker>
 #include <QTemporaryDir>
 #include <QTest>
 #ifdef Q_OS_WIN
@@ -77,6 +79,23 @@ QByteArray readBytes(const QString& path) {
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) return {};
   return file.readAll();
+}
+
+// Read the light knob on the track's center line independently of the
+// slider's input mapping. Render in logical pixels even on Retina screens.
+int paintedKnobCenter(QSlider* slider) {
+  QImage image(slider->size(), QImage::Format_ARGB32_Premultiplied);
+  image.fill(Qt::transparent);
+  slider->render(&image);
+  int left = -1, right = -1;
+  for (int x = 0; x < image.width(); ++x) {
+    const auto pixel = image.pixelColor(x, image.height() / 2);
+    if (pixel.alpha() > 200 && pixel.red() > 200 && pixel.green() > 200) {
+      if (left < 0) left = x;
+      right = x;
+    }
+  }
+  return left < 0 ? -1 : (left + right + 1) / 2;
 }
 }  // namespace
 
@@ -596,6 +615,92 @@ class MediaTests final : public QObject {
     QVERIFY(window.currentVideoFrame().pixelColor(150, 90).red() > 200);
   }
 
+  void timelinePixelMapping() {
+    QWidget controls;
+    controls.setObjectName("controls");
+    PlayerSlider slider(Qt::Horizontal, &controls);
+    // These spans catch rounding at the last pixel of long videos and
+    // overflow on tracks wider than 4096 pixels. No decoder is required.
+    for (int width : {384, 4800}) {
+      slider.resize(width, 28);
+      slider.setRange(0, 100);
+      slider.setValue(0);
+      const int first = paintedKnobCenter(&slider);
+      slider.setValue(100);
+      const int last = paintedKnobCenter(&slider);
+      QVERIFY(first >= 0 && last > first);
+      for (int duration : {250, 524287, 7325000}) {
+        slider.setRange(0, duration);
+        for (int x : {0, first, first + 1, width / 3, last - 1, last, width - 1}) {
+          const int center = qBound(first, x, last);
+          slider.setValueAt(x);
+          QCOMPARE(paintedKnobCenter(&slider), center);
+          QCOMPARE(slider.value(), qRound(double(center - first) * duration / (last - first)));
+        }
+        slider.setValue(0);
+        QCOMPARE(paintedKnobCenter(&slider), first);
+      }
+    }
+  }
+
+  void timelineClickAlignment_data() {
+    QTest::addColumn<QString>("file");
+    QTest::addColumn<int>("duration");
+    QTest::newRow("seconds") << QStringLiteral("红色.mp4") << 20000;
+    QTest::newRow("hours") << QStringLiteral("long.mp4") << 7325000;
+  }
+
+  void timelineClickAlignment() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    QFETCH(QString, file);
+    QFETCH(int, duration);
+    MainWindow window;
+    window.setAttribute(Qt::WA_ShowWithoutActivating);
+    window.resize(1000, 562);
+    window.show();
+    window.openMediaFiles({fixtures_.absoluteFilePath(file)});
+    auto* slider = window.positionSlider_;
+    QTRY_VERIFY(window.canCaptureVideoFrame() && slider->maximum() == duration);
+    window.showControlsTemporarily();
+
+    // A correct timestamp alone cannot catch a shifted track after the
+    // elapsed label changes digits or crosses the one-hour mark.
+    const QRect track = slider->geometry();
+    for (int x : {20, track.width() * 2 / 3, track.width() / 3, track.width() - 21,
+                  track.width() / 2, track.width() / 2 + 1, 42}) {
+      const QPoint point(x, track.height() / 2);
+      window.updateTimelinePreview(x);
+      const auto preview = window.pendingTimelinePreviewTimeMs_;
+      QTest::mousePress(slider, Qt::LeftButton, {}, point);
+      QCOMPARE(slider->value(), preview);
+      QCOMPARE(paintedKnobCenter(slider), x);
+      QVERIFY(window.timeLabel_->text().startsWith(window.timelinePreviewTime_->text() + " / "));
+      QTest::mouseRelease(slider, Qt::LeftButton, {}, point);
+      QTRY_VERIFY(window.canCaptureVideoFrame());
+      window.layoutControls();
+      QCOMPARE(slider->geometry(), track);
+      QCOMPARE(paintedKnobCenter(slider), x);
+      QCOMPARE(slider->value(), preview);
+    }
+
+    // The last mouse move can be fractional on scaled displays, and the
+    // release can arrive at a new point without another move in between.
+    const QPointF drag(track.width() / 4 + 0.75, track.height() / 2);
+    QTest::mousePress(slider, Qt::LeftButton, {}, slider->rect().center());
+    QMouseEvent move(QEvent::MouseMove, drag, slider->mapToGlobal(drag.toPoint()),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(slider, &move);
+    QCOMPARE(paintedKnobCenter(slider), drag.toPoint().x());
+    QCOMPARE(window.pendingTimelinePreviewTimeMs_, slider->value());
+    const QPoint end(track.width() * 3 / 4, track.height() / 2);
+    QTest::mouseRelease(slider, Qt::LeftButton, {}, end);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QCOMPARE(window.pendingTimelinePreviewTimeMs_, slider->value());
+    QCOMPARE(paintedKnobCenter(slider), end.x());
+    QVERIFY(!window.engine_.isPlaying());
+  }
+
   void playbackTransitions() {
     if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
       QSKIP("Run tests/make_media.py for fixtures");
@@ -615,6 +720,24 @@ class MediaTests final : public QObject {
     QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 5000);
     // The initial seek must take effect before VLC displays the movie.
     QVERIFY2(window.engine_.time() >= 9500, qPrintable(QString::number(window.engine_.time())));
+    auto* slider = window.positionSlider_;
+    const QPoint point(slider->width() / 3, slider->height() / 2);
+    {
+      // Delay the decoder's response and deliver an old progress report from
+      // a nearby position. The pointer owns the timeline until the seek lands.
+      const QSignalBlocker block(&window.engine_);
+      QTest::mousePress(slider, Qt::LeftButton, {}, point);
+      const int target = slider->value();
+      window.updatePosition(target - 250, slider->maximum(), 0);
+      QCOMPARE(slider->value(), target);
+      QTest::mouseRelease(slider, Qt::LeftButton, {}, point);
+      window.updatePosition(target - 250, slider->maximum(), 0);
+      QCOMPARE(slider->value(), target);
+      QCOMPARE(paintedKnobCenter(slider), point.x());
+      window.updatePosition(target, slider->maximum(), 0);
+      QCOMPARE(window.pendingVlcSeekTimeMs_, -1);
+    }
+    QVERIFY(window.engine_.isPlaying());
     for (int position : {2000, 13500, 4000, 7000}) {
       window.beginSeek();
       window.positionSlider_->setValue(position);
