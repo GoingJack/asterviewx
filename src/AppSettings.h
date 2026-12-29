@@ -2,6 +2,7 @@
 
 #include "ClipboardOptions.h"
 #include "OcrEngine.h"
+#include "ScreenshotSize.h"
 
 #include <QHash>
 #include <QKeySequence>
@@ -24,6 +25,7 @@ class AppSettings final : public QObject {
 
   struct Preferences {
     QKeySequence screenshot{QStringLiteral("Ctrl+Shift+A")};
+    ScreenshotUnit screenshotUnit = ScreenshotUnit::Points;
     QKeySequence recording{QStringLiteral("Ctrl+Shift+R")};
     bool closeToTray = true;
     Language language = Language::System;

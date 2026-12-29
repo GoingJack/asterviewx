@@ -278,7 +278,8 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
   updateSelection(selection_);
 }
 
-void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source, bool detectRegions) {
+void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& source, bool detectRegions,
+                                             ScreenshotUnit unit) {
   resetScrolling();
   mode_ = Mode::Screenshot;
   delete picker_;
@@ -310,6 +311,8 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   targetScreen_ = target;
   setGeometry(target->geometry());
   editor_.reset(source, target->geometry().size());
+  sizeFormat_ = {unit, {qreal(source.width()) / target->size().width(),
+                        qreal(source.height()) / target->size().height()}};
   updateSelection({});
   if (detectRegions) {
     picker_ = new ScreenshotPicker(target, source.size(), this);
@@ -636,10 +639,9 @@ void ScreenSelectionOverlay::refreshCandidate() {
   if (hoverRect_.isEmpty()) {
     sizeLabel_->hide();
   } else {
-    const auto pixels = picker_->pixelRect();
+    const auto size = sizeFormat_.label(picker_->pixelRect().size(), hoverRect_.size());
     const auto kind = picker_->isControl() ? tr("Control") : tr("Window");
-    sizeLabel_->setText(tr("%1 · %2 × %3 · Click to select · Tab to switch")
-                            .arg(kind).arg(pixels.width()).arg(pixels.height()));
+    sizeLabel_->setText(tr("%1 · %2 · Click to select · Tab to switch").arg(kind, size));
     sizeLabel_->adjustSize();
     const int above = hoverRect_.top() - sizeLabel_->height() - 7;
     int y = above >= 4 ? above : hoverRect_.bottom() + 8;
@@ -940,9 +942,12 @@ void ScreenSelectionOverlay::updateSelection(const QRect& rect, const QRect& exa
   }
   if (!selection_.isNull()) {
     loupe_->hide();
-    const QSize size = !exactPixels.isEmpty() ? exactPixels.size() :
-        (mode_ == Mode::Screenshot ? editor_.pixelRect(selection_).size() : selection_.size());
-    sizeLabel_->setText(QString("%1 × %2").arg(size.width()).arg(size.height()));
+    if (mode_ == Mode::Screenshot) {
+      const auto pixels = exactPixels.isEmpty() ? editor_.pixelRect(selection_) : exactPixels;
+      sizeLabel_->setText(sizeFormat_.label(pixels.size(), selection_.size()));
+    } else {
+      sizeLabel_->setText(QString("%1 × %2").arg(selection_.width()).arg(selection_.height()));
+    }
     sizeLabel_->adjustSize();
     sizeLabel_->move(qMin(selection_.left(), qMax(0, width() - sizeLabel_->width() - 4)),
                      qMax(8, selection_.top() - sizeLabel_->height() - 8));

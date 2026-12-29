@@ -56,7 +56,8 @@ class ScrollPreview final : public QPushButton {
   bool lost_ = false;
 };
 
-ScrollCapturePanel::ScrollCapturePanel(QWidget* parent) : QWidget(parent) {
+ScrollCapturePanel::ScrollCapturePanel(QWidget* parent, ScreenshotSizeFormat sizeFormat)
+    : QWidget(parent), sizeFormat_(sizeFormat) {
   setObjectName("scrollCapturePanel");
   setAttribute(Qt::WA_StyledBackground);
   setAttribute(Qt::WA_NoMousePropagation);
@@ -291,7 +292,11 @@ void ScrollCapturePanel::refresh() {
   const auto progress = capture_->progress();
   if (progress.size.isEmpty()) return;
   preview_->present(progress, initialHeight_);
-  dimensions_->setText(QString("%1 × %2").arg(progress.size.width()).arg(progress.size.height()));
+  auto size = sizeFormat_.label(progress.size);
+  dimensions_->setToolTip(size);
+  if (dimensions_->fontMetrics().horizontalAdvance(size) > dimensions_->width())
+    size.remove(' ');
+  dimensions_->setText(size);
   using State = ScrollCapture::State;
   if (progress.state == State::Starting) return;
   const bool tracking = progress.state == State::Tracking;

@@ -96,6 +96,8 @@ AppSettings::AppSettings(QWidget* window)
         QKeySequence::PortableText);
   };
   load("screenshot/key", saved.screenshot);
+  if (settings.value("screenshot/sizeUnit").toString() == "px")
+    saved.screenshotUnit = ScreenshotUnit::Pixels;
   load("screenRecord/key", saved.recording);
   load("clipboard/key", saved.clipboardKey);
   saved.clipboardPopup = settings.value("clipboard/popup", false).toBool();
@@ -203,6 +205,8 @@ QString AppSettings::configure(Preferences values, Mode mode) {
   if (mode == Mode::Save) {
     QSettings settings;
     settings.setValue("screenshot/key", values.screenshot.toString(QKeySequence::PortableText));
+    const auto unit = values.screenshotUnit == ScreenshotUnit::Pixels ? "px" : "pt";
+    settings.setValue("screenshot/sizeUnit", QString::fromLatin1(unit));
     settings.setValue("screenRecord/key", values.recording.toString(QKeySequence::PortableText));
     settings.setValue("clipboard/key", values.clipboardKey.toString(QKeySequence::PortableText));
     settings.setValue("clipboard/popup", values.clipboardPopup);

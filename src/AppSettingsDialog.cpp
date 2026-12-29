@@ -374,6 +374,36 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
     root->addWidget(rule);
   };
 
+  struct Choice {
+    const char* name;
+    QString text;
+    QString hint;
+  };
+  auto choiceRow = [&](const QString& title, const Choice& first, const Choice& second) {
+    auto* row = new QHBoxLayout;
+    row->addWidget(label(title, "sectionTitle"));
+    row->addStretch();
+    auto* frame = new QFrame(root->parentWidget());
+    frame->setProperty("segments", true);
+    auto* segments = new QHBoxLayout(frame);
+    segments->setContentsMargins(4, 4, 4, 4);
+    segments->setSpacing(4);
+    auto* group = new QButtonGroup(frame);
+    for (const auto& choice : {first, second}) {
+      auto* button = new QPushButton(choice.text, frame);
+      button->setObjectName(choice.name);
+      button->setCheckable(true);
+      group->addButton(button, group->buttons().size());
+      button->setAutoDefault(false);
+      button->setCursor(Qt::PointingHandCursor);
+      button->setToolTip(choice.hint);
+      segments->addWidget(button, 1);
+    }
+    row->addWidget(frame);
+    root->addLayout(row);
+    return group;
+  };
+
   root->addWidget(label(tr("Language"), "sectionTitle"));
   auto* choices = new QFrame(this);
   choices->setObjectName("languageChoices");
@@ -476,6 +506,10 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   root->addLayout(grid);
   hint(tr("Use the recording shortcut to open setup or stop and save."));
   separator();
+  screenshotUnits_ = choiceRow(tr("Screenshot size unit"),
+      {"screenshotUnitPt", tr("Points (pt)"), tr("Show the selection size on screen")},
+      {"screenshotUnitPx", tr("Pixels (px)"), tr("Show the exported image size")});
+  separator();
   auto* trayRow = new QHBoxLayout;
 #ifdef Q_OS_MACOS
   trayRow->addWidget(label(tr("Menu bar"), "sectionTitle"));
@@ -507,29 +541,9 @@ AppSettingsDialog::AppSettingsDialog(AppSettings* settings, bool trayAvailable, 
   grid->setColumnStretch(2, 1);
   row(0, tr("Global shortcut"), "clipboard", "clipboard", clipboardKey_);
   root->addLayout(grid);
-  auto* appearance = new QHBoxLayout;
-  appearance->addWidget(label(tr("Display style"), "sectionTitle"));
-  appearance->addStretch();
-  auto* styles = new QFrame(history);
-  styles->setProperty("segments", true);
-  auto* segments = new QHBoxLayout(styles);
-  segments->setContentsMargins(4, 4, 4, 4);
-  segments->setSpacing(4);
-  clipboardStyles_ = new QButtonGroup(this);
-  auto styleButton = [&](bool popup, const QString& text, const QString& hint) {
-    auto* button = new QPushButton(text, styles);
-    button->setObjectName(popup ? "clipboardPopup" : "clipboardClassic");
-    button->setCheckable(true);
-    clipboardStyles_->addButton(button, int(popup));
-    button->setAutoDefault(false);
-    button->setCursor(Qt::PointingHandCursor);
-    button->setToolTip(hint);
-    segments->addWidget(button, 1);
-  };
-  styleButton(false, tr("Classic window"), tr("Split view or compact list with preview"));
-  styleButton(true, tr("Quick popup"), tr("Search near the pointer and click once to copy"));
-  appearance->addWidget(styles);
-  root->addLayout(appearance);
+  clipboardStyles_ = choiceRow(tr("Display style"),
+      {"clipboardClassic", tr("Classic window"), tr("Split view or compact list with preview")},
+      {"clipboardPopup", tr("Quick popup"), tr("Search near the pointer and click once to copy")});
   separator();
   deduplicate_ = toggle("clipboardDeduplicate", tr("Move duplicates to the top"));
   directPaste_ = toggle("clipboardDirectPaste", tr("Show Paste for the previous window"));
@@ -645,6 +659,7 @@ void AppSettingsDialog::captureRegisteredKey(const QKeySequence& key) {
 AppSettings::Preferences AppSettingsDialog::editedValues() const {
   auto values = settings_->values();
   values.screenshot = screenshot_->sequence();
+  values.screenshotUnit = static_cast<ScreenshotUnit>(screenshotUnits_->checkedId());
   values.recording = recording_->sequence();
   values.clipboardKey = clipboardKey_->sequence();
   values.clipboardPopup = clipboardStyles_->checkedId() == 1;
@@ -664,6 +679,7 @@ void AppSettingsDialog::fill(const AppSettings::Preferences& values) {
   ocrEngine_->setCurrentIndex(ocrEngine_->findData(int(values.ocrEngine)));
 #endif
   screenshot_->setSequence(values.screenshot);
+  screenshotUnits_->button(int(values.screenshotUnit))->setChecked(true);
   recording_->setSequence(values.recording);
   clipboardKey_->setSequence(values.clipboardKey);
   clipboardStyles_->button(int(values.clipboardPopup))->setChecked(true);

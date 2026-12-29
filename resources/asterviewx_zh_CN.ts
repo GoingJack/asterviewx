@@ -97,11 +97,11 @@
   <message><source>Select a larger area for scrolling (at least %1 × %2 pixels).</source><translation>请扩大选区，长截图至少需要 %1 × %2 像素。</translation></message>
   <message><source>Select a smaller area for scrolling.</source><translation>选区过大，请缩小长截图范围。</translation></message>
   <message><source>Leave space above or below the selection for the controls.</source><translation>请在选区上方或下方留出工具栏的位置。</translation></message>
-  <message><source>%1 × %2   ·   Scroll to review   ·   Drag to crop   ·   Ctrl+A for all</source><translation>%1 × %2   ·   滚动查看   ·   拖动裁剪   ·   Ctrl+A 选取全图</translation></message>
-  <message><source>Partial capture. Check before saving.   ·   %1 × %2   ·   Enter to save and copy</source><translation>仅保留已拼接的部分，请检查   ·   %1 × %2   ·   回车保存并复制</translation></message>
+  <message><source>%1   ·   Scroll to review   ·   Drag to crop   ·   Ctrl+A for all</source><translation>%1   ·   滚动查看   ·   拖动裁剪   ·   Ctrl+A 选取全图</translation></message>
+  <message><source>Partial capture. Check before saving.   ·   %1   ·   Enter to save and copy</source><translation>仅保留已拼接的部分，请检查   ·   %1   ·   回车保存并复制</translation></message>
   <message><source>Window</source><translation>窗口</translation></message>
   <message><source>Control</source><translation>控件</translation></message>
-  <message><source>%1 · %2 × %3 · Click to select · Tab to switch</source><translation>%1 · %2 × %3 · 单击选中 · Tab 切换</translation></message>
+  <message><source>%1 · %2 · Click to select · Tab to switch</source><translation>%1 · %2 · 单击选中 · Tab 切换</translation></message>
   <message><source>Type here</source><translation>输入文字</translation></message>
   <message><source>Click to select · Drag for custom area · Tab for windows · C to copy color</source><translation>单击选中 · 拖动框选 · Tab 切换窗口与控件 · C 复制色值</translation></message>
   <message><source>Drag to select a recording area · Esc to cancel</source><translation>拖动选择录屏区域，按 Esc 取消</translation></message>
@@ -507,6 +507,11 @@ The complete file is at %2</source><translation>无法保存录屏。%1
   <message><source>Uses local Tesseract if Windows OCR fails or lacks the selected language.</source><translation>Windows 识别失败或缺少所选语言时，自动切换到本地 Tesseract。</translation></message>
   <message><source>Uses only the OCR languages installed in Windows.</source><translation>仅使用 Windows 已安装的 OCR 语言包，不自动切换引擎。</translation></message>
   <message><source>Uses only the local models in the ocr folder.</source><translation>仅使用程序 ocr 文件夹内的本地模型，无需 Windows OCR 组件。</translation></message>
+  <message><source>Screenshot size unit</source><translation>截图选区尺寸单位</translation></message>
+  <message><source>Points (pt)</source><translation>逻辑点 (pt)</translation></message>
+  <message><source>Pixels (px)</source><translation>像素 (px)</translation></message>
+  <message><source>Show the selection size on screen</source><translation>显示选区在屏幕上的逻辑尺寸</translation></message>
+  <message><source>Show the exported image size</source><translation>显示导出图片的实际像素尺寸</translation></message>
   <message><source>Global shortcuts</source><translation>全局快捷键</translation></message>
   <message><source>Click a field to set a shortcut or use the keyboard icon.</source><translation>点击输入框录入快捷键，也可以点右侧键盘图标选键。</translation></message>
   <message><source>Screenshot</source><translation>截图</translation></message>

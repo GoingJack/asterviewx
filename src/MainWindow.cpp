@@ -1943,7 +1943,8 @@ void MainWindow::takeScreenShot() {
       return;
     }
     createScreenSelectionOverlay();
-    screenSelectionOverlay_->beginScreenshot(screen, source.toImage());
+    screenSelectionOverlay_->beginScreenshot(screen, source.toImage(), true,
+                                              settings_->values().screenshotUnit);
   });
 }
 

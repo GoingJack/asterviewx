@@ -310,7 +310,7 @@ class ScrollTests final : public QObject {
     QSignalSpy pinned(&overlay, &ScreenSelectionOverlay::screenshotPinRequested);
     QSignalSpy ocr(&overlay, &ScreenSelectionOverlay::screenshotOcrRequested);
     const auto page = document(501, 1265);
-    overlay.beginScreenshot(screen, page, false);
+    overlay.beginScreenshot(screen, page, false, ScreenshotUnit::Pixels);
     overlay.updateSelection({20, 35, 250, 210}, {0, 0, 501, 425});
     QList<QImage> frames;
     for (int y = 0; y <= 840; y += 168) frames << page.copy(0, y, 501, 425);
@@ -319,7 +319,7 @@ class ScrollTests final : public QObject {
     QVERIFY(!overlay.mask().contains(overlay.selection_.center()));
     const auto* size = overlay.scrollPanel_->findChild<QLabel*>("scrollSize");
     QVERIFY(size);
-    QTRY_COMPARE_WITH_TIMEOUT(size->text(), QString("501 × 1265"), 2500);
+    QTRY_COMPARE_WITH_TIMEOUT(size->text(), QString("501 × 1265 px"), 2500);
     QTest::keyClick(&overlay, Qt::Key(key), Qt::KeyboardModifiers(modifiers));
     QTRY_COMPARE_WITH_TIMEOUT(copied.size() + saved.size() + pinned.size() + ocr.size(), 1, 2500);
     const auto& signal = key == Qt::Key_S   ? saved
@@ -338,8 +338,11 @@ class ScrollTests final : public QObject {
     ScreenSelectionOverlay overlay;
     QSignalSpy copied(&overlay, &ScreenSelectionOverlay::screenshotRequested);
     const auto page = document(600, 3200);
-    overlay.beginScreenshot(screen, page, false);
-    overlay.updateSelection({20, 30, 300, 220}, {0, 0, 600, 440});
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(Qt::black);
+    QPainter(&surface).drawImage(40, 60, page);
+    overlay.beginScreenshot(screen, surface, false);
+    overlay.updateSelection({20, 30, 300, 220});
     const auto* start = overlay.findChild<QPushButton*>("shot-scroll");
     QVERIFY(start && start->isVisible() && !start->icon().isNull());
     QList<QImage> frames;
@@ -348,13 +351,14 @@ class ScrollTests final : public QObject {
     auto* panel = overlay.scrollPanel_;
     QVERIFY(panel);
     QTRY_COMPARE_WITH_TIMEOUT(panel->findChild<QLabel*>("scrollSize")->text(),
-                              QString("600 × 3200"), 3000);
+                              QString("300 × 1600 pt"), 3000);
     example(panel, "scroll-panel");
     panel->findChild<QPushButton*>("scrollEdit")->click();
     QTRY_VERIFY_WITH_TIMEOUT(overlay.isLongScreenshot(), 2500);
     QVERIFY(!start->isVisible());
     QCOMPARE(copied.count(), 0);
     QCOMPARE(overlay.reviewSize_, QSize(300, 1600));
+    QVERIFY(overlay.sizeLabel_->text().startsWith("300 × 1600 pt"));
     auto* bar = overlay.reviewScroll_;
     QVERIFY(bar->isVisible());
     bar->setValue(550);
@@ -403,7 +407,7 @@ class ScrollTests final : public QObject {
       panel.start(std::make_unique<Frames>(QList<QImage>{page.copy(0, 240, region.width(), 470)}),
                   page.copy(0, 0, region.width(), 470));
       QTRY_COMPARE_WITH_TIMEOUT(panel.findChild<QLabel*>("scrollSize")->text(),
-                                QString("%1 × 710").arg(region.width()), 2000);
+                                QString("%1 × 710 pt").arg(region.width()), 2000);
       QCoreApplication::processEvents();
       QVERIFY(!region.intersects(panel.geometry()));
       QVERIFY(canvas.rect().contains(panel.geometry()));
@@ -424,6 +428,20 @@ class ScrollTests final : public QObject {
       if (width == 1280) example(&panel, "scroll-dock");
       if (width == 400) example(&panel, "scroll-small");
     }
+  }
+
+  void scaledReviewSize() {
+    auto* screen = QGuiApplication::primaryScreen();
+    ScreenSelectionOverlay overlay;
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(Qt::black);
+    overlay.beginScreenshot(screen, surface, false);
+    overlay.updateSelection(overlay.rect());
+    const auto page = document(surface.width(), 1801);
+    overlay.reviewScroll(page, ScreenshotOutput::Edit, false);
+    QVERIFY(overlay.reviewSize_.width() < screen->size().width());
+    const auto expected = QString("%1 × 900.5 pt").arg(screen->size().width());
+    QVERIFY(overlay.sizeLabel_->text().startsWith(expected));
   }
 
   void cropAcrossScreens() {

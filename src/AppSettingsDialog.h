@@ -40,6 +40,7 @@ class AppSettingsDialog final : public QDialog {
 
   AppSettings* settings_;
   ShortcutEdit* screenshot_ = nullptr;
+  QButtonGroup* screenshotUnits_;
   ShortcutEdit* recording_ = nullptr;
   QTabBar* tabs_;
   ShortcutEdit* clipboardKey_ = nullptr;

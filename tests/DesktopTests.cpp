@@ -1930,10 +1930,13 @@ class DesktopTests final : public QObject {
     QTest::mouseMove(overlay.windowHandle(), overlap);
     const QRect front = overlay.hoverRect_;
     QVERIFY(matchesFrame(front, expectedFront));
+    const auto dimensions = QString("%1 × %2 pt").arg(front.width()).arg(front.height());
+    QVERIFY(overlay.sizeLabel_->text().contains(dimensions));
     QVERIFY(picker->windowOnly());
     QVERIFY(!overlay.screenshotTools_->isVisible());
     QTest::mouseClick(&overlay, Qt::LeftButton, {}, overlap);
     QCOMPARE(overlay.selection(), front);
+    QCOMPARE(overlay.sizeLabel_->text(), dimensions);
     QCOMPARE(overlay.selectionPixels_, QRect(front.topLeft() * 2, front.size() * 2));
     QVERIFY(overlay.screenshotTools_->isVisible());
     QTest::mouseClick(&overlay, Qt::RightButton, {}, overlap);
@@ -2131,11 +2134,11 @@ class DesktopTests final : public QObject {
     reference.reset(surface, logical.size());
     const QRect crop = reference.pixelRect(area).translated(-pixels);
     const auto dimensions = [&](int offset) {
-      return QString("%1 × %2").arg(crop.width()).arg(crop.height() + offset);
+      return QString("%1 × %2 px").arg(crop.width()).arg(crop.height() + offset);
     };
     ScreenSelectionOverlay overlay;
     QSignalSpy saved(&overlay, &ScreenSelectionOverlay::screenshotRequested);
-    overlay.beginScreenshot(screen, surface, false);
+    overlay.beginScreenshot(screen, surface, false, ScreenshotUnit::Pixels);
     QVERIFY(QTest::qWaitForWindowExposed(&overlay));
     drag(&overlay, area.topLeft(), area.bottomRight());
     QElapsedTimer timer;
@@ -2179,6 +2182,52 @@ class DesktopTests final : public QObject {
     qInfo() << "Native completion in ms" << timer.elapsed() << image.size();
     QCOMPARE(image, card.page.copy(crop.adjusted(0, 0, 0, card.offset)));
     QTest::keyClick(&overlay, Qt::Key_Escape);
+  }
+
+  void screenshotSizeUnits() {
+    QWidget owner;
+    AppSettings settings(&owner);
+    QCOMPARE(settings.values().screenshotUnit, ScreenshotUnit::Points);
+    AppSettingsDialog dialog(&settings, true);
+    auto* pt = dialog.findChild<QPushButton*>("screenshotUnitPt");
+    auto* px = dialog.findChild<QPushButton*>("screenshotUnitPx");
+    QVERIFY(pt && px && pt->isChecked() && !px->isChecked());
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    ScreenSelectionOverlay overlay;
+    QSignalSpy saved(&overlay, &ScreenSelectionOverlay::screenshotRequested);
+    overlay.beginScreenshot(screen, surface, false);
+    drag(&overlay, {30, 50}, {329, 249});
+    QCOMPARE(overlay.sizeLabel_->text(), QString("300 × 200 pt"));
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(saved.count(), 1);
+    QCOMPARE(saved.first().first().value<QImage>().size(), QSize(600, 400));
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+
+    px->click();
+    dialog.findChild<QPushButton*>("confirm")->click();
+    QCOMPARE(settings.values().screenshotUnit, ScreenshotUnit::Pixels);
+    QWidget other;
+    AppSettings restored(&other);
+    QCOMPARE(restored.values().screenshotUnit, ScreenshotUnit::Pixels);
+    overlay.beginScreenshot(screen, surface, false, restored.values().screenshotUnit);
+    drag(&overlay, {30, 50}, {329, 249});
+    QCOMPARE(overlay.sizeLabel_->text(), QString("600 × 400 px"));
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QCOMPARE(saved.count(), 2);
+    QCOMPARE(saved.last().first().value<QImage>(), saved.first().first().value<QImage>());
+    overlay.updateSelection({30, 50, 300, 200}, {60, 100, 599, 399});
+    QCOMPARE(overlay.sizeLabel_->text(), QString("599 × 399 px"));
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+
+    AppSettingsDialog reset(&restored, true);
+    QVERIFY(reset.findChild<QPushButton*>("screenshotUnitPx")->isChecked());
+    reset.findChild<QPushButton*>("resetSettings")->click();
+    QVERIFY(reset.findChild<QPushButton*>("screenshotUnitPt")->isChecked());
+    reset.reject();
+    QCOMPARE(restored.values().screenshotUnit, ScreenshotUnit::Pixels);
   }
 
   void screenshotToolbarDuringSelection() {

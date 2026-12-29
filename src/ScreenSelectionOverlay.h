@@ -2,6 +2,7 @@
 
 #include "ScreenRecordOptions.h"
 #include "ScreenshotEditor.h"
+#include "ScreenshotSize.h"
 
 #include <QElapsedTimer>
 #include <QPointer>
@@ -30,7 +31,8 @@ class ScreenSelectionOverlay final : public QWidget {
   explicit ScreenSelectionOverlay(QWidget* parent = nullptr);
   ~ScreenSelectionOverlay() override;
   void begin(const ScreenRecordOptions& options);
-  void beginScreenshot(QScreen* screen, const QImage& source, bool detectRegions = true);
+  void beginScreenshot(QScreen* screen, const QImage& source, bool detectRegions = true,
+                       ScreenshotUnit unit = ScreenshotUnit::Points);
   bool isLongScreenshot() const { return reviewScroll_ != nullptr; }
   void setPaused(bool paused);
   WId toolbarId() const { return toolbarWindow_->winId(); }
@@ -117,6 +119,7 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenRecordOptions options_;
   Mode mode_ = Mode::Recording;
   ScreenshotEditor editor_;
+  ScreenshotSizeFormat sizeFormat_;
   ScreenshotEditor::Stroke stroke_;
   ScreenshotToolbar* screenshotTools_ = nullptr;
 #ifdef Q_OS_MACOS

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ScreenshotEditor.h"
+#include "ScreenshotSize.h"
 #include "ScrollCapture.h"
 #include "ScrollWheel.h"
 
@@ -19,7 +20,7 @@ class ScrollPreview;
 class ScrollCapturePanel final : public QWidget {
   Q_OBJECT
  public:
-  explicit ScrollCapturePanel(QWidget* parent);
+  explicit ScrollCapturePanel(QWidget* parent, ScreenshotSizeFormat sizeFormat = {});
   ~ScrollCapturePanel() override;
   bool place(QRect selection, bool canOverlap);
   void start(std::unique_ptr<ScreenCaptureSource> source, QImage first);
@@ -39,6 +40,7 @@ class ScrollCapturePanel final : public QWidget {
   void stepAutoScroll(const ScrollCapture::Progress& progress);
 
   QRect globalArea_;
+  ScreenshotSizeFormat sizeFormat_;
   ScrollPreview* preview_;
   QLabel* title_;
   QLabel* dimensions_;

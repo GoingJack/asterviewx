@@ -86,7 +86,7 @@ void ScreenSelectionOverlay::startScrolling() {
 
 void ScreenSelectionOverlay::beginScrolling(std::unique_ptr<ScreenCaptureSource> source,
                                             bool canOverlap) {
-  auto* panel = new ScrollCapturePanel(this);
+  auto* panel = new ScrollCapturePanel(this, sizeFormat_);
   if (!panel->place(selection_, canOverlap)) {
     delete panel;
     QToolTip::showText(screenshotTools_->mapToGlobal(QPoint(8, -28)),
@@ -220,11 +220,11 @@ void ScreenSelectionOverlay::layoutReview() {
   reviewScroll_->setSingleStep(48);
   reviewScroll_->setVisible(reviewScroll_->maximum() > 0);
   if (selection_.isEmpty()) return;
-  const QSize pixels = editor_.pixelRect(selection_).size();
+  const auto size = sizeFormat_.label(editor_.pixelRect(selection_).size());
   const auto text = reviewIncomplete_
-      ? tr("Partial capture. Check before saving.   ·   %1 × %2   ·   Enter to save and copy")
-      : tr("%1 × %2   ·   Scroll to review   ·   Drag to crop   ·   Ctrl+A for all");
-  const QString hint = text.arg(pixels.width()).arg(pixels.height());
+      ? tr("Partial capture. Check before saving.   ·   %1   ·   Enter to save and copy")
+      : tr("%1   ·   Scroll to review   ·   Drag to crop   ·   Ctrl+A for all");
+  const QString hint = text.arg(size);
   sizeLabel_->setToolTip(hint);
   sizeLabel_->setText(sizeLabel_->fontMetrics().elidedText(hint, Qt::ElideRight, width() - 44));
   sizeLabel_->adjustSize();
