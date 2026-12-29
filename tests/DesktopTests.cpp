@@ -1801,6 +1801,70 @@ class DesktopTests final : public QObject {
     QVERIFY(last->presentationUs > 600000 && last->presentationUs < 1100000);
   }
 
+#ifdef Q_OS_MACOS
+  void screenshotAutoSelection() {
+    if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    const QPoint origin = screen->geometry().topLeft();
+    QWidget first(nullptr, Qt::FramelessWindowHint);
+    QWidget second(nullptr, Qt::FramelessWindowHint);
+    first.setGeometry(QRect(80, 90, 360, 270).translated(origin));
+    second.setGeometry(QRect(210, 160, 290, 220).translated(origin));
+    first.show();
+    first.raise();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    second.show();
+    second.raise();
+    second.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&second));
+
+    // A transparent HUD covering the screen must not win every hit test.
+    QWidget hud(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+    hud.setAttribute(Qt::WA_TranslucentBackground);
+    hud.setAttribute(Qt::WA_ShowWithoutActivating);
+    hud.setGeometry(screen->geometry());
+    hud.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&hud));
+
+    QImage surface(screen->size() * 2, QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    ScreenSelectionOverlay overlay;
+    overlay.beginScreenshot(screen, surface);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    auto* picker = overlay.findChild<ScreenshotPicker*>();
+    QVERIFY(picker);
+    // WindowServer can include a one-point border outside Qt's frame.
+    const auto matchesFrame = [](QRect actual, QRect frame) {
+      return actual.contains(frame.adjusted(1, 1, -1, -1)) &&
+             frame.adjusted(-1, -1, 1, 1).contains(actual);
+    };
+    const QRect back = first.frameGeometry().translated(-origin);
+    const QRect expectedFront = second.frameGeometry().translated(-origin);
+    const QPoint overlap = back.intersected(expectedFront).center();
+    QTest::mouseMove(overlay.windowHandle(), back.topLeft() + QPoint(20, 20));
+    QVERIFY(matchesFrame(overlay.hoverRect_, back));
+    QTest::mouseMove(overlay.windowHandle(), overlap);
+    const QRect front = overlay.hoverRect_;
+    QVERIFY(matchesFrame(front, expectedFront));
+    QVERIFY(picker->windowOnly());
+    QVERIFY(!overlay.screenshotTools_->isVisible());
+    QTest::mouseClick(&overlay, Qt::LeftButton, {}, overlap);
+    QCOMPARE(overlay.selection(), front);
+    QCOMPARE(overlay.selectionPixels_, QRect(front.topLeft() * 2, front.size() * 2));
+    QVERIFY(overlay.screenshotTools_->isVisible());
+    QTest::mouseClick(&overlay, Qt::RightButton, {}, overlap);
+    QCOMPARE(overlay.hoverRect_, front);
+    QVERIFY(!overlay.screenshotTools_->isVisible());
+    QTest::keyClick(&overlay, Qt::Key_Tab);
+    QVERIFY(!picker->windowOnly());
+    QTest::keyClick(&overlay, Qt::Key_Tab);
+    QVERIFY(picker->windowOnly());
+    drag(&overlay, overlap, overlap + QPoint(35, 25));
+    QCOMPARE(overlay.selection(), QRect(overlap, QSize(36, 26)));
+  }
+#endif
+
 #ifdef Q_OS_WIN
   void screenshotAutoSelection() {
     auto* screen = QGuiApplication::primaryScreen();
