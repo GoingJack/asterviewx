@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ScreenCaptureSource.h"
+#include "capture/source/ScreenCaptureSource.h"
 
 #include <QThread>
 

@@ -1,6 +1,5 @@
 #include "Query.h"
 
-#include <QDir>
 #include <QFile>
 
 #include <algorithm>

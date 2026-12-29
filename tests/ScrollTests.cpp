@@ -1,11 +1,11 @@
-#include "AppStartup.h"
-#include "ScreenCaptureSource.h"
-#include "ScreenSelectionOverlay.h"
-#include "ScreenshotToolbar.h"
-#include "ScrollCapture.h"
-#include "ScrollCapturePanel.h"
-#include "ScrollWheel.h"
-#include "ScrollStitcher.h"
+#include "app/AppStartup.h"
+#include "capture/source/ScreenCaptureSource.h"
+#include "capture/ScreenSelectionOverlay.h"
+#include "capture/screenshot/ScreenshotToolbar.h"
+#include "capture/scroll/ScrollCapture.h"
+#include "capture/scroll/ScrollCapturePanel.h"
+#include "capture/scroll/ScrollWheel.h"
+#include "capture/scroll/ScrollStitcher.h"
 
 #include <QApplication>
 #include <QDir>

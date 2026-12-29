@@ -126,16 +126,25 @@ open "dist/AsterViewX Dev.app"
 
 ## 代码入口
 
+`src/app` 负责应用启动、主窗口和设置，`media`、`capture`、`clipboard`、`ocr`、`speech` 和 `filesearch` 按功能组织。业务专用控件与对应功能放在一起，多个功能共用的控件放在 `src/ui`，跨功能的原生系统操作放在 `src/platform`。例如录屏和长截图都使用 [ScreenCaptureSource](../src/capture/source/ScreenCaptureSource.h)，采集实现仍放在 `capture/source`。
+
+同目录的头文件直接按文件名引用，跨目录引用从 `src` 起写，例如 `#include "ui/controls/AppControls.h"`。新增源文件需同步加入 [CMakeLists.txt](../CMakeLists.txt) 或 [Speech.cmake](../cmake/Speech.cmake)，Visual Studio 会按同一目录结构显示。
+
 | 模块 | 职责 |
 | --- | --- |
-| [MainWindow](../src/MainWindow.cpp)、[PlaylistPanel](../src/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
-| [MainWindowPreview](../src/MainWindowPreview.cpp)、[SingleInstance](../src/SingleInstance.cpp) | 独立预览窗口与单实例启动 |
-| [AppSettings](../src/AppSettings.cpp)、[AppSettingsDialog](../src/AppSettingsDialog.cpp)、[MainWindowTray](../src/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
-| [ClipboardHistory](../src/ClipboardHistory.cpp)、[ClipboardStore](../src/ClipboardStore.cpp)、[ClipboardDialog](../src/ClipboardDialog.cpp)、[ClipboardPlatform](../src/ClipboardPlatform.h) | 剪贴板监听、容量与保留策略、历史预览和直接粘贴 |
-| [VideoEngine](../src/VideoEngine.cpp)、[VideoPreviewLoader](../src/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
-| [MediaFiles](../src/MediaFiles.cpp)、[ImageViewerWindow](../src/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
-| [OcrEngine](../src/OcrEngine.h)、[OcrJob](../src/OcrJob.cpp)、[OcrLayout](../src/OcrLayout.cpp)、[OcrOverlay](../src/OcrOverlay.cpp)、[OcrPanel](../src/OcrPanel.cpp) | 离线识别、文字位置映射、图上选取、查找和文本导出 |
-| [ScreenshotPicker](../src/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](../src/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](../src/ScreenshotToolbar.cpp)、[ScreenshotEditor](../src/ScreenshotEditor.cpp)、[PinnedScreenshot](../src/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
-| [ScrollCapture](../src/ScrollCapture.cpp)、[ScrollAlignment](../src/ScrollAlignment.cpp)、[ScrollStitcher](../src/ScrollStitcher.cpp)、[ScrollWheel](../src/ScrollWheel.cpp)、[ScrollCapturePanel](../src/ScrollCapturePanel.cpp) | 长截图采集线程、位移复核、分块拼接、自动滚动和实时裁剪 |
-| [ScreenRecorderService](../src/ScreenRecorderService.cpp)、[RecordingWriter](../src/RecordingWriter.cpp)、[RecordingAudio](../src/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
+| [AppControls](../src/ui/controls/AppControls.h)、[AppIcons](../src/ui/AppIcons.h)、[AppCheckBox](../src/ui/controls/AppCheckBox.h)、[AppRadioButton](../src/ui/controls/AppRadioButton.h) | 搜索框、图标按钮、提示与无障碍名称、整行复选和单选控件 |
+| [CommonWindow](../src/ui/window/CommonWindow.h)、[AppMenu](../src/ui/menu/AppMenu.h)、[AppToolTip](../src/ui/feedback/AppToolTip.h)、[AppItemView](../src/ui/views/AppItemView.h) | 窗口与对话框边框、菜单、浮动提示和列表交互 |
+| [GlobalShortcut](../src/platform/GlobalShortcut.h)、[WindowsMonitor](../src/platform/WindowsMonitor.h)、[MacWindow](../src/platform/MacWindow.h) | 全局快捷键、Windows 显示器与 macOS 窗口操作 |
+| [MainWindow](../src/app/MainWindow.cpp)、[PlaylistPanel](../src/media/library/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
+| [MainWindowPreview](../src/app/MainWindowPreview.cpp)、[SingleInstance](../src/app/SingleInstance.cpp) | 独立预览窗口与单实例启动 |
+| [AppSettings](../src/app/settings/AppSettings.cpp)、[AppSettingsDialog](../src/app/settings/AppSettingsDialog.cpp)、[MainWindowTray](../src/app/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
+| [ClipboardHistory](../src/clipboard/ClipboardHistory.cpp)、[ClipboardStore](../src/clipboard/ClipboardStore.cpp)、[ClipboardDialog](../src/clipboard/ClipboardDialog.cpp)、[ClipboardPlatform](../src/clipboard/ClipboardPlatform.h) | 剪贴板监听、容量与保留策略、历史预览和直接粘贴 |
+| [VideoEngine](../src/media/player/VideoEngine.cpp)、[VideoPreviewLoader](../src/media/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
+| [MediaFiles](../src/media/MediaFiles.cpp)、[ImageViewerWindow](../src/media/viewer/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
+| [OcrEngine](../src/ocr/OcrEngine.h)、[OcrJob](../src/ocr/OcrJob.cpp)、[OcrLayout](../src/ocr/OcrLayout.cpp)、[OcrOverlay](../src/ocr/OcrOverlay.cpp)、[OcrPanel](../src/ocr/OcrPanel.cpp) | 离线识别、文字位置映射、图上选取、查找和文本导出 |
+| [ScreenshotPicker](../src/capture/screenshot/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](../src/capture/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](../src/capture/screenshot/ScreenshotToolbar.cpp)、[ScreenshotEditor](../src/capture/screenshot/ScreenshotEditor.cpp)、[PinnedScreenshot](../src/media/viewer/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
+| [ScrollCapture](../src/capture/scroll/ScrollCapture.cpp)、[ScrollAlignment](../src/capture/scroll/ScrollAlignment.cpp)、[ScrollStitcher](../src/capture/scroll/ScrollStitcher.cpp)、[ScrollWheel](../src/capture/scroll/ScrollWheel.cpp)、[ScrollCapturePanel](../src/capture/scroll/ScrollCapturePanel.cpp) | 长截图采集线程、位移复核、分块拼接、自动滚动和实时裁剪 |
+| [ScreenRecorderService](../src/capture/recording/ScreenRecorderService.cpp)、[RecordingWriter](../src/capture/recording/RecordingWriter.cpp)、[RecordingAudio](../src/capture/source/RecordingAudio.cpp) | 采集生命周期、暂停计时、编码与混音 |
+| [FileSearchDialog](../src/filesearch/FileSearchDialog.cpp)、[Engine](../src/filesearch/Engine.cpp)、[Index](../src/filesearch/Index.cpp) | 文件搜索界面、检索调度和索引 |
+| [SpeechDialog](../src/speech/SpeechDialog.cpp)、[SpeechAudio](../src/speech/SpeechAudio.cpp) | 本地语音转写和音频处理 |
 | [tests](../tests) | 样本生成、Qt 回归、桌面集成和长时间录制验证 |

@@ -1,9 +1,9 @@
-#include "AppStartup.h"
-#include "MainWindow.h"
-#include "PlaylistPanel.h"
-#include "SpeechDialog.h"
-#include "SpeechFocus.h"
-#include "SpeechJob.h"
+#include "app/AppStartup.h"
+#include "app/MainWindow.h"
+#include "media/library/PlaylistPanel.h"
+#include "speech/SpeechDialog.h"
+#include "speech/SpeechFocus.h"
+#include "speech/SpeechJob.h"
 
 #include <QAction>
 #include <QApplication>

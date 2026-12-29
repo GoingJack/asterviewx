@@ -1,7 +1,7 @@
-#include "AppSettingsDialog.h"
-#include "AppStartup.h"
-#include "ImageViewerWindow.h"
-#include "OcrJob.h"
+#include "app/settings/AppSettingsDialog.h"
+#include "app/AppStartup.h"
+#include "media/viewer/ImageViewerWindow.h"
+#include "ocr/OcrJob.h"
 
 #include <QComboBox>
 #include <QLabel>

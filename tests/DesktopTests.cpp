@@ -1,43 +1,44 @@
 // Explicit desktop integration tests. Only run in an unlocked test session.
 // Every saved region is inside the test card. Audio endpoint tests require
 // separate opt-in. The Windows probe counts frames entirely in memory.
-#include "AppMenu.h"
-#include "AppStartup.h"
-#include "AppSettingsDialog.h"
+#include "TestCapture.h"
+#include "app/AppStartup.h"
+#include "app/MainWindow.h"
+#include "app/SingleInstance.h"
+#include "app/settings/AppSettingsDialog.h"
+#include "capture/ScreenSelectionOverlay.h"
+#include "capture/recording/RecordingWriter.h"
+#include "capture/recording/ScreenRecordSetupDialog.h"
+#include "capture/recording/ScreenRecorderService.h"
+#include "capture/screenshot/ScreenshotPicker.h"
+#include "capture/screenshot/ScreenshotToolbar.h"
+#include "capture/source/ScreenCaptureSource.h"
+#include "clipboard/ClipboardDialog.h"
+#include "clipboard/ClipboardHistory.h"
+#include "media/MediaFiles.h"
+#include "media/VideoPreviewLoader.h"
+#include "media/library/PlaylistModel.h"
+#include "media/library/PlaylistPanel.h"
+#include "media/player/VideoStill.h"
+#include "media/player/YuvOpenGLWidget.h"
+#include "media/viewer/ImageViewerWindow.h"
+#include "media/viewer/PinnedScreenshot.h"
+#include "platform/GlobalShortcut.h"
+#include "ui/menu/AppMenu.h"
 #ifdef ASTER_FILE_SEARCH
 #include "filesearch/FileSearchDialog.h"
 #include <QTableView>
 #endif
-#include "ClipboardDialog.h"
-#include "ClipboardHistory.h"
 #ifdef ASTER_SPEECH
-#include "SpeechDialog.h"
+#include "speech/SpeechDialog.h"
 #endif
-#include "TestCapture.h"
-#include <QSystemTrayIcon>
-#include "MediaFiles.h"
-#include "RecordingWriter.h"
-#include <QRandomGenerator>
-#include "GlobalShortcut.h"
-#include "MainWindow.h"
-#include "SingleInstance.h"
-#include "ImageViewerWindow.h"
-#include "PinnedScreenshot.h"
-#include "ScreenshotToolbar.h"
-#include "ScreenshotPicker.h"
-#include "VideoStill.h"
-#include "PlaylistPanel.h"
-#include "PlaylistModel.h"
-#include "YuvOpenGLWidget.h"
+
+#include <QApplication>
+#include <QBackingStore>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
-#include <QSlider>
-#include <QScrollBar>
-#include <QSettings>
-#include <QStackedWidget>
-#include <QTabBar>
-#include <QClipboard>
 #include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -46,42 +47,42 @@
 #include <QFileOpenEvent>
 #include <QGraphicsView>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
-#include <QPlainTextEdit>
 #include <QListView>
 #include <QListWidget>
-#include <QRadioButton>
-#include <QLabel>
-#include <QProcess>
-#include <QPointer>
-#include <QStandardPaths>
-#include <QStorageInfo>
 #include <QMessageBox>
-#include <QTimer>
-#include <QToolButton>
-#include <QTreeView>
 #include <QMimeData>
-#include <QUrl>
-#include "ScreenCaptureSource.h"
-#include "ScreenRecorderService.h"
-#include "ScreenRecordSetupDialog.h"
-#include "ScreenSelectionOverlay.h"
-#include "VideoPreviewLoader.h"
-
-#include <QApplication>
-#include <QBackingStore>
 #include <QPainter>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QProcess>
 #include <QPushButton>
-#include <QScreen>
+#include <QRadioButton>
+#include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QScopedPointer>
+#include <QScreen>
+#include <QScrollBar>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QSlider>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QStorageInfo>
+#include <QSystemTrayIcon>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextStream>
-#include <QWidget>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeView>
+#include <QUrl>
 #include <QWheelEvent>
+#include <QWidget>
 #include <QWindow>
+
 #ifdef Q_OS_MACOS
 #include <CoreGraphics/CGWindow.h>
 void dragOnMac(WId windowId, QPoint start, QPoint end);
@@ -93,7 +94,7 @@ qint64 frontmostProcessId();
 void disableTestWindowAnimation(WId id);
 #endif
 #ifdef Q_OS_WIN
-#include "AudioEndpoint_win.h"
+#include "capture/source/AudioEndpoint_win.h"
 #include <mmsystem.h>
 #include <future>
 #endif

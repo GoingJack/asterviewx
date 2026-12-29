@@ -1,6 +1,6 @@
 #pragma once
 
-#include "CommonWindow.h"
+#include "ui/window/CommonWindow.h"
 #include "Engine.h"
 
 class FileResults;

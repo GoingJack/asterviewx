@@ -1,4 +1,4 @@
-#include "OcrOverlay.h"
+#include "ocr/OcrOverlay.h"
 
 #include <QApplication>
 #include <QGraphicsScene>

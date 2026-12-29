@@ -1,9 +1,9 @@
-#include "AppStartup.h"
-#include "CommonWindow.h"
-#include "ImageViewerWindow.h"
-#include "MediaFiles.h"
-#include "OcrJob.h"
-#include "OcrPanel.h"
+#include "app/AppStartup.h"
+#include "ui/window/CommonWindow.h"
+#include "media/viewer/ImageViewerWindow.h"
+#include "media/MediaFiles.h"
+#include "ocr/OcrJob.h"
+#include "ocr/OcrPanel.h"
 
 #include <QAction>
 #include <QApplication>

@@ -1,4 +1,4 @@
-#include "ClipboardHistory.h"
+#include "clipboard/ClipboardHistory.h"
 
 #include <QApplication>
 #include <QClipboard>

@@ -4,21 +4,21 @@
 
 ## 第一轮 · P0 保护文件和录制结果
 
-- [x] **安全另存视频。** [MediaFiles](src/MediaFiles.cpp) 检查同名路径、别名和硬链接，用 `QSaveFile` 提交。覆盖正常替换、取消、源读取中断和目标空间不足，原片和已有目标均受保护。
-- [x] **右键操作对应当前画面。** [MainWindow](src/MainWindow.cpp) 使用当前列表项和已就绪的画面。播放 A 再预览 B，复制、另存、交给系统播放器和截帧均指向 B。测试拦截系统打开请求以核对路径。切换中禁用截帧，重启可恢复预览。
-- [x] **录屏收尾成功后才入库。** [RecordingWriter](src/RecordingWriter.cpp) 检查编码、封装尾部、文件关闭和流校验。写入中断、磁盘满和截断 GIF 不生成可入库的正式文件。重启和递归导入跳过 `.part`。正常文件可读首尾帧，同名冲突保留可恢复文件。
+- [x] **安全另存视频。** [MediaFiles](src/media/MediaFiles.cpp) 检查同名路径、别名和硬链接，用 `QSaveFile` 提交。覆盖正常替换、取消、源读取中断和目标空间不足，原片和已有目标均受保护。
+- [x] **右键操作对应当前画面。** [MainWindow](src/app/MainWindow.cpp) 使用当前列表项和已就绪的画面。播放 A 再预览 B，复制、另存、交给系统播放器和截帧均指向 B。测试拦截系统打开请求以核对路径。切换中禁用截帧，重启可恢复预览。
+- [x] **录屏收尾成功后才入库。** [RecordingWriter](src/capture/recording/RecordingWriter.cpp) 检查编码、封装尾部、文件关闭和流校验。写入中断、磁盘满和截断 GIF 不生成可入库的正式文件。重启和递归导入跳过 `.part`。正常文件可读首尾帧，同名冲突保留可恢复文件。
 
 ## 第二轮 · P1 日常操作
 
 - [x] **重复打开已有文件。** 文件对话框、拖放和命令行共用入口。已有条目可重新选中，列表不重复。目录分批扫描。
-- [x] **同步图片和分组选择。** [PlaylistPanel](src/PlaylistPanel.cpp) 按当前视图映射源列表。300 张图片跨批次翻页、排序、移除和清空后检查标题、选中项和图片。取消选择或切到隐藏当前项的分组时禁用误删操作。
-- [x] **图片另存与导出。** [ImageViewerWindow](src/ImageViewerWindow.cpp) 区分原件复制与当前画面导出。旋转 JPEG 后导出并重新解码 PNG，GIF 复制保留动画。
-- [x] **跳转与渲染恢复。** [VideoEngine](src/VideoEngine.cpp) 对跳转和首帧等待设限，合并等待显示的帧。测试连续拖动、暂停切换、片尾、切换输出和模拟 OpenGL 初始化失败后的原生回退。
+- [x] **同步图片和分组选择。** [PlaylistPanel](src/media/library/PlaylistPanel.cpp) 按当前视图映射源列表。300 张图片跨批次翻页、排序、移除和清空后检查标题、选中项和图片。取消选择或切到隐藏当前项的分组时禁用误删操作。
+- [x] **图片另存与导出。** [ImageViewerWindow](src/media/viewer/ImageViewerWindow.cpp) 区分原件复制与当前画面导出。旋转 JPEG 后导出并重新解码 PNG，GIF 复制保留动画。
+- [x] **跳转与渲染恢复。** [VideoEngine](src/media/player/VideoEngine.cpp) 对跳转和首帧等待设限，合并等待显示的帧。测试连续拖动、暂停切换、片尾、切换输出和模拟 OpenGL 初始化失败后的原生回退。
 - [x] **Windows 构建和回归测试。** [构建](scripts/build-windows.ps1)、[部署](scripts/deploy-windows.ps1)和[启动](scripts/run-windows.ps1)脚本检查 SDK 并部署运行库。支持从独立目录编译、测试和生成 Windows Release 目录。
 
 ## 第三轮 · P1 录屏计时和系统声音
 
-- [x] **录制计时。** [ScreenRecorderService](src/ScreenRecorderService.cpp) 按有效经过时间调度。使用静态、运动、周期性阻塞三类合成源，MP4 和 GIF 各测 60 秒，以绝对时长误差不超过 1 秒为通过标准。另做真实桌面短录、遮罩排除和多显示器检查。
+- [x] **录制计时。** [ScreenRecorderService](src/capture/recording/ScreenRecorderService.cpp) 按有效经过时间调度。使用静态、运动、周期性阻塞三类合成源，MP4 和 GIF 各测 60 秒，以绝对时长误差不超过 1 秒为通过标准。另做真实桌面短录、遮罩排除和多显示器检查。
 - [x] **系统声音。** 首次使用默认静音，可选择系统声、麦克风或同时混音。实现 Windows WASAPI、Linux PulseAudio 和 macOS ScreenCaptureKit / AVFoundation 采集。合成双路音频配合画面闪烁，录制有效时长 10 分钟，中途暂停 3 秒，以最大声画偏差 150 毫秒为验收线。macOS 尚待实机验证。
 - [x] **入口和设置一致。** 首页、控制栏和菜单均提供录制入口。GIF 固定 10 fps、无声、最长 3 分钟。MP4 支持 30 / 60 fps、最长 30 分钟。切换格式和重开设置后保留 MP4 的声音与帧率选项。
 

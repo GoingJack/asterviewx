@@ -1,4 +1,4 @@
-#include "ScreenRecorderService.h"
+#include "capture/recording/ScreenRecorderService.h"
 #include "TestCapture.h"
 
 #include <QCoreApplication>

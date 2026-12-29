@@ -26,113 +26,122 @@ find_package(LibVLC REQUIRED)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/FindFFmpeg.cmake")
 
 add_library(asterviewx_core STATIC
-  src/AppItemView.cpp
-  src/AppItemView.h
-  src/AppMenu.h
-  src/AppSettings.cpp
-  src/AppSettings.h
-  src/AppSettingsDialog.cpp
-  src/AppSettingsDialog.h
-  src/AppStartup.cpp
-  src/AppStartup.h
-  src/AppToolTip.cpp
-  src/AppToolTip.h
-  src/ClipboardHistory.cpp
-  src/ClipboardHistory.h
-  src/ClipboardDialog.cpp
-  src/ClipboardDialog.h
-  src/ClipboardOptions.h
-  src/ClipboardPlatform.h
-  src/ClipboardStore.cpp
-  src/ClipboardStore.h
-  src/MediaFiles.cpp
-  src/MediaFiles.h
-  src/VideoFrame.cpp
-  src/VideoStill.h
-  src/GlobalShortcut.cpp
-  src/GlobalShortcut.h
-  src/CommonWindow.cpp
-  src/CommonWindow.h
-  src/MainWindow.cpp
-  src/MainWindowPreview.cpp
-  src/MainWindowTray.cpp
-  src/MainWindow.h
-  src/SingleInstance.cpp
-  src/SingleInstance.h
-  src/ImageViewerWindow.cpp
-  src/ImageViewerWindow.h
-  src/OcrEngine.h
-  src/OcrJob.cpp
-  src/OcrJob.h
-  src/OcrLayout.cpp
-  src/OcrLayout.h
-  src/OcrOverlay.cpp
-  src/OcrOverlay.h
-  src/OcrPanel.cpp
-  src/OcrPanel.h
-  src/FolderScanner.cpp
-  src/FolderScanner.h
-  src/PlayerSlider.cpp
-  src/PlayerSlider.h
-  src/PlaylistModel.cpp
-  src/PlaylistModel.h
-  src/PlaylistPanel.cpp
-  src/PlaylistPanel.h
-  src/ThumbnailLoader.cpp
-  src/ThumbnailLoader.h
-  src/VideoPreviewLoader.cpp
-  src/VideoPreviewLoader.h
-  src/VideoMetadataLoader.cpp
-  src/VideoMetadataLoader.h
-  src/ScreenCaptureSource.h
-  src/ScreenRecorderService.cpp
-  src/ScreenRecorderService.h
-  src/RecordingAudio.cpp
-  src/RecordingAudio.h
-  src/RecordingWriter.cpp
-  src/RecordingWriter.h
-  src/GifEncoder.cpp
-  src/GifEncoder.h
-  src/ScreenRecordOptions.h
-  src/ScreenRecordCheckBox.cpp
-  src/ScreenRecordCheckBox.h
-  src/ScreenRecordRadioButton.cpp
-  src/ScreenRecordRadioButton.h
-  src/ScreenRecordSetupDialog.cpp
-  src/ScreenRecordSetupDialog.h
-  src/ScreenshotDesktop.cpp
-  src/ScreenshotDesktop.h
-  src/ScreenshotEditor.cpp
-  src/ScreenshotEditor.h
-  src/ScreenshotSize.h
-  src/ScreenshotPicker.cpp
-  src/ScreenshotPicker.h
-  src/ScreenshotToolbar.cpp
-  src/ScreenshotToolbar.h
-  src/ScrollStitcher.cpp
-  src/ScrollStitcher.h
-  src/ScrollAlignment.cpp
-  src/ScrollAlignment.h
-  src/ScrollCapture.cpp
-  src/ScrollCapture.h
-  src/ScrollCapturePanel.cpp
-  src/ScrollCapturePanel.h
-  src/ScrollWheel.cpp
-  src/ScrollWheel.h
-  src/PinnedScreenshot.cpp
-  src/PinnedScreenshot.h
-  src/ScreenSelectionOverlay.cpp
-  src/ScreenSelectionOverlay_desktop.cpp
-  src/ScreenSelectionOverlay_scroll.cpp
-  src/ScreenSelectionOverlay.h
-  src/VideoEngine.cpp
-  src/VideoEngine.h
-  src/VideoFrame.h
-  src/YuvOpenGLWidget.cpp
-  src/YuvOpenGLWidget.h
+  src/app/AppStartup.cpp
+  src/app/AppStartup.h
+  src/app/MainWindow.cpp
+  src/app/MainWindow.h
+  src/app/MainWindowPreview.cpp
+  src/app/MainWindowTray.cpp
+  src/app/SingleInstance.cpp
+  src/app/SingleInstance.h
+  src/app/settings/AppSettings.cpp
+  src/app/settings/AppSettings.h
+  src/app/settings/AppSettingsDialog.cpp
+  src/app/settings/AppSettingsDialog.h
+
+  src/ui/AppIcons.h
+  src/ui/controls/AppCheckBox.cpp
+  src/ui/controls/AppCheckBox.h
+  src/ui/controls/AppControls.cpp
+  src/ui/controls/AppControls.h
+  src/ui/controls/AppRadioButton.cpp
+  src/ui/controls/AppRadioButton.h
+  src/ui/feedback/AppToolTip.cpp
+  src/ui/feedback/AppToolTip.h
+  src/ui/menu/AppMenu.h
+  src/ui/views/AppItemView.cpp
+  src/ui/views/AppItemView.h
+  src/ui/window/CommonWindow.cpp
+  src/ui/window/CommonWindow.h
+
+  src/platform/GlobalShortcut.cpp
+  src/platform/GlobalShortcut.h
+
+  src/media/MediaFiles.cpp
+  src/media/MediaFiles.h
+  src/media/VideoFrame.cpp
+  src/media/VideoFrame.h
+  src/media/VideoMetadataLoader.cpp
+  src/media/VideoMetadataLoader.h
+  src/media/VideoPreviewLoader.cpp
+  src/media/VideoPreviewLoader.h
+  src/media/library/FolderScanner.cpp
+  src/media/library/FolderScanner.h
+  src/media/library/PlaylistModel.cpp
+  src/media/library/PlaylistModel.h
+  src/media/library/PlaylistPanel.cpp
+  src/media/library/PlaylistPanel.h
+  src/media/library/ThumbnailLoader.cpp
+  src/media/library/ThumbnailLoader.h
+  src/media/player/PlayerSlider.cpp
+  src/media/player/PlayerSlider.h
+  src/media/player/VideoEngine.cpp
+  src/media/player/VideoEngine.h
+  src/media/player/VideoStill.h
+  src/media/player/YuvOpenGLWidget.cpp
+  src/media/player/YuvOpenGLWidget.h
+  src/media/viewer/ImageViewerWindow.cpp
+  src/media/viewer/ImageViewerWindow.h
+  src/media/viewer/PinnedScreenshot.cpp
+  src/media/viewer/PinnedScreenshot.h
+
+  src/capture/ScreenSelectionOverlay.cpp
+  src/capture/ScreenSelectionOverlay.h
+  src/capture/ScreenSelectionOverlay_desktop.cpp
+  src/capture/ScreenSelectionOverlay_scroll.cpp
+  src/capture/recording/GifEncoder.cpp
+  src/capture/recording/GifEncoder.h
+  src/capture/recording/RecordingWriter.cpp
+  src/capture/recording/RecordingWriter.h
+  src/capture/recording/ScreenRecordSetupDialog.cpp
+  src/capture/recording/ScreenRecordSetupDialog.h
+  src/capture/recording/ScreenRecorderService.cpp
+  src/capture/recording/ScreenRecorderService.h
+  src/capture/screenshot/ScreenshotDesktop.cpp
+  src/capture/screenshot/ScreenshotDesktop.h
+  src/capture/screenshot/ScreenshotEditor.cpp
+  src/capture/screenshot/ScreenshotEditor.h
+  src/capture/screenshot/ScreenshotPicker.cpp
+  src/capture/screenshot/ScreenshotPicker.h
+  src/capture/screenshot/ScreenshotSize.h
+  src/capture/screenshot/ScreenshotToolbar.cpp
+  src/capture/screenshot/ScreenshotToolbar.h
+  src/capture/scroll/ScrollAlignment.cpp
+  src/capture/scroll/ScrollAlignment.h
+  src/capture/scroll/ScrollCapture.cpp
+  src/capture/scroll/ScrollCapture.h
+  src/capture/scroll/ScrollCapturePanel.cpp
+  src/capture/scroll/ScrollCapturePanel.h
+  src/capture/scroll/ScrollStitcher.cpp
+  src/capture/scroll/ScrollStitcher.h
+  src/capture/scroll/ScrollWheel.cpp
+  src/capture/scroll/ScrollWheel.h
+  src/capture/source/RecordingAudio.cpp
+  src/capture/source/RecordingAudio.h
+  src/capture/source/ScreenCaptureSource.h
+  src/capture/source/ScreenRecordOptions.h
+
+  src/clipboard/ClipboardDialog.cpp
+  src/clipboard/ClipboardDialog.h
+  src/clipboard/ClipboardHistory.cpp
+  src/clipboard/ClipboardHistory.h
+  src/clipboard/ClipboardOptions.h
+  src/clipboard/ClipboardPlatform.h
+  src/clipboard/ClipboardStore.cpp
+  src/clipboard/ClipboardStore.h
+
+  src/ocr/OcrEngine.h
+  src/ocr/OcrJob.cpp
+  src/ocr/OcrJob.h
+  src/ocr/OcrLayout.cpp
+  src/ocr/OcrLayout.h
+  src/ocr/OcrOverlay.cpp
+  src/ocr/OcrOverlay.h
+  src/ocr/OcrPanel.cpp
+  src/ocr/OcrPanel.h
 )
 
-add_executable(asterviewx src/main.cpp resources/player-icons.qrc)
+add_executable(asterviewx src/app/main.cpp resources/player-icons.qrc)
 target_link_libraries(asterviewx PRIVATE asterviewx_core)
 target_include_directories(asterviewx_core PUBLIC src)
 
@@ -184,18 +193,23 @@ endif()
 if(APPLE)
   enable_language(OBJCXX)
   set_target_properties(asterviewx_core PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-  set_source_files_properties(src/ScreenRecorderService_mac.mm src/OcrEngine_mac.mm src/ClipboardPlatform_mac.mm
-    PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  set(arc_sources
+    src/platform/MacWindow.mm
+    src/capture/source/ScreenRecorderService_mac.mm
+    src/clipboard/ClipboardPlatform_mac.mm
+    src/ocr/OcrEngine_mac.mm
+  )
+  set_source_files_properties(${arc_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   set(ASTER_VIEW_X_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/AsterViewX.icns")
   set_source_files_properties("${ASTER_VIEW_X_APP_ICON}" PROPERTIES
     MACOSX_PACKAGE_LOCATION "Resources")
   target_sources(asterviewx PRIVATE "${ASTER_VIEW_X_APP_ICON}")
   target_sources(asterviewx_core PRIVATE
-    src/OcrEngine_mac.mm
-    src/ClipboardPlatform_mac.mm
-    src/ScreenRecorderService_mac.mm
-    src/ScreenSelectionOverlay_mac.mm
-    src/ScreenshotPicker_mac.mm
+    ${arc_sources}
+    src/platform/MacWindow.h
+    src/capture/scroll/ScrollWheel_mac.mm
+    src/capture/ScreenSelectionOverlay_mac.mm
+    src/capture/screenshot/ScreenshotPicker_mac.mm
   )
   target_link_libraries(asterviewx_core PRIVATE
     "-framework AVFoundation"
@@ -222,18 +236,18 @@ elseif(WIN32)
   # The test runners keep their console entry points.
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
-    src/MenuPosition.cpp
-    src/MenuPosition.h
-    src/OcrEngine_win.cpp
-    src/ClipboardPlatform_win.cpp
-    src/OcrEngine_win.h
-    src/OcrTesseract.cpp
-    src/OcrTesseract.h
-    src/ScreenRecorderService_win.cpp
-    src/WindowsMonitor.h
-    src/ScreenshotPicker_win.cpp
-    src/AudioEndpoint_win.cpp
-    src/AudioEndpoint_win.h
+    src/ui/menu/MenuPosition.cpp
+    src/ui/menu/MenuPosition.h
+    src/ocr/OcrEngine_win.cpp
+    src/clipboard/ClipboardPlatform_win.cpp
+    src/ocr/OcrEngine_win.h
+    src/ocr/OcrTesseract.cpp
+    src/ocr/OcrTesseract.h
+    src/capture/source/ScreenRecorderService_win.cpp
+    src/platform/WindowsMonitor.h
+    src/capture/screenshot/ScreenshotPicker_win.cpp
+    src/capture/source/AudioEndpoint_win.cpp
+    src/capture/source/AudioEndpoint_win.h
   )
   # Windows Graphics Capture and WASAPI feed the shared FFmpeg encoder.
   target_link_libraries(asterviewx_core PRIVATE
@@ -251,9 +265,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes xcb-keysyms)
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
-  target_sources(asterviewx_core PRIVATE src/ScreenRecorderService_linux.cpp src/ScreenshotPicker_x11.cpp
-    src/ClipboardPlatform_x11.cpp
-    src/OcrTesseract.cpp src/OcrTesseract.h)
+  target_sources(asterviewx_core PRIVATE
+    src/capture/source/ScreenRecorderService_linux.cpp
+    src/capture/screenshot/ScreenshotPicker_x11.cpp
+    src/clipboard/ClipboardPlatform_x11.cpp
+    src/ocr/OcrTesseract.cpp src/ocr/OcrTesseract.h)
   target_compile_definitions(asterviewx_core PRIVATE ASTER_X11)
   target_link_libraries(asterviewx_core PRIVATE PkgConfig::XCB PkgConfig::PULSE)
 else()
@@ -310,6 +326,15 @@ endif()
 
 install(TARGETS asterviewx RUNTIME DESTINATION bin BUNDLE DESTINATION .)
 include(cmake/Speech.cmake)
+
+# Show the same module tree in IDEs, excluding generated files and resources.
+foreach(target IN ITEMS asterviewx asterviewx_core asterviewx_file_index)
+  if(TARGET ${target})
+    get_target_property(module_sources ${target} SOURCES)
+    list(FILTER module_sources INCLUDE REGEX "^src/")
+    source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX src FILES ${module_sources})
+  endif()
+endforeach()
 
 if(BUILD_TESTING)
   find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)

@@ -41,9 +41,9 @@ foreach(kind tiny vad)
   list(APPEND speech_files "${model}")
 endforeach()
 configure_file(cmake/SpeechModels.h.in SpeechModels.h @ONLY)
-target_sources(asterviewx_core PRIVATE src/SpeechAudio.cpp src/SpeechAudio.h
-  src/SpeechFocus.cpp src/SpeechFocus.h
-  src/SpeechJob.cpp src/SpeechJob.h src/SpeechDialog.cpp src/SpeechDialog.h)
+target_sources(asterviewx_core PRIVATE src/speech/SpeechAudio.cpp src/speech/SpeechAudio.h
+  src/speech/SpeechFocus.cpp src/speech/SpeechFocus.h
+  src/speech/SpeechJob.cpp src/speech/SpeechJob.h src/speech/SpeechDialog.cpp src/speech/SpeechDialog.h)
 target_compile_definitions(asterviewx_core PUBLIC ASTER_SPEECH)
 target_link_libraries(asterviewx_core PRIVATE whisper FFmpeg::swresample)
 if(APPLE)

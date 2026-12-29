@@ -1,4 +1,4 @@
-#include "OcrLayout.h"
+#include "ocr/OcrLayout.h"
 
 #include <QTest>
 

@@ -1,65 +1,70 @@
-#include "AppStartup.h"
-#include "AppSettings.h"
-#include "AppSettingsDialog.h"
-#include "AppToolTip.h"
-#include <QShortcut>
-#include "GifEncoder.h"
-#include "RecordingWriter.h"
 #include "TestCapture.h"
-#include "ThumbnailLoader.h"
-#include "ScreenshotEditor.h"
-#include "ScreenRecordSetupDialog.h"
-#include "ScreenRecordRadioButton.h"
-#include "ScreenRecordCheckBox.h"
-#include "GlobalShortcut.h"
-#include <QScreen>
-#include <QFileInfo>
-#include <QPainter>
-extern "C" {
-#include <libavformat/avformat.h>
-}
-#include "MediaFiles.h"
-#include "PlaylistModel.h"
-#include "MainWindow.h"
+#include "app/AppStartup.h"
+#include "app/MainWindow.h"
+#include "app/settings/AppSettings.h"
+#include "app/settings/AppSettingsDialog.h"
+#include "capture/recording/GifEncoder.h"
+#include "capture/recording/RecordingWriter.h"
+#include "capture/recording/ScreenRecordSetupDialog.h"
+#include "capture/screenshot/ScreenshotEditor.h"
+#include "media/MediaFiles.h"
+#include "media/VideoPreviewLoader.h"
+#include "media/library/PlaylistModel.h"
+#include "media/library/PlaylistPanel.h"
+#include "media/library/ThumbnailLoader.h"
+#include "media/player/VideoEngine.h"
+#include "media/viewer/ImageViewerWindow.h"
+#include "platform/GlobalShortcut.h"
+#include "ui/controls/AppCheckBox.h"
+#include "ui/controls/AppControls.h"
+#include "ui/controls/AppRadioButton.h"
+#include "ui/feedback/AppToolTip.h"
 #ifdef Q_OS_WIN
-#include "MenuPosition.h"
+#include "ui/menu/MenuPosition.h"
 #endif
-#include "PlaylistPanel.h"
-#include "ImageViewerWindow.h"
-#include "VideoEngine.h"
-#include <future>
-#include <filesystem>
-#include <QRandomGenerator>
-#include <QDropEvent>
-#include <QMimeData>
-#include <QMouseEvent>
+
+#include <QAction>
 #include <QApplication>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDir>
 #include <QDateTime>
+#include <QDir>
+#include <QDropEvent>
+#include <QFile>
+#include <QFileInfo>
 #include <QHelpEvent>
-#include <QLabel>
+#include <QImageReader>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
-#include <QPushButton>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QProcess>
+#include <QPushButton>
+#include <QRandomGenerator>
+#include <QScreen>
 #include <QSettings>
+#include <QShortcut>
+#include <QSignalBlocker>
+#include <QSignalSpy>
 #include <QSlider>
 #include <QStackedWidget>
-#include <QTimer>
-#include <QTreeView>
-#include "VideoPreviewLoader.h"
-
-#include <QBuffer>
-#include <QFile>
-#include <QImageReader>
-#include <QSignalSpy>
-#include <QSignalBlocker>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QTreeView>
+
+#include <filesystem>
+#include <future>
+
+extern "C" {
+#include <libavformat/avformat.h>
+}
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -807,13 +812,13 @@ class MediaTests final : public QObject {
       const QSignalBlocker block(&window.engine_);
       QTest::mousePress(slider, Qt::LeftButton, {}, point);
       const int target = slider->value();
-      window.updatePosition(target - 250, slider->maximum(), 0);
+      window.updatePosition(target - 250, slider->maximum());
       QCOMPARE(slider->value(), target);
       QTest::mouseRelease(slider, Qt::LeftButton, {}, point);
-      window.updatePosition(target - 250, slider->maximum(), 0);
+      window.updatePosition(target - 250, slider->maximum());
       QCOMPARE(slider->value(), target);
       QCOMPARE(paintedKnobCenter(slider), point.x());
-      window.updatePosition(target, slider->maximum(), 0);
+      window.updatePosition(target, slider->maximum());
       QCOMPARE(window.pendingVlcSeekTimeMs_, -1);
     }
     QVERIFY(window.engine_.isPlaying());
@@ -1079,6 +1084,32 @@ class MediaTests final : public QObject {
   }
 #endif
 
+  void sharedControls() {
+    QWidget host;
+    auto* search = AppControls::searchEdit(&host, "Find");
+    QCOMPARE(search->placeholderText(), QString("Find"));
+    QCOMPARE(search->accessibleName(), search->placeholderText());
+    QVERIFY(search->isClearButtonEnabled());
+    QVERIFY(!search->actions().isEmpty());
+    QVERIFY(!search->actions().first()->icon().isNull());
+    auto* named = AppControls::searchEdit(&host, "Find…", "Search files");
+    QCOMPARE(named->accessibleName(), QString("Search files"));
+
+    auto* action = AppControls::iconButton(&host, "play", "Play", 19);
+    QCOMPARE(action->iconSize(), QSize(19, 19));
+    QVERIFY(!action->icon().isNull());
+    QCOMPARE(action->toolTip(), QString("Play"));
+    QCOMPARE(action->accessibleName(), action->toolTip());
+    AppControls::setHint(action, "Pause");
+    QCOMPARE(action->toolTip(), QString("Pause"));
+    QCOMPARE(action->accessibleName(), action->toolTip());
+
+    AppCheckBox option("Enable", &host);
+    option.resize(280, 32);
+    QTest::mouseClick(&option, Qt::LeftButton, Qt::NoModifier, QPoint(270, 16));
+    QVERIFY(option.isChecked());
+  }
+
   void appToolTips() {
     const auto visibleTip = []() -> QWidget* {
       for (auto* widget : QApplication::topLevelWidgets())
@@ -1163,10 +1194,10 @@ class MediaTests final : public QObject {
     const auto initial = dialog.options();
     QCOMPARE(initial.frameRate(), 60);
     QVERIFY(!initial.hasAudio());
-    auto* system = dialog.findChild<ScreenRecordCheckBox*>("systemAudio");
-    auto* mic = dialog.findChild<ScreenRecordCheckBox*>("microphone");
-    auto* gif = dialog.findChild<ScreenRecordRadioButton*>("gifFormat");
-    auto* mp4 = dialog.findChild<ScreenRecordRadioButton*>("mp4Format");
+    auto* system = dialog.findChild<AppCheckBox*>("systemAudio");
+    auto* mic = dialog.findChild<AppCheckBox*>("microphone");
+    auto* gif = dialog.findChild<AppRadioButton*>("gifFormat");
+    auto* mp4 = dialog.findChild<AppRadioButton*>("mp4Format");
     QVERIFY(system && mic && gif && mp4);
     QTest::mouseClick(system, Qt::LeftButton);
     QTest::mouseClick(mic, Qt::LeftButton);
@@ -1205,7 +1236,7 @@ class MediaTests final : public QObject {
     QCOMPARE(restored.options().frameRate(), 10);
     QVERIFY(!restored.options().hasAudio());
     QCOMPARE(restored.options().outputDirectory, profile_.path());
-    auto* mp4Again = restored.findChild<ScreenRecordRadioButton*>("mp4Format");
+    auto* mp4Again = restored.findChild<AppRadioButton*>("mp4Format");
     QVERIFY(mp4Again);
     QTest::mouseClick(mp4Again, Qt::LeftButton);
     QCOMPARE(restored.options().frameRate(), 60);

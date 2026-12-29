@@ -1,7 +1,7 @@
-#include "AppStartup.h"
-#include "AppToolTip.h"
-#include "ScreenSelectionOverlay.h"
-#include "ScreenshotDesktop.h"
+#include "app/AppStartup.h"
+#include "ui/feedback/AppToolTip.h"
+#include "capture/ScreenSelectionOverlay.h"
+#include "capture/screenshot/ScreenshotDesktop.h"
 
 #include <QApplication>
 #include <QDir>

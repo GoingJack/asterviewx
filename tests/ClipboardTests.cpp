@@ -1,9 +1,9 @@
-#include "AppSettings.h"
-#include "AppSettingsDialog.h"
-#include "AppStartup.h"
-#include "ClipboardDialog.h"
-#include "ClipboardHistory.h"
-#include "ClipboardStore.h"
+#include "app/settings/AppSettings.h"
+#include "app/settings/AppSettingsDialog.h"
+#include "app/AppStartup.h"
+#include "clipboard/ClipboardDialog.h"
+#include "clipboard/ClipboardHistory.h"
+#include "clipboard/ClipboardStore.h"
 
 #include <QApplication>
 #include <QCheckBox>

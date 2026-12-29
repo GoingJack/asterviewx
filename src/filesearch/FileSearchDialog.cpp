@@ -1,9 +1,11 @@
 #include "FileSearchDialog.h"
 
-#include "AppItemView.h"
-#include "AppMenu.h"
-#include "AppSettings.h"
-#include "PlaylistModel.h"
+#include "app/settings/AppSettings.h"
+#include "media/library/PlaylistModel.h"
+#include "ui/AppIcons.h"
+#include "ui/controls/AppControls.h"
+#include "ui/menu/AppMenu.h"
+#include "ui/views/AppItemView.h"
 
 #include <QAbstractTableModel>
 #include <QAction>
@@ -322,15 +324,12 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
     b->setCursor(Qt::PointingHandCursor);
     return b;
   };
-  search_ = new QLineEdit(this);
+  search_ = AppControls::searchEdit(this, tr("Search files and folders…"),
+                                    tr("Search by file name"));
   search_->setObjectName("fileQuery");
-  search_->setAccessibleName(tr("Search by file name"));
-  search_->setPlaceholderText(tr("Search files and folders…"));
-  search_->setClearButtonEnabled(true);
-  search_->addAction(QIcon(":/player-icons/search.svg"), QLineEdit::LeadingPosition);
   search_->installEventFilter(this);
   scope_ = button(wholeDisk(), "fileScope");
-  scope_->setIcon(QIcon(":/player-icons/folder.svg"));
+  scope_->setIcon(AppIcons::get("folder"));
   scope_->setToolTip(tr("Choose search location"));
   scope_->setMenu(new AppMenu(scope_));
   updateScopeLabel();
@@ -359,8 +358,7 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   }
   bar->addStretch();
   auto* tips = button("?", "fileTips");
-  tips->setAccessibleName(tr("Search examples"));
-  tips->setToolTip(tr("Search examples"));
+  AppControls::setHint(tips, tr("Search examples"));
   bar->addWidget(tips);
   outer->addLayout(bar);
 
@@ -412,7 +410,7 @@ FileSearchDialog::FileSearchDialog(QString cacheDirectory)
   empty->setAttribute(Qt::WA_TransparentForMouseEvents);
   auto* center = new QVBoxLayout(empty);
   auto* glass = new QLabel(empty);
-  glass->setPixmap(QIcon(":/player-icons/search.svg").pixmap(42, 42));
+  glass->setPixmap(AppIcons::get("search").pixmap(42, 42));
   message_ = new QLabel(empty);
   message_->setObjectName("fileMessage");
   hint_ = new QLabel(empty);
@@ -745,9 +743,8 @@ void FileSearchDialog::status() {
   const int count = results_->rowCount();
   if (building != showingProgress_ || refresh_->toolTip().isEmpty()) {
     showingProgress_ = building;
-    refresh_->setIcon(QIcon(building ? ":/player-icons/stop.svg" : ":/player-icons/refresh.svg"));
-    refresh_->setToolTip(building ? tr("Stop indexing") : tr("Rebuild index"));
-    refresh_->setAccessibleName(refresh_->toolTip());
+    refresh_->setIcon(AppIcons::get(building ? "stop" : "refresh"));
+    AppControls::setHint(refresh_, building ? tr("Stop indexing") : tr("Rebuild index"));
     progress_->setStyleSheet(building ? "background: #637eff" : "background: #343c50");
   }
   empty_->setVisible(!count);

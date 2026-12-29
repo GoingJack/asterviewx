@@ -1,4 +1,4 @@
-#include "SpeechAudio.h"
+#include "speech/SpeechAudio.h"
 
 #include <QCoreApplication>
 #include <QDataStream>
