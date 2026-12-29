@@ -121,8 +121,8 @@ QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3
 
 /* Playback */
 #controls, QSlider#volumePopup {
-  background: rgba(17, 18, 25, 185);
-  border: none;
+  background: rgba(34, 40, 54, 240);
+  border: 1px solid #56627a;
   border-radius: 8px;
 }
 #controls QPushButton, #imageBar QToolButton {
@@ -140,21 +140,21 @@ QWidget#welcome QPushButton#welcomeSpeech:focus { color: white; background: #2b3
 #controls QPushButton:focus, #imageBar QToolButton:focus { border-color: #a8bbff; }
 #controls QLabel { color: #f7f7fa; background: transparent; font-size: 13px; }
 #controls QSlider { padding: 0 5px; min-height: 28px; background: transparent; }
-QSlider#volumePopup { padding: 10px 0; }
+QSlider#volumePopup { padding: 9px 0; }
 #controls QSlider::groove:horizontal, QSlider#volumePopup::groove:vertical {
   border: none;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 54);
+  background: rgba(255, 255, 255, 94);
 }
 #controls QSlider::groove:horizontal { height: 4px; }
 QSlider#volumePopup::groove:vertical { width: 4px; }
 #controls QSlider::sub-page:horizontal {
   border-radius: 2px;
-  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #8d98ff, stop:1 #586bec);
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #8798ff, stop:1 #83baff);
 }
 QSlider#volumePopup::add-page:vertical {
   border-radius: 2px;
-  background: #6071f4;
+  background: qlineargradient(x1:0, y1:1, x2:0, y2:0, stop:0 #8798ff, stop:1 #83baff);
 }
 #controls QSlider::handle:horizontal {
   width: 10px;
