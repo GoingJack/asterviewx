@@ -10,6 +10,10 @@ bool screenshotHasKeyboardFocus(WId id) {
   return reinterpret_cast<NSView*>(id).window.isKeyWindow;
 }
 
+qint64 frontmostProcessId() {
+  return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+}
+
 // Qt's topLevelAt skips other processes, including the Dock. Ask AppKit
 // which window would receive the click without moving the user's pointer.
 bool screenshotCoversDock(WId id) {

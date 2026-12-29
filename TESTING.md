@@ -220,6 +220,7 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 - `recordingPreviewAfterStop` 用合成双路音频和 1394 × 952 的选区生成 MP4。停止后检查入库、122 × 84 缩略图的行跨度和末像素、自动播放首帧及原尺寸预览，无需读取麦克风或真实桌面。
 - `videoThumbnailSelection` 使用合成 MP4 验证媒体库在片长 10% 附近选择关键帧，跳过黑场、黑底小标题和纯色画面，并检查极短录屏和整段纯色视频仍有缩略图。
 - `screenshotToolbarStacking` 通过鼠标命中测试验证选中马赛克、绘制、拖动工具栏、贴近屏幕边缘和全屏选区时仍能操作复制按钮。`captureToolbars` 检查窄屏布局和独立录屏控制条。
+- macOS 的 `screenshotKeepsOtherAppActive` 让独立测试进程位于前台，用合成图像打开截图面板。通过系统窗口命中测试确认面板可接收点击，模拟拖选时的应用激活，再检查另存或取消后前台进程和播放器可见性是否恢复。测试不读桌面，也不写系统剪贴板。
 - Windows 的 `screenshotAutoSelection` 启动独立的测试窗口，验证跨进程按钮识别、Tab 切换、单击选区、右键重选、手动拖动和像素裁剪。截图内容来自合成图像。
 - `screenshotSelection`、`screenshotEditing`、`screenshotMagnifier` 和 `screenshotOutput` 使用合成图像验证选区、标注、撤销重做、取色、另存及置顶贴图。测试不读取真实桌面内容，也不会写入系统剪贴板。另存文件写入测试临时目录。
 

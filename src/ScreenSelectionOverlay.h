@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QWidget>
+#include <functional>
 #include <memory>
 
 class GlobalShortcut;
@@ -63,6 +64,9 @@ class ScreenSelectionOverlay final : public QWidget {
   bool eventFilter(QObject* watched, QEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   void closeEvent(QCloseEvent* event) override;
+#ifdef Q_OS_MACOS
+  void hideEvent(QHideEvent* event) override;
+#endif
 
  private:
   friend class DesktopTests;
@@ -123,6 +127,7 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenshotEditor::Stroke stroke_;
   ScreenshotToolbar* screenshotTools_ = nullptr;
 #ifdef Q_OS_MACOS
+  std::function<void()> restoreFocus_;
   QRect scrollScreen_;
   QList<QWidget*> scrollShades_;
 #endif

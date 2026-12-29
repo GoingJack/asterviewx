@@ -34,6 +34,9 @@
 #endif
 
 #ifdef Q_OS_MACOS
+#include "ClipboardPlatform.h"
+#include <QHideEvent>
+
 void prepareMacSelectionWindow(WId windowId, bool screenshot);
 void setMacSelectionLevel(WId windowId, bool screenshot);
 void setScreenRecordingOverlayClickThrough(WId windowId, bool enabled);
@@ -261,6 +264,7 @@ void ScreenSelectionOverlay::begin(const ScreenRecordOptions& options) {
                                                                              : "00:00 / 30:00");
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
+  restoreFocus_ = {};
   prepareMacSelectionWindow(winId(), false);
 #endif
   QScreen* target = QGuiApplication::screenAt(QCursor::pos());
@@ -303,6 +307,8 @@ void ScreenSelectionOverlay::beginScreenshot(QScreen* target, const QImage& sour
   durationLabel_->hide();
   setAttribute(Qt::WA_TransparentForMouseEvents, false);
 #ifdef Q_OS_MACOS
+  // A physical click can activate the process even on a nonactivating panel.
+  restoreFocus_ = ClipboardPlatform::popupFocusRestorer();
   prepareMacSelectionWindow(winId(), true);
 #endif
   if (!target) target = QGuiApplication::primaryScreen();
@@ -338,6 +344,10 @@ void ScreenSelectionOverlay::finishScreenshot(Output output) {
   if (pixels.isEmpty()) return;
   const QImage image = pixels == editor_.image().rect() ? editor_.image() : editor_.image().copy(pixels);
   if (image.isNull()) return;
+#ifdef Q_OS_MACOS
+  // These actions open a new window that should keep keyboard focus.
+  if (output == Output::Pin || output == Output::Ocr) restoreFocus_ = {};
+#endif
   if (output == Output::Pin) {
     QRect geometry(mapToGlobal(selection_.topLeft()), selection_.size());
     if (reviewScroll_) {
@@ -941,6 +951,14 @@ void ScreenSelectionOverlay::closeEvent(QCloseEvent* event) {
   event->ignore();
   cancel();
 }
+#ifdef Q_OS_MACOS
+void ScreenSelectionOverlay::hideEvent(QHideEvent* event) {
+  QWidget::hideEvent(event);
+  // Keep the callback if a failed long screenshot save reopens this panel.
+  if (!event->spontaneous() && restoreFocus_) restoreFocus_();
+}
+#endif
+
 QRect ScreenSelectionOverlay::selection() const {
   return selection_;
 }

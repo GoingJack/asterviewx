@@ -36,11 +36,16 @@ void setMacSelectionLevel(WId windowId, bool screenshot) {
 void prepareMacSelectionWindow(WId windowId, bool screenshot) {
   if (QGuiApplication::platformName() != QStringLiteral("cocoa")) return;
   NSWindow* window = reinterpret_cast<NSView*>(windowId).window;
-  // A nonactivating panel can receive keys without raising the player behind it.
-  if (screenshot)
+  // Qt tool panels normally disappear while another app is active, even
+  // when AppKit reports the panel as visible and key.
+  window.hidesOnDeactivate = !screenshot;
+  if (screenshot) {
     window.styleMask |= NSWindowStyleMaskNonactivatingPanel;
-  else
+    window.collectionBehavior |= NSWindowCollectionBehaviorMoveToActiveSpace;
+  } else {
     window.styleMask &= ~NSWindowStyleMaskNonactivatingPanel;
+    window.collectionBehavior &= ~NSWindowCollectionBehaviorMoveToActiveSpace;
+  }
   window.ignoresMouseEvents = NO;
   setMacSelectionLevel(windowId, screenshot);
 }

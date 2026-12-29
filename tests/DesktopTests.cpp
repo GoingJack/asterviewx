@@ -76,6 +76,7 @@
 #ifdef Q_OS_MACOS
 bool screenshotCoversDock(WId id);
 bool screenshotHasKeyboardFocus(WId id);
+qint64 frontmostProcessId();
 void disableTestWindowAnimation(WId id);
 #endif
 #ifdef Q_OS_WIN
@@ -2048,6 +2049,11 @@ class DesktopTests final : public QObject {
 #ifdef Q_OS_MACOS
   void screenshotKeepsOtherAppActive() {
     if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires native macOS windows");
+    const auto native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restore = qScopeGuard([native] {
+      QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native);
+    });
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowActive(&window));
@@ -2059,17 +2065,25 @@ class DesktopTests final : public QObject {
     });
     QVERIFY(target.waitForStarted());
     QTRY_COMPARE(qApp->applicationState(), Qt::ApplicationInactive);
+    QTRY_COMPARE(frontmostProcessId(), target.processId());
     QSignalSpy states(qApp, &QGuiApplication::applicationStateChanged);
 
     auto* screen = QGuiApplication::primaryScreen();
     QVERIFY(screen);
     QImage surface(screen->size(), QImage::Format_RGB32);
     surface.fill(Qt::darkGray);
-    window.createScreenSelectionOverlay();
-    auto* overlay = window.screenSelectionOverlay_;
-    overlay->beginScreenshot(screen, surface, false);
+    const auto start = [&] {
+      window.createScreenSelectionOverlay();
+      auto* overlay = window.screenSelectionOverlay_;
+      overlay->beginScreenshot(screen, surface, false);
+      return overlay;
+    };
+    auto* overlay = start();
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
     QTRY_VERIFY(screenshotHasKeyboardFocus(overlay->winId()));
+    // A hidden tool panel can be key and exposed in Qt without receiving clicks.
+    QTRY_VERIFY_WITH_TIMEOUT(screenshotCoversDock(overlay->winId()), 1000);
+    QCOMPARE(frontmostProcessId(), target.processId());
     drag(overlay, {40, 60}, {300, 240});
     QTest::keyClick(overlay, Qt::Key_Escape);
     QVERIFY(!window.screenSelectionOverlay_);
@@ -2077,6 +2091,30 @@ class DesktopTests final : public QObject {
     QVERIFY(window.isVisible());
     QVERIFY(states.isEmpty());
     QCOMPARE(qApp->applicationState(), Qt::ApplicationInactive);
+    QCOMPARE(frontmostProcessId(), target.processId());
+
+    for (const bool save : {true, false}) {
+      if (!save) window.hide();
+      const bool playerVisible = window.isVisible();
+      overlay = start();
+      QTRY_VERIFY_WITH_TIMEOUT(screenshotCoversDock(overlay->winId()), 1000);
+      drag(overlay, {40, 60}, {300, 240});
+      // Simulate the process activation caused by a physical mouse click.
+      // QTest sends events directly to the widget, bypassing WindowServer.
+      overlay->raise();
+      QTRY_COMPARE(frontmostProcessId(), QCoreApplication::applicationPid());
+      if (save) {
+        const auto path = profile_.filePath("background-shot.png");
+        answerFileDialog(path);
+        QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
+        QVERIFY(!QImage(path).isNull());
+      } else {
+        QTest::keyClick(overlay, Qt::Key_Escape);
+      }
+      QVERIFY(!window.screenSelectionOverlay_);
+      QTRY_COMPARE(frontmostProcessId(), target.processId());
+      QCOMPARE(window.isVisible(), playerVisible);
+    }
   }
 
   void screenshotDockCoverage() {

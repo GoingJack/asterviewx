@@ -75,7 +75,6 @@ void ScreenSelectionOverlay::startScrolling() {
   canOverlap = ScreenCaptureSource::excludeWindows(winId(), 0);
 #elif defined(Q_OS_MACOS)
   canOverlap = true;  // ScreenCaptureKit excludes the entire overlay.
-  setAttribute(Qt::WA_MacAlwaysShowToolWindow);
 #endif
   ScreenRecordOptions options;
   options.showCursor = false;
