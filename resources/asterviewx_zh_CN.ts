@@ -250,6 +250,8 @@
   <message><source>Subtitle: %1</source><translation>字幕 %1</translation></message>
   <message><source>Playback speed · %1×</source><translation>播放速度 · %1×</translation></message>
   <message><source>Jump</source><translation>跳转</translation></message>
+  <message><source>Back 5 seconds&#9;←</source><translation>后退 5 秒&#9;←</translation></message>
+  <message><source>Forward 5 seconds&#9;→</source><translation>前进 5 秒&#9;→</translation></message>
   <message><source>Back 10 seconds&#9;Shift+←</source><translation>后退 10 秒&#9;Shift+←</translation></message>
   <message><source>Forward 10 seconds&#9;Shift+→</source><translation>前进 10 秒&#9;Shift+→</translation></message>
   <message><source>Subtitles</source><translation>字幕</translation></message>

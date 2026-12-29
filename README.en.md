@@ -92,6 +92,8 @@ macOS uses Apple Vision. Linux uses Tesseract 5. See [language packs and offline
 | Find / Copy / Save all text in OCR mode | `Ctrl+F` / `Ctrl+C` / `Ctrl+S` | `⌘F` / `⌘C` / `⌘S` |
 | Extract text from a screenshot selection | `E` | `E` |
 | Play / Pause | `Space` | `Space` |
+| Seek back / forward 5 seconds | `←` / `→` | `←` / `→` |
+| Volume up / down by 5 percentage points | `↑` / `↓` | `↑` / `↓` |
 | Previous / Next frame | `D` / `F` | `D` / `F` |
 | Take a screenshot | `Ctrl+Shift+A` | `⌘⇧A` |
 | Start scrolling capture after selecting an area / Toggle auto scroll | `S` / `A` | `S` / `A` |

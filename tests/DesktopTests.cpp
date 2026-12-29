@@ -703,6 +703,15 @@ class DesktopTests final : public QObject {
     QTRY_VERIFY(first->canCaptureVideoFrame() && first->positionSlider_->maximum() > 9000);
     QVERIFY(qAbs(first->positionSlider_->value() - 5000) < 100);
     QVERIFY(!first->engine_.isPlaying());
+    QTest::keyClick(first.data(), Qt::Key_Right);
+    QTest::keyClick(first.data(), Qt::Key_Up);
+    QCOMPARE(first->positionSlider_->value(), 10000);
+    QCOMPARE(first->engine_.volume(), 5);
+    QCOMPARE(window.positionSlider_->value(), 5000);
+    QCOMPARE(window.engine_.volume(), 0);
+    QTest::keyClick(first.data(), Qt::Key_Left);
+    QTest::keyClick(first.data(), Qt::Key_Down);
+    QTRY_VERIFY(first->canCaptureVideoFrame());
     const auto screenshots = qEnvironmentVariable("ASTERVIEWX_TEST_UI");
     if (!screenshots.isEmpty()) {
       first->resize(first->minimumSize());
@@ -1927,6 +1936,62 @@ class DesktopTests final : public QObject {
     window.showEmptyMediaState();
     QVERIFY(!volume->isVisible());
     window.close();
+  }
+
+  void playbackArrowFocus() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    const QDir media(qEnvironmentVariable("ASTERVIEWX_TEST_MEDIA"));
+    MainWindow window;
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    window.togglePlaylistPanel();
+    window.playlistPanel_->focusSearch();
+    window.openMediaFiles({media.filePath("红色.mp4"), media.filePath("蓝色.mp4")});
+    auto* progress = window.positionSlider_;
+    QTRY_VERIFY(window.canCaptureVideoFrame() && progress->maximum() == 20000);
+    auto* handle = window.windowHandle();
+    QTest::keyClick(handle, Qt::Key_Right);
+    QCOMPARE(progress->value(), 5000);
+    progress->setFocus();
+    QTest::keyClick(handle, Qt::Key_Right, Qt::ShiftModifier);
+    QCOMPARE(progress->value(), 15000);
+    QTest::keyClick(handle, Qt::Key_Left);
+    QCOMPARE(progress->value(), 10000);
+    QTest::keyClick(handle, Qt::Key_Up);
+    QCOMPARE(window.engine_.volume(), 5);
+    QVERIFY(window.volumeNotice_->isVisible());
+
+    window.playlistPanel_->focusSearch();
+    auto* search = window.playlistPanel_->findChild<QLineEdit*>("mediaSearch");
+    QVERIFY(search && search->hasFocus());
+    search->setText("mp4");
+    QTest::keyClick(handle, Qt::Key_Left);
+    QCOMPARE(search->cursorPosition(), 2);
+    QTest::keyClick(handle, Qt::Key_Up);
+    QCOMPARE(window.engine_.volume(), 5);
+    QCOMPARE(progress->value(), 10000);
+
+    auto* list = window.playlistPanel_->view();
+    list->setFocus();
+    QTest::keyClick(handle, Qt::Key_Down);
+    QCOMPARE(list->currentIndex().row(), 1);
+    QCOMPARE(window.engine_.volume(), 5);
+    const auto point = list->visualRect(list->currentIndex()).center();
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, point);
+    QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, point);
+    QTRY_VERIFY(window.vlcPlaybackStarted_ && window.engine_.isPlaying());
+    window.toggleFullScreen();
+    QTRY_VERIFY(window.isFullScreen());
+    QTest::keyClick(handle, Qt::Key_Down);
+    QCOMPARE(window.engine_.volume(), 0);
+    window.volumeNotice_->hide();
+    QTest::keyClick(handle, Qt::Key_Down);
+    QVERIFY(window.volumeNotice_->isVisible());
+    QTest::keyClick(handle, Qt::Key_Right);
+    QTRY_VERIFY_WITH_TIMEOUT(window.engine_.time() >= 4900, 2500);
+    QCOMPARE(window.playlistModel_->currentIndex(), 1);
   }
 
   void playbackTrackMenus() {

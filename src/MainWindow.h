@@ -148,6 +148,7 @@ class MainWindow final : public CommonWindow {
   void stepVideoFrame(bool backward);
   void requestPlaybackSeek(qint64 timeMs);
   void seekBy(qint64 milliseconds);
+  bool handlePlaybackArrow(QWidget* target, const QKeyEvent* event);
   void updatePlaybackRateControls();
   void populateVideoMenu(AppMenu& menu);
   void addPlaybackMenus(AppMenu& menu);

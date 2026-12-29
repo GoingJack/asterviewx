@@ -92,6 +92,8 @@ extern "C" {
 
 namespace {
 
+constexpr int kSeekStepMs = 5000;
+
 // Long screenshots can be tens of megapixels. Keep compression and the
 // atomic file commit off the UI thread, even if the user exits mid-write.
 class ScreenshotWriter final : public QThread {
@@ -429,6 +431,7 @@ void MainWindow::buildUi() {
   videoStack_->setStyleSheet("#videoStack { background: black; }");
   videoStack_->setContextMenuPolicy(Qt::CustomContextMenu);
   videoStack_->setMouseTracking(true);
+  videoStack_->setFocusPolicy(Qt::ClickFocus);
 
   yuvWidget_ = new YuvOpenGLWidget(videoStack_);
   yuvWidget_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -707,8 +710,11 @@ void MainWindow::connectLibrarySignals() {
 #endif
   connect(playlistPanel_, &PlaylistPanel::previewRequested,
           this, &MainWindow::previewVideoIndex);
-  connect(playlistPanel_, &PlaylistPanel::playRequested, this,
-          [this](int row) { if (showingImageList_) showImageIndex(row); else playPlaylistIndex(row); });
+  connect(playlistPanel_, &PlaylistPanel::playRequested, this, [this](int row) {
+    if (showingImageList_) return showImageIndex(row);
+    playPlaylistIndex(row);
+    videoStack_->setFocus();
+  });
   connect(playlistPanel_, &PlaylistPanel::removeRequested, this, &MainWindow::removePlaylistItems);
   connect(playlistPanel_, &PlaylistPanel::clearRequested, this, [this] {
     if (showingImageList_) imageModel_->clear(); else clearPlaylist();
@@ -1009,6 +1015,7 @@ void MainWindow::addToPlaylist(const QStringList& files, bool playFirstAdded) {
   if (playFirstAdded) {
     playPlaylistIndex(first, false);
     playlistPanel_->revealFile(playlistModel_->fileAt(first));
+    videoStack_->setFocus();
   } else {
     playlistPanel_->scrollToCurrent();
   }
@@ -1306,12 +1313,16 @@ void MainWindow::stepVideoFrame(bool backward) {
 }
 
 void MainWindow::seekBy(qint64 milliseconds) {
-  if (selectedVideoFile().isEmpty() || playbackStarting_) return;
-  beginSeek();
-  const qint64 maximum = std::max(0, positionSlider_->maximum() - 1);
-  positionSlider_->setValue(static_cast<int>(std::clamp<qint64>(
-      positionSlider_->value() + milliseconds, 0, maximum)));
-  finishSeek();
+  const int duration = positionSlider_->maximum();
+  if (selectedVideoFile().isEmpty() || playbackStarting_ || seeking_ || duration <= 0) return;
+  const int current = positionSlider_->value();
+  const auto target = std::clamp<qint64>(current + milliseconds, 0, duration - 1);
+  // Holding an arrow at either end should not keep restarting the decoder.
+  if (target != current) {
+    beginSeek();
+    positionSlider_->setValue(static_cast<int>(target));
+    finishSeek();
+  }
   showControlsTemporarily();
 }
 
@@ -1534,6 +1545,7 @@ void MainWindow::updatePlaylistPanelMinimumWidth() {
 
 void MainWindow::togglePlayback() {
   if (showingImageList_ || stepPending_) return;
+  if (playlistPanel_ && playlistPanel_->isAncestorOf(focusWidget())) videoStack_->setFocus();
   if (playbackStarting_) {
     // libVLC reports itself as not playing while a slow decoder is opening.
     // Re-entering playCurrent() in that window would synchronously destroy
@@ -1861,6 +1873,8 @@ void MainWindow::addPlaybackMenus(AppMenu& menu) {
   seek->addAction(tr("Previous frame\tD"), this, [this] { stepVideoFrame(true); });
   seek->addAction(tr("Next frame\tF"), this, [this] { stepVideoFrame(false); });
   seek->addSeparator();
+  seek->addAction(tr("Back 5 seconds\t←"), this, [this] { seekBy(-kSeekStepMs); });
+  seek->addAction(tr("Forward 5 seconds\t→"), this, [this] { seekBy(kSeekStepMs); });
   seek->addAction(tr("Back 10 seconds\tShift+←"), this, [this] { seekBy(-10000); });
   seek->addAction(tr("Forward 10 seconds\tShift+→"), this, [this] { seekBy(10000); });
   if (playlistPanel_ && (playlistPanel_->browseCount() > 1 ||
@@ -2726,8 +2740,6 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
   }
   switch (event->key()) {
     case Qt::Key_Space: togglePlayback(); return;
-    case Qt::Key_Left: previousMedia(); return;
-    case Qt::Key_Right: nextMedia(); return;
     case Qt::Key_F10: engine_.toggleMute(); volumeSlider_->setValue(engine_.volume()); return;
     case Qt::Key_F11: volumeSlider_->setValue(std::max(0, volumeSlider_->value() - 10)); return;
     case Qt::Key_F12: volumeSlider_->setValue(std::min(100, volumeSlider_->value() + 10)); return;
@@ -2738,6 +2750,32 @@ void MainWindow::keyPressEvent(QKeyEvent* event) {
     default: break;
   }
   CommonWindow::keyPressEvent(event);
+}
+
+bool MainWindow::handlePlaybackArrow(QWidget* target, const QKeyEvent* event) {
+  // Qt also marks the standard arrow keys as keypad keys on macOS.
+  if ((event->modifiers() & ~Qt::KeypadModifier) || selectedVideoFile().isEmpty() ||
+      videoStack_->currentWidget() == emptyMediaWidget_) return false;
+  // An unused key can bubble from the library's search box to its parent.
+  if (playlistPanel_ && (playlistPanel_->isAncestorOf(target) ||
+                         playlistPanel_->isAncestorOf(focusWidget()))) return false;
+
+  switch (event->key()) {
+    case Qt::Key_Left: seekBy(-kSeekStepMs); return true;
+    case Qt::Key_Right: seekBy(kSeekStepMs); return true;
+    case Qt::Key_Up:
+    case Qt::Key_Down: {
+      if (target == muteButton_) {
+        showVolumeSlider();
+        volumeHideTimer_->start(900);
+      }
+      const int previous = volumeSlider_->value();
+      volumeSlider_->setValue(previous + (event->key() == Qt::Key_Up ? 5 : -5));
+      if (volumeSlider_->value() == previous && isVisible()) showVolumeNotice(previous);
+      return true;
+    }
+    default: return false;
+  }
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
@@ -2759,6 +2797,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
   }
   auto* eventWidget = qobject_cast<QWidget*>(watched);
   const bool eventInsideWindow = eventWidget && eventWidget->window() == this;
+  // Handle arrows before the focused slider or button consumes them.
+  if (eventInsideWindow && event->type() == QEvent::KeyPress &&
+      handlePlaybackArrow(eventWidget, static_cast<QKeyEvent*>(event))) return true;
   if (eventInsideWindow && event->type() == QEvent::ShortcutOverride &&
       qobject_cast<QLineEdit*>(eventWidget)) {
     auto* key = static_cast<QKeyEvent*>(event);
@@ -2786,15 +2827,6 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
       showVolumeSlider();
       QCoreApplication::sendEvent(volumeSlider_, event);
       return true;
-    }
-    if (watched == muteButton_ && event->type() == QEvent::KeyPress) {
-      const auto key = static_cast<QKeyEvent*>(event)->key();
-      if (key == Qt::Key_Up || key == Qt::Key_Down) {
-        showVolumeSlider();
-        volumeSlider_->setValue(volumeSlider_->value() + (key == Qt::Key_Up ? 5 : -5));
-        volumeHideTimer_->start(900);
-        return true;
-      }
     }
   }
   if (watched == positionSlider_) {

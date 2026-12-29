@@ -48,6 +48,7 @@ extern "C" {
 #include <QProcess>
 #include <QSettings>
 #include <QSlider>
+#include <QStackedWidget>
 #include <QTimer>
 #include "VideoPreviewLoader.h"
 
@@ -469,10 +470,12 @@ class MediaTests final : public QObject {
     QCoreApplication::processEvents();
     window.imageViewer_->previousImage();
     QCOMPARE(window.imageViewer_->currentFile(), last);
-    window.imageViewer_->previousImage();
+    QTest::keyClick(&window, Qt::Key_Left);
     QCOMPARE(window.imageViewer_->currentFile(), first);
-    window.imageViewer_->nextImage();
+    QTest::keyClick(&window, Qt::Key_Right);
     QCOMPARE(window.imageViewer_->currentFile(), last);
+    QTest::keyClick(&window, Qt::Key_Up);
+    QCOMPARE(window.volumeSlider_->value(), 0);
     window.imageViewer_->nextImage();
     QCOMPARE(window.imageViewer_->currentFile(), last);
   }
@@ -706,6 +709,68 @@ class MediaTests final : public QObject {
     QCOMPARE(window.pendingTimelinePreviewTimeMs_, slider->value());
     QCOMPARE(paintedKnobCenter(slider), end.x());
     QVERIFY(!window.engine_.isPlaying());
+  }
+
+  void playbackArrows() {
+    if (qEnvironmentVariableIsEmpty("ASTERVIEWX_TEST_MEDIA"))
+      QSKIP("Run tests/make_media.py for fixtures");
+    MainWindow window;
+    QTest::keyClick(&window, Qt::Key_Up);
+    QCOMPARE(window.volumeSlider_->value(), 0);
+    const auto movie = fixtures_.absoluteFilePath("红色.mp4");
+    window.openMediaFiles({movie, fixtures_.absoluteFilePath("蓝色.mp4")});
+    auto* progress = window.positionSlider_;
+    QTRY_VERIFY(window.canCaptureVideoFrame() && progress->maximum() == 20000);
+
+    QTest::keyClick(&window, Qt::Key_Right);
+    QCOMPARE(window.selectedVideoFile(), movie);
+    QCOMPARE(progress->value(), 5000);
+    QTest::keyClick(progress, Qt::Key_Right);
+    QCOMPARE(progress->value(), 10000);
+    QTest::keyClick(window.playButton_, Qt::Key_Left, Qt::KeypadModifier);
+    QCOMPARE(progress->value(), 5000);
+    QTRY_VERIFY(window.canCaptureVideoFrame());
+    QCOMPARE(window.previewTimeUs_, 5000000);
+    QVERIFY(!window.engine_.isPlaying());
+
+    QTest::keyClick(progress, Qt::Key_Up);
+    QCOMPARE(window.engine_.volume(), 5);
+    QCOMPARE(progress->value(), 5000);
+    window.volumeSlider_->setValue(98);
+    QTest::keyClick(&window, Qt::Key_Up);
+    QCOMPARE(window.engine_.volume(), 100);
+    QTest::keyClick(&window, Qt::Key_Down);
+    QCOMPARE(window.engine_.volume(), 95);
+    window.volumeSlider_->setValue(2);
+    QTest::keyClick(window.videoStack_, Qt::Key_Down);
+    QCOMPARE(window.engine_.volume(), 0);
+
+    progress->setSliderDown(true);
+    QTest::keyClick(progress, Qt::Key_Right);
+    QCOMPARE(progress->value(), 5000);
+    QVERIFY(window.seeking_);
+    progress->setSliderDown(false);
+
+    QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier, QString(), true);
+    for (int i = 0; i < 3; ++i) QCoreApplication::sendEvent(progress, &repeat);
+    QCOMPARE(progress->value(), 19999);
+    const auto request = window.videoPreviewRequestId_;
+    QCoreApplication::sendEvent(progress, &repeat);
+    QCOMPARE(window.videoPreviewRequestId_, request);
+    for (int i = 0; i < 4; ++i) QTest::keyClick(&window, Qt::Key_Left);
+    QCOMPARE(progress->value(), 0);
+    QCOMPARE(window.selectedVideoFile(), movie);
+
+    window.playCurrent();
+    QTRY_VERIFY(window.vlcPlaybackStarted_ && window.engine_.isPlaying());
+    const int start = progress->value();
+    QTest::keyClick(window.videoStack_, Qt::Key_Right);
+    QTest::keyClick(window.videoStack_, Qt::Key_Right);
+    QTest::keyClick(window.videoStack_, Qt::Key_Left);
+    QTRY_VERIFY_WITH_TIMEOUT(window.engine_.time() >= start + 4900 &&
+                             window.engine_.time() < start + 7000, 2500);
+    QCOMPARE(window.selectedVideoFile(), movie);
+    QVERIFY(window.engine_.isPlaying());
   }
 
   void playbackTransitions() {

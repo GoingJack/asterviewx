@@ -242,6 +242,8 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 
 运行 `asterviewx_tests timelinePixelMapping timelineClickAlignment playbackTransitions`。第一项直接检查渲染出的圆心和目标毫秒值，覆盖短片、长视频、轨道两端和超宽窗口，无需媒体样本。后两项使用上面的合成视频，验证点击、拖动、跨小时跳转和播放中旧进度延迟返回。可设置 `QT_SCALE_FACTOR` 复测不同缩放比例。
 
+使用同一组合成视频运行 `asterviewx_tests playbackArrows`，检查播放和暂停时的 5 秒跳转、连续按键、片头片尾、拖动进度条时的按键处理和音量上下限。
+
 ### 剪贴板历史
 
 在 Windows 11 x64 上分别用 Qt 5.15.16 和 Qt 6.5.10 验证了中英文界面、两种布局及退出后恢复。两组 `clipboard` 各通过 10 项，`clipboard_integration` 各通过 4 项，统计包含初始化和清理。原生设置页在多个缩放比例下验证了两个标签的文字高度、等宽布局和切换行为。本机不允许创建独立窗口站，`clipboard_windows` 跳过。
@@ -286,12 +288,13 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 
 - `playbackSettings` 检查旧版设置读取、恢复默认、取消及保存后重新打开。
 - `playerControls` 检查播放条布局、音量浮条、静音恢复、进度跳转、右键菜单和独立窗口的偏好同步。设置 `ASTERVIEWX_TEST_UI` 时会导出 `player-volume.png`。
+- `playbackArrowFocus` 检查进度条、搜索框和列表获得焦点时的方向键行为，以及双击视频后能否直接跳转和调节音量。
 - `playbackTrackMenus` 检查未加载音轨时隐藏空菜单、播放中切换音轨和外挂字幕入口。
 - `playbackRateControl` 检查最小窗口布局、右键菜单的 7 档倍速、取消选择、暂停状态和设置恢复。播放中还会比较 `2×` 和 `0.5×` 的媒体进度与实际耗时。
 
 ```powershell
 $env:ASTERVIEWX_TEST_DESKTOP = '1'
-.\build-vs\Release\asterviewx_desktop_tests.exe playbackSettings playerControls playbackTrackMenus playbackRateControl
+.\build-vs\Release\asterviewx_desktop_tests.exe playbackSettings playerControls playbackArrowFocus playbackTrackMenus playbackRateControl
 Remove-Item Env:\ASTERVIEWX_TEST_DESKTOP
 ```
 
