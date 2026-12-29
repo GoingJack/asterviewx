@@ -139,7 +139,7 @@ ScrollCapturePanel::~ScrollCapturePanel() {
 }
 
 bool ScrollCapturePanel::place(QRect selection, bool canOverlap) {
-  area_ = selection;
+  globalArea_ = QRect(parentWidget()->mapToGlobal(selection.topLeft()), selection.size());
   const QSize canvas = parentWidget()->size();
   const int side = 202;
   const int margin = 12;
@@ -237,8 +237,16 @@ void ScrollCapturePanel::status(const QString& text, bool warning, const QString
 }
 
 void ScrollCapturePanel::stepAutoScroll(const ScrollCapture::Progress& progress) {
-  const QPoint cursor = parentWidget()->mapFromGlobal(QCursor::pos());
-  if (!area_.contains(cursor) || geometry().contains(cursor)) {
+  lastMove_ = progress.moves;
+#ifdef Q_OS_MACOS
+  if (!autoClock_.isValid() && !macAutoScrollAllowed()) {
+    autoStop_ = AutoStop::Permission;
+    automatic_->setChecked(false);
+    return;
+  }
+#endif
+  const QPoint cursor = QCursor::pos();
+  if (!globalArea_.contains(cursor) || rect().contains(mapFromGlobal(cursor))) {
     if (autoClock_.isValid())
       automatic_->setChecked(false);
     else
@@ -252,7 +260,6 @@ void ScrollCapturePanel::stepAutoScroll(const ScrollCapture::Progress& progress)
   }
   if (!autoClock_.isValid()) autoClock_.start();
   const auto now = autoClock_.elapsed();
-  lastMove_ = progress.moves;
   using Action = ScrollPacer::Action;
   const auto action = pacer_.advance(now, progress.travel, progress.direction,
                                      progress.movingHeight, progress.pending);
@@ -303,6 +310,8 @@ void ScrollCapturePanel::refresh() {
     message_->setToolTip(progress.error);
   } else if (automatic_->isChecked()) {
     stepAutoScroll(progress);
+  } else if (autoStop_ == AutoStop::Permission) {
+    status(tr("Allow Accessibility in System Settings"), true, tr("Allow Accessibility"));
   } else if (autoStop_ == AutoStop::LargeStep) {
     status(tr("Enlarge selection or scroll slowly"), true, tr("Scroll slowly"));
   } else if (autoStop_ == AutoStop::Changing) {

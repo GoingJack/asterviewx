@@ -17,12 +17,14 @@
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScreen>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QWindow>
 
 #include <algorithm>
 #include <stdexcept>
@@ -155,6 +157,71 @@ void decorate(QImage& image) {
 class ScrollTests final : public QObject {
   Q_OBJECT
  private slots:
+#ifdef Q_OS_MACOS
+  void nativeScrollHitTest() {
+    if (QGuiApplication::platformName() != "cocoa") QSKIP("Requires macOS window hit testing");
+    auto* screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen);
+    const QRect area(95, 110, 360, 280);
+    QScrollArea page;
+    page.setWindowFlags(Qt::FramelessWindowHint);
+    auto* content = new QWidget;
+    content->setAttribute(Qt::WA_TransparentForMouseEvents);  // Deliver directly to the viewport.
+    content->resize(300, 1400);
+    page.setWidget(content);
+    page.setGeometry(area.translated(screen->geometry().topLeft()));
+    page.show();
+    page.raise();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    const auto frame = document(area.width(), area.height());
+    QImage surface(screen->size(), QImage::Format_RGB32);
+    surface.fill(Qt::darkGray);
+    QPainter(&surface).drawImage(area.topLeft(), frame);
+    ScreenSelectionOverlay overlay;
+    overlay.beginScreenshot(screen, surface, false);
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    overlay.updateSelection(area);
+    const auto hit = [&](QPoint point) {
+      return QGuiApplication::topLevelAt(screen->geometry().topLeft() + point);
+    };
+    QTRY_COMPARE(hit(area.center()), overlay.windowHandle());
+    overlay.beginScrolling(std::make_unique<Frames>(QList<QImage>{frame}), true);
+    auto* panel = overlay.scrollPanel_;
+    QVERIFY(panel && panel->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(panel->isActiveWindow(), 1000);
+    QVERIFY(!overlay.geometry().intersects(page.geometry()));
+    for (auto* shade : overlay.scrollShades_)
+      QVERIFY(!shade->geometry().intersects(page.geometry()));
+    QTRY_COMPARE_WITH_TIMEOUT(hit(area.center()), page.windowHandle(), 1000);
+    // Deliver test wheel input only to the native hit-test result, without
+    // posting a system-wide event or moving the user's pointer.
+    const auto pos = screen->geometry().topLeft() + area.center();
+    auto* target = hit(area.center());
+    QWheelEvent wheel(target->mapFromGlobal(pos), pos, QPoint(0, -50), QPoint(0, -120),
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(target, &wheel);
+    QVERIFY(page.verticalScrollBar()->value() > 0);
+    const auto* button = panel->findChild<QPushButton*>("scrollAuto");
+    QVERIFY(button);
+    QTRY_COMPARE(QGuiApplication::topLevelAt(button->mapToGlobal(button->rect().center())),
+                 overlay.windowHandle());
+    if (!macAutoScrollAllowed()) {
+      QTest::keyClick(&overlay, Qt::Key_A);
+      const auto* message = panel->findChild<QLabel*>("scrollMessage");
+      QVERIFY(message);
+      QTRY_COMPARE(message->accessibleName(),
+                   ScrollCapturePanel::tr("Allow Accessibility in System Settings"));
+      QVERIFY(!button->isChecked());
+    }
+    QTest::keyClick(&overlay, Qt::Key_Return);
+    QTRY_VERIFY(overlay.isLongScreenshot());
+    QCOMPARE(overlay.geometry(), screen->geometry());
+    QVERIFY(overlay.scrollShades_.isEmpty());
+    QTRY_COMPARE(hit(area.center()), overlay.windowHandle());
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+  }
+#endif
+
   void captureErrorKeepsResult() {
     const auto page = document(550, 800);
     QList<QImage> frames{page.copy(0, 100, 550, 500), page.copy(0, 300, 550, 500)};

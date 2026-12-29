@@ -541,6 +541,9 @@ void ScreenSelectionOverlay::paintEvent(QPaintEvent*) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
   if (scrollPanel_) {
+#ifdef Q_OS_MACOS
+    if (!scrollScreen_.isEmpty()) return;  // Only the controls remain in this window.
+#endif
     p.setCompositionMode(QPainter::CompositionMode_Source);
     p.fillRect(rect(), QColor(5, 9, 20, 116));
     p.fillRect(selection_.adjusted(-2, -2, 2, 2), Qt::transparent);

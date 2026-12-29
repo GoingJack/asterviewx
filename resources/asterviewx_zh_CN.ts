@@ -281,6 +281,8 @@
   <message><source>Copy</source><translation>复制</translation></message>
   <message><source>Preparing…</source><translation>正在准备…</translation></message>
   <message><source>Move the pointer inside</source><translation>鼠标移入选区后开始滚动</translation></message>
+  <message><source>Allow Accessibility in System Settings</source><translation>请在系统设置中允许辅助功能</translation></message>
+  <message><source>Allow Accessibility</source><translation>请允许辅助功能</translation></message>
   <message><source>No more movement</source><translation>页面未移动，已停止自动滚动</translation></message>
   <message><source>Scroll manually here</source><translation>请在选区内手动滚动</translation></message>
   <message><source>Scrolling down</source><translation>正在向下滚动</translation></message>

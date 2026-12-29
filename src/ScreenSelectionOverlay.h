@@ -119,6 +119,10 @@ class ScreenSelectionOverlay final : public QWidget {
   ScreenshotEditor editor_;
   ScreenshotEditor::Stroke stroke_;
   ScreenshotToolbar* screenshotTools_ = nullptr;
+#ifdef Q_OS_MACOS
+  QRect scrollScreen_;
+  QList<QWidget*> scrollShades_;
+#endif
   ScrollCapturePanel* scrollPanel_ = nullptr;
   QScrollBar* reviewScroll_ = nullptr;
   QTimer* reviewPan_ = nullptr;

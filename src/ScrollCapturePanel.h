@@ -38,7 +38,7 @@ class ScrollCapturePanel final : public QWidget {
   void status(const QString& text, bool warning = false, const QString& shortText = {});
   void stepAutoScroll(const ScrollCapture::Progress& progress);
 
-  QRect area_;
+  QRect globalArea_;
   ScrollPreview* preview_;
   QLabel* title_;
   QLabel* dimensions_;
@@ -59,6 +59,6 @@ class ScrollCapturePanel final : public QWidget {
   ScrollPacer pacer_;
   bool finishing_ = false;
   ScreenshotOutput output_ = ScreenshotOutput::Edit;
-  enum class AutoStop { None, Idle, LargeStep, Changing, Manual };
+  enum class AutoStop { None, Idle, LargeStep, Changing, Manual, Permission };
   AutoStop autoStop_ = AutoStop::None;
 };

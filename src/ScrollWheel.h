@@ -2,6 +2,10 @@
 
 #include <QtGlobal>
 
+#ifdef Q_OS_MACOS
+bool macAutoScrollAllowed();
+#endif
+
 // 120 units = one notch. Never activate, click or move the pointer.
 // A change of target window ends the automatic run.
 bool scrollUnderPointer(int direction, quintptr& target, int units = 120);

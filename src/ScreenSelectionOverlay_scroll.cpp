@@ -15,6 +15,36 @@
 #include <QTimer>
 #include <QToolTip>
 
+#ifdef Q_OS_MACOS
+namespace {
+// Never put a native window across the scrollable part of the page. Cocoa
+// can route a wheel gesture differently from a click through a visual mask.
+class ScrollShade final : public QWidget {
+ public:
+  ScrollShade(QWidget* parent, const QRect& strip, QRect selection)
+      : QWidget(parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
+                            Qt::WindowDoesNotAcceptFocus | Qt::NoDropShadowWindowHint),
+        border_(selection.translated(-strip.topLeft()).adjusted(-3, -3, 3, 3)) {
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+    setGeometry(strip);
+  }
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter p(this);
+    p.fillRect(rect(), QColor(5, 9, 20, 116));
+    p.setPen(QPen(QColor("#728bff"), 2));
+    p.drawRect(border_);
+  }
+
+ private:
+  QRect border_;
+};
+}  // namespace
+#endif
+
 void ScreenSelectionOverlay::startScrolling() {
   if (mode_ != Mode::Screenshot || scrollPanel_ || reviewScroll_ || selection_.isEmpty() ||
       selecting_ || drawing_ || dragMode_ != DragMode::None || !targetScreen_) return;
@@ -78,10 +108,29 @@ void ScreenSelectionOverlay::beginScrolling(std::unique_ptr<ScreenCaptureSource>
   screenshotTools_->hide();
   sizeLabel_->hide();
   setCursor(Qt::ArrowCursor);
-  // A real hole passes native scroll gestures (including trackpads) through.
-  // The extra rim keeps fractional-DPI rounding outside the captured pixels.
-  QRegion outside = QRegion(rect()).subtracted(selection_.adjusted(-2, -2, 2, 2));
-  setMask(outside.united(panel->geometry()));
+  // Keep fractional-DPI rounding outside the captured pixels.
+  const auto outside = QRegion(rect()).subtracted(selection_.adjusted(-2, -2, 2, 2));
+#ifdef Q_OS_MACOS
+  if (QGuiApplication::platformName() == QStringLiteral("cocoa")) {
+    scrollScreen_ = geometry();
+    const auto origin = scrollScreen_.topLeft();
+    setGeometry(panel->geometry().translated(origin));
+    panel->move(0, 0);
+    // AppKit repositions small tool windows below the menu bar. Clip them
+    // first so the upper shade cannot slide into the captured area.
+    const auto strips = outside.translated(origin)
+                            .intersected(targetScreen_->availableGeometry())
+                            .subtracted(geometry());
+    for (const auto& strip : strips) {
+      auto* shade = new ScrollShade(this, strip, selection_.translated(origin));
+      scrollShades_.append(shade);
+      shade->show();
+    }
+  } else
+#endif
+  {
+    setMask(outside.united(panel->geometry()));
+  }
   connect(panel, &ScrollCapturePanel::cancelled, this, &ScreenSelectionOverlay::cancel);
   connect(panel, &ScrollCapturePanel::completed, this, &ScreenSelectionOverlay::reviewScroll);
   const auto stopIfActive = [this, panel] {
@@ -98,6 +147,14 @@ void ScreenSelectionOverlay::resetScrolling() {
   if (scrollPanel_) {
     scrollPanel_->stop();
     scrollPanel_->hide();
+#ifdef Q_OS_MACOS
+    if (!scrollScreen_.isEmpty()) {
+      qDeleteAll(scrollShades_);
+      scrollShades_.clear();
+      setGeometry(scrollScreen_);
+      scrollScreen_ = {};
+    }
+#endif
     scrollPanel_->deleteLater();
     scrollPanel_ = nullptr;
     clearMask();
