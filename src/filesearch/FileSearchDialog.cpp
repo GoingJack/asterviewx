@@ -1,7 +1,7 @@
 #include "FileSearchDialog.h"
 
 #include "app/settings/AppSettings.h"
-#include "media/library/PlaylistModel.h"
+#include "media/MediaTypes.h"
 #include "ui/AppIcons.h"
 #include "ui/controls/AppControls.h"
 #include "ui/menu/AppMenu.h"
@@ -919,7 +919,7 @@ void FileSearchDialog::openSelection() {
   if (path.isEmpty()) return;
   const QFileInfo file(path);
   if (!file.exists()) return notice(tr("File unavailable. Refresh the index."));
-  if (file.isFile() && (PlaylistModel::isSupportedImage(path) || PlaylistModel::isSupportedVideo(path))) {
+  if (file.isFile() && (MediaTypes::isImage(path) || MediaTypes::isVideo(path))) {
     hide();
     emit openMedia(path);
   } else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {

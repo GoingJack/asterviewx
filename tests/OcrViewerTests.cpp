@@ -1,7 +1,7 @@
 #include "app/AppStartup.h"
 #include "ui/window/CommonWindow.h"
 #include "media/viewer/ImageViewerWindow.h"
-#include "media/MediaFiles.h"
+#include "base/FileUtils.h"
 #include "ocr/OcrJob.h"
 #include "ocr/OcrPanel.h"
 
@@ -71,10 +71,10 @@ class OcrViewerTests final : public QObject {
   void safeTextExport() {
     const auto path = dir_.filePath("文字.txt");
     const auto text = QStringLiteral("本地文字\nSecond line 100% · \U0001F680");
-    QVERIFY(MediaFiles::writeText(text, path).isEmpty());
-    QVERIFY(!MediaFiles::writeText("replace", path, path).isEmpty());
-    QVERIFY(!MediaFiles::writeText("replace", dir_.filePath("image.png")).isEmpty());
-    QVERIFY(!MediaFiles::writeText("replace", dir_.filePath("missing/out.txt")).isEmpty());
+    QVERIFY(FileUtils::writeText(text, path).isEmpty());
+    QVERIFY(!FileUtils::writeText("replace", path, path).isEmpty());
+    QVERIFY(!FileUtils::writeText("replace", dir_.filePath("image.png")).isEmpty());
+    QVERIFY(!FileUtils::writeText("replace", dir_.filePath("missing/out.txt")).isEmpty());
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), text.toUtf8());

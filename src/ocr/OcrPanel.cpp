@@ -2,7 +2,7 @@
 
 #include "OcrJob.h"
 #include "OcrOverlay.h"
-#include "media/MediaFiles.h"
+#include "base/FileUtils.h"
 #include "ui/AppIcons.h"
 #include "ui/controls/AppControls.h"
 #include "ui/menu/AppMenu.h"
@@ -408,7 +408,7 @@ void OcrPanel::saveText(QWidget* parent, const QString& text) {
   dialog.setAcceptMode(QFileDialog::AcceptSave);
   dialog.setDefaultSuffix("txt");
   if (dialog.exec() != QDialog::Accepted) return;
-  const auto error = MediaFiles::writeText(text, dialog.selectedFiles().first(), original);
+  const auto error = FileUtils::writeText(text, dialog.selectedFiles().first(), original);
   if (!error.isEmpty()) QMessageBox::warning(parent, tr("Save text"), error);
 }
 

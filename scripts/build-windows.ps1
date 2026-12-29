@@ -8,6 +8,7 @@ param(
   [string]$FfmpegRoot = $env:FFMPEG_ROOT,
   [switch]$SkipOcrBuild,
   [switch]$Test,
+  [switch]$DesktopTest,
   [switch]$Package
 )
 
@@ -35,13 +36,13 @@ foreach ($item in 'include\libavcodec\avcodec.h','lib\avformat.lib','lib\avcodec
     throw "Missing FFmpeg SDK file or directory: $FfmpegRoot\$item"
   }
 }
-$testing = if ($Test) { 'ON' } else { 'OFF' }
+$testing = if ($Test -or $DesktopTest) { 'ON' } else { 'OFF' }
 $qt6 = Test-Path -LiteralPath (Join-Path $QtRoot 'lib\Qt6Widgets.lib')
 $packageOptions = @()
 if ($Package) { $packageOptions += '-DASTER_SPEECH=ON' }
 cmake -S $projectRoot -B $BuildDirectory -G 'Visual Studio 17 2022' -A x64 `
   "-DCMAKE_PREFIX_PATH=$QtRoot" "-DVLC_ROOT=$VlcRoot" "-DFFMPEG_ROOT=$FfmpegRoot" `
-  "-DBUILD_TESTING=$testing" "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6=$(-not $qt6)" @packageOptions
+  "-DASTER_BUILD_APP=ON" "-DBUILD_TESTING=$testing" "-DCMAKE_DISABLE_FIND_PACKAGE_Qt6=$(-not $qt6)" @packageOptions
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 cmake --build $BuildDirectory --config $Configuration --parallel
@@ -57,6 +58,34 @@ if (-not $SkipOcrBuild) {
 if ($Test) {
   ctest --test-dir $BuildDirectory -C $Configuration --output-on-failure
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if ($DesktopTest) {
+  # Keep clipboard, global hotkey and desktop capture tests out of this session.
+  $cases = @(
+    'commonWindowFrame', 'minimumWindowSize', 'fileSearchIntegration',
+    'recordingLayout', 'settingsLayout', 'libraryLayout', 'independentImages',
+    'previewMenus', 'playbackSettings'
+  )
+  if ($env:ASTERVIEWX_TEST_MEDIA) {
+    $cases += @(
+      'librarySearchWidth', 'independentVideos', 'playerControls', 'playbackArrowFocus',
+      'playbackTrackMenus', 'playbackRateControl', 'rendererTransitions'
+    )
+  } else {
+    Write-Warning 'Set ASTERVIEWX_TEST_MEDIA to the test fixtures directory to include video playback.'
+  }
+  $platform = $env:QT_QPA_PLATFORM
+  $desktop = $env:ASTERVIEWX_TEST_DESKTOP
+  try {
+    $env:QT_QPA_PLATFORM = 'windows'
+    $env:ASTERVIEWX_TEST_DESKTOP = '1'
+    $runner = Join-Path (Join-Path $BuildDirectory $Configuration) 'asterviewx_desktop_tests.exe'
+    & $runner -v1 @cases
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  } finally {
+    $env:QT_QPA_PLATFORM = $platform
+    $env:ASTERVIEWX_TEST_DESKTOP = $desktop
+  }
 }
 if ($Package) {
   New-Item -ItemType Directory -Path $packageDirectory -Force | Out-Null

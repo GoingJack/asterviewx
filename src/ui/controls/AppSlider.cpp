@@ -1,5 +1,6 @@
-#include "PlayerSlider.h"
+#include "AppSlider.h"
 
+#include <QMouseEvent>
 #include <QStyleOptionSlider>
 #include <QStylePainter>
 
@@ -23,7 +24,7 @@ Track trackFor(const QSlider* slider, const QStyleOptionSlider& option) {
 }
 }  // namespace
 
-PlayerSlider::Target PlayerSlider::targetAt(int coordinate) const {
+AppSlider::Target AppSlider::targetAt(int coordinate) const {
   QStyleOptionSlider option;
   initStyleOption(&option);
   const auto [start, span] = trackFor(this, option);
@@ -38,11 +39,11 @@ PlayerSlider::Target PlayerSlider::targetAt(int coordinate) const {
   return target;
 }
 
-int PlayerSlider::valueAt(int coordinate) const {
+int AppSlider::valueAt(int coordinate) const {
   return targetAt(coordinate).value;
 }
 
-void PlayerSlider::setValueAt(int coordinate) {
+void AppSlider::setValueAt(int coordinate) {
   const auto target = targetAt(coordinate);
   setValue(target.value);
   if (pointerFraction_ != target.fraction) {
@@ -51,12 +52,57 @@ void PlayerSlider::setValueAt(int coordinate) {
   }
 }
 
-void PlayerSlider::sliderChange(SliderChange change) {
+bool AppSlider::event(QEvent* event) {
+  // A disabled slider still owns its area. Do not pass input to the
+  // surrounding widget (which may also have a click or wheel action).
+  switch (event->type()) {
+    case QEvent::Wheel:
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease:
+      return !isEnabled() || QSlider::event(event);
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseButtonRelease:
+    case QEvent::MouseMove:
+      if (!isEnabled()) return true;
+      break;
+    default:
+      return QSlider::event(event);
+  }
+
+  auto* mouse = static_cast<QMouseEvent*>(event);
+  const bool move = event->type() == QEvent::MouseMove;
+  if (!move && mouse->button() != Qt::LeftButton) return QSlider::event(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+  const auto point = mouse->position().toPoint();
+#else
+  const auto point = mouse->pos();
+#endif
+  const int coordinate = orientation() == Qt::Horizontal ? point.x() : point.y();
+  const bool release = event->type() == QEvent::MouseButtonRelease;
+  if (!move && !release && maximum() > minimum()) setSliderDown(true);
+  if (!isSliderDown()) {
+    if (move) emit pointerMoved(coordinate);
+    return QSlider::event(event);
+  }
+
+  setValueAt(coordinate);
+  if (release) {
+    emit pointerReleased(coordinate, rect().contains(point));
+    setSliderDown(false);
+  } else {
+    emit pointerMoved(coordinate);
+  }
+  if (!move) update();
+  return true;
+}
+
+void AppSlider::sliderChange(SliderChange change) {
   if (change == SliderValueChange || change == SliderRangeChange) pointerFraction_ = -1;
   QSlider::sliderChange(change);
 }
 
-void PlayerSlider::paintEvent(QPaintEvent* event) {
+void AppSlider::paintEvent(QPaintEvent* event) {
   if (orientation() != Qt::Horizontal || minimum() == maximum())
     return QSlider::paintEvent(event);
 

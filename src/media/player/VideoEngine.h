@@ -22,6 +22,8 @@ class VideoEngine final : public QObject {
   Q_OBJECT
 
  public:
+  enum class State { Playing, Paused, Stopped, Ended, Error };
+  Q_ENUM(State)
   enum class RenderMode { NativeWindow, OpenGL };
   Q_ENUM(RenderMode)
 
@@ -67,7 +69,7 @@ class VideoEngine final : public QObject {
  signals:
   void loaded(const QString& filePath);
   void loadFailed(const QString& error);
-  void stateChanged(int state);
+  void stateChanged(State state);
   void positionChanged(qint64 timeMs, qint64 durationMs);
   void frameReady(quint64 generation, VideoFramePtr frame);
   void firstFrame(quint64 generation);

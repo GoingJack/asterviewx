@@ -238,6 +238,13 @@ python tests/make_media.py build/fixtures --ffmpeg $ffmpeg
 
 必须在测试进程继承的环境里设置 `ASTERVIEWX_TEST_MEDIA`。未设置时，依赖视频样本的测试会标记跳过。可在 `Testing/Temporary/LastTest.log` 查看逐项结果。常规 CTest 不会采集桌面或音频设备。设置 `ASTERVIEWX_TEST_UI` 为已有输出目录时可导出测试窗口的截图。
 
+### 通用组件
+
+按[独立构建步骤](docs/BUILD.md#单独构建通用组件)运行 `ctest`，或在完整构建中使用 `ctest --test-dir build-vs -C Release -R "^(ui|media_common)$" --output-on-failure`。
+
+- [ui](tests/UiTests.cpp) 单独链接界面库，检查静态图标资源、控件、水平和竖直滑块、提示、窗口和菜单定位。
+- [media_common](tests/MediaCommonTests.cpp) 检查格式过滤、复制与导出保护、异步导入和中止、去重、播放顺序、旧版设置读取及会话保存。
+
 ### 视频进度条
 
 运行 `asterviewx_tests timelinePixelMapping timelineClickAlignment playbackTransitions`。第一项直接检查渲染出的圆心和目标毫秒值，覆盖短片、长视频、轨道两端和超宽窗口，无需媒体样本。后两项使用上面的合成视频，验证点击、拖动、跨小时跳转和播放中旧进度延迟返回。可设置 `QT_SCALE_FACTOR` 复测不同缩放比例。
@@ -259,6 +266,16 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 
 ### 桌面集成
 
+Windows 下使用 `-DesktopTest` 可在编译部署后看到真实窗口依次打开、操作和关闭。测试使用临时配置，执行时请保持桌面解锁，不切换焦点。先按上文生成样本，然后运行以下命令。
+
+```powershell
+$env:ASTERVIEWX_TEST_MEDIA = (Resolve-Path build/fixtures).Path
+$env:ASTERVIEWX_TEST_UI = (New-Item -ItemType Directory -Force build/ui-checks).FullName
+.\scripts\build-windows.ps1 -DesktopTest
+```
+
+脚本临时使用 `windows` 平台插件并在退出时恢复环境设置。未设置 `ASTERVIEWX_TEST_MEDIA` 时仍会检查窗口、图片、文件搜索、设置和录屏配置。设置后还会测试视频预览、音轨、倍速、进度跳转与渲染切换。`ASTERVIEWX_TEST_UI` 可选，用于导出控件和窗口图像。该组用例不采集真实桌面或音频设备，也不写入系统剪贴板。
+
 可在下面的倍速测试命令中追加界面用例名。这些用例均使用临时配置。
 
 - `commonWindowFrame` 对比主窗口与文件搜索、剪贴板历史、转写、应用设置和录屏窗口的标题栏及按钮，检查全屏切换、双击还原和关闭行为。CTest 的 `window_frame` 使用离屏插件。用 Windows 原生插件运行同一用例，还会检查边角缩放、最大化工作区和关闭后重新打开的还原尺寸。
@@ -271,7 +288,7 @@ ctest --test-dir build-vs -C Release -R '^clipboard' --output-on-failure
 - `librarySearchWidth` 在常规和最窄窗口下检查图片、视频和文件夹搜索。输入、筛选到一条或零条结果、点击清除、按退格或 Esc 时，侧栏、播放区、搜索框、排序框和列表内容区的位置与大小都应保持不变。
 - `captureShortcutSettings` 检查快捷键、保留键、应用内回退与重启恢复，也检查关闭到托盘默认启用、手动禁用后重启仍生效。Windows 的 `globalShortcutTransaction` 用额外注册模拟占用，覆盖旧版未勾选全局的配置自动注册、两组快捷键互换、保存失败回退、启动冲突和重试。
 - `settingsLayout` 检查设置入口、键盘与鼠标选键、错误提示、恢复默认和取消操作。`systemTray` 检查默认关闭到托盘、还原窗口、从托盘打开设置、暂停继续，以及退出前完成合成录屏并解码。桌面没有系统托盘时后者会跳过。
-- Windows 的 `trayMenuPlacement` 用负坐标副屏检查任务栏位于四边、图标在屏幕角落或折叠区时的菜单位置。能取得系统托盘图标位置时，`systemTray` 还会在播放器隐藏后弹出菜单，检查菜单留在工作区内且不遮挡图标，按 Esc 后正常关闭。
+- Windows 的 `asterviewx_ui_tests trayMenuPlacement` 用负坐标副屏检查任务栏位于四边、图标在屏幕角落或折叠区时的菜单位置。能取得系统托盘图标位置时，`systemTray` 还会在播放器隐藏后弹出菜单，检查菜单留在工作区内且不遮挡图标，按 Esc 后正常关闭。
 - Windows 的 `contextMenuPlacement` 覆盖屏幕边缘、按钮、二级菜单和高缩放下的狭小工作区。`menuWorkArea` 打开播放器菜单、标准菜单和倍速子菜单，验证它们避开任务栏，并在收到工作区或缩放变化通知后关闭。测试只在进程内模拟通知，不修改系统显示设置。
 - `shiftedDigitKeys` 检查 Shift 与数字行 0–9 的组合、数字小键盘区分及 Windows 键盘布局差异。`shortcutEntry` 检查逐键预览、松开修饰键、移开焦点、重复组合和取消编辑。
 - Windows 的 `occupiedShortcutRelease` 在测试对话框内模拟被占用的 `Ctrl+Shift+M` 只收到松开消息的情形，验证先松开修饰键、切换输入框和撤销。交互测试 `occupiedShortcutEntry` 需设置 `ASTERVIEWX_TEST_HOTKEYS=1` 并确保 `Ctrl+Shift+K` 可用。测试会临时占用该组合。在测试输入框按一次该组合，检查提示、保存失败后保留原键位及释放后重试。

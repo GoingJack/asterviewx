@@ -15,6 +15,8 @@ class ScreenshotDesktop {
     QImage image;
   };
 
+  static QVector<Frame> grab();
+
   // System sizes use the same units as the global screen origins. They can
   // differ from both the image pixels and the Qt widget sizes.
   bool reset(const QVector<Frame>& frames, const QVector<QSize>& systemSizes = {});

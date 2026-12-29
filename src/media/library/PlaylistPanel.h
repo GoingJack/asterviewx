@@ -40,6 +40,7 @@ class PlaylistPanel final : public QWidget {
   int browseCount() const;
   int browsePosition(int sourceRow) const;
   int sourceRowAt(int position) const;
+  QModelIndex replacementForRemoval(const QSet<int>& rows) const;
   void setCaptureDirectories(const QStringList& directories);
 
  protected:

@@ -1,6 +1,10 @@
 #include "ScreenshotDesktop.h"
 
+#include <QCursor>
+#include <QGuiApplication>
 #include <QPainter>
+#include <QPixmap>
+#include <QScreen>
 
 #include <limits>
 #include <utility>
@@ -81,6 +85,36 @@ QRect scaledRect(QRect rect, qreal scale) {
   return QRect(first, end - QPoint(1, 1));
 }
 }  // namespace
+
+QVector<ScreenshotDesktop::Frame> ScreenshotDesktop::grab() {
+  QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+  if (!screen) screen = QGuiApplication::primaryScreen();
+  if (!screen) return {};
+  QVector<Frame> frames;
+  auto screens = screen->virtualSiblings();
+  screens.removeAll(screen);
+  screens.prepend(screen);
+  // Freeze every display before showing any of the selection windows.
+  QList<QPoint> origins;
+  for (auto* display : screens) {
+    const auto bounds = display->geometry();
+    if (origins.contains(bounds.topLeft())) continue;  // Mirrored displays.
+    origins.append(bounds.topLeft());
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // Qt 5 Cocoa grabs the entire virtual desktop without bounds. Its
+    // offscreen plugin needs a bounded rectangle to find the backing store.
+    const auto platform = QGuiApplication::platformName();
+    const auto shot = platform == "cocoa" || platform == "offscreen"
+        ? display->grabWindow(0, bounds.x(), bounds.y(), bounds.width(), bounds.height())
+        : display->grabWindow(0);
+#else
+    const auto shot = display->grabWindow(0);
+#endif
+    if (shot.isNull()) return {};
+    frames.append(Frame{display, bounds, shot.toImage()});
+  }
+  return frames;
+}
 
 bool ScreenshotDesktop::reset(const QVector<Frame>& frames, const QVector<QSize>& systemSizes) {
   tiles_.clear();

@@ -1,7 +1,7 @@
 #include "RecordingWriter.h"
 
 #include "GifEncoder.h"
-#include "media/MediaFiles.h"
+#include "RecordingOutput.h"
 
 #include <QObject>
 #include <algorithm>
@@ -35,7 +35,7 @@ QString ffError(int result) {
 }  // namespace
 
 struct RecordingWriter::Impl {
-  MediaFiles::RecordingOutput output;
+  RecordingOutput output;
   AVFormatContext* format = nullptr;
   AVPacket* packet = av_packet_alloc();
   Track video;

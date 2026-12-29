@@ -1,6 +1,6 @@
 #include "FolderScanner.h"
 
-#include "PlaylistModel.h"
+#include "media/MediaTypes.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -23,8 +23,8 @@ void FolderScanner::run() {
   QDirIterator iterator(directory_, QDir::Files, QDirIterator::Subdirectories);
   while (!isInterruptionRequested() && iterator.hasNext()) {
     const QString path = iterator.next();
-    const bool supported = images_ ? PlaylistModel::isSupportedImage(path)
-                                   : PlaylistModel::isSupportedVideo(path);
+    const bool supported = images_ ? MediaTypes::isImage(path)
+                                   : MediaTypes::isVideo(path);
     if (!supported) continue;
     batch.append(path);
     if (batch.size() == kBatchSize) {

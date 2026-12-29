@@ -1,7 +1,9 @@
 #include "ImageViewerWindow.h"
 
 #include "app/settings/AppSettings.h"
-#include "media/MediaFiles.h"
+#include "base/FileUtils.h"
+#include "media/ImageExport.h"
+#include "media/MediaTypes.h"
 #include "ocr/OcrPanel.h"
 #include "ui/AppIcons.h"
 #include "ui/menu/AppMenu.h"
@@ -342,7 +344,7 @@ bool ImageViewerWindow::eventFilter(QObject* watched, QEvent* event) {
 
 void ImageViewerWindow::openImages() {
   const QStringList files = QFileDialog::getOpenFileNames(this, tr("Open images"), {},
-      tr("Images (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)"));
+      tr("Images (%1);;All files (*)").arg(MediaTypes::imagePatterns()));
   if (!files.isEmpty()) emit openImagesRequested(files);
 }
 
@@ -367,7 +369,7 @@ void ImageViewerWindow::saveImageAs() {
     QMessageBox::information(this, tr("Save original"), tr("Use Export to change the image format."));
     return;
   }
-  const QString error = MediaFiles::copyOriginal(source, target);
+  const QString error = FileUtils::copyOriginal(source, target);
   if (!error.isEmpty()) QMessageBox::warning(this, tr("Save original"), error);
 }
 
@@ -378,10 +380,10 @@ void ImageViewerWindow::exportImage() {
   QString filter;
   const QString path = QFileDialog::getSaveFileName(this, tr("Export current image"),
       (source.isEmpty() ? snapshotLabel_ : QFileInfo(source).completeBaseName()) + tr(" - export"),
-      MediaFiles::imageFilter(), &filter);
+      ImageExport::filter(), &filter);
   if (path.isEmpty()) return;
-  const QString error = MediaFiles::writeImage(
-      frame, MediaFiles::imageDestination(path, filter), source);
+  const QString error = ImageExport::write(
+      frame, ImageExport::destination(path, filter), source);
   if (!error.isEmpty()) QMessageBox::warning(this, tr("Export image"), error);
 }
 

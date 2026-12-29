@@ -1,6 +1,6 @@
 #include "PinnedScreenshot.h"
 
-#include "media/MediaFiles.h"
+#include "media/ImageExport.h"
 #include "ui/AppIcons.h"
 #include "ui/menu/AppMenu.h"
 
@@ -39,9 +39,9 @@ QString PinnedScreenshot::chooseDestination(QWidget* parent) {
   QString filter;
   auto path = QFileDialog::getSaveFileName(parent, tr("Save screenshot as…"),
                                            QDir(folder).filePath(name),
-                                           MediaFiles::imageFilter(), &filter);
+                                           ImageExport::filter(), &filter);
   if (path.isEmpty()) return {};
-  const auto destination = MediaFiles::imageDestination(path, filter);
+  const auto destination = ImageExport::destination(path, filter);
   if (destination != path && QFileInfo::exists(destination) &&
       QMessageBox::question(parent, tr("Save screenshot as…"),
                             tr("Replace the existing file?\n%1").arg(destination),
@@ -53,7 +53,7 @@ QString PinnedScreenshot::chooseDestination(QWidget* parent) {
 QString PinnedScreenshot::saveAs(QWidget* parent, const QImage& image) {
   const QString destination = chooseDestination(parent);
   if (destination.isEmpty()) return {};
-  const QString error = MediaFiles::writeImage(image, destination);
+  const QString error = ImageExport::write(image, destination);
   if (!error.isEmpty()) {
     QMessageBox::warning(parent, tr("Save screenshot as…"), error);
     return {};

@@ -525,7 +525,14 @@ void VideoEngine::updateProgress() {
 void VideoEngine::handleEvent(int eventType) {
   if (closing_ || !player_) return;
   const auto type = static_cast<libvlc_event_e>(eventType);
-  emit stateChanged(static_cast<int>(libvlc_media_player_get_state(player_)));
+  switch (libvlc_media_player_get_state(player_)) {
+    case libvlc_Playing: emit stateChanged(State::Playing); break;
+    case libvlc_Paused: emit stateChanged(State::Paused); break;
+    case libvlc_Stopped: emit stateChanged(State::Stopped); break;
+    case libvlc_Ended: emit stateChanged(State::Ended); break;
+    case libvlc_Error: emit stateChanged(State::Error); break;
+    default: break;
+  }
   if (type == libvlc_MediaPlayerPlaying) {
     progressTimer_.start();
     updateProgress();

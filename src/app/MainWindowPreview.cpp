@@ -3,13 +3,11 @@
 #include "app/settings/AppSettings.h"
 #include "clipboard/ClipboardDialog.h"
 #include "clipboard/ClipboardHistory.h"
+#include "media/MediaTypes.h"
 #include "media/library/PlaylistModel.h"
 #include "media/viewer/ImageViewerWindow.h"
 #include "ui/AppIcons.h"
 #include "ui/feedback/AppToolTip.h"
-#ifdef ASTER_FILE_SEARCH
-#include "filesearch/FileSearchDialog.h"
-#endif
 
 #include <QAction>
 #include <QApplication>
@@ -18,22 +16,9 @@
 #include <QMessageBox>
 #include <QScreen>
 #include <QShortcut>
-#include <QSlider>
 #include <QTimer>
 
 #include <algorithm>
-
-MainWindow::~MainWindow() {
-  // Top-level previews have no native owner, so minimizing the library never
-  // hides them. Release them before QApplication (also on session shutdown).
-  qApp->removeEventFilter(this);
-  delete historyDialog_;
-#ifdef ASTER_FILE_SEARCH
-  delete fileSearch_;
-#endif
-  const auto windows = previews_;
-  for (auto* window : windows) delete window;
-}
 
 QAction* MainWindow::createPreviewAction(QWidget* window) {
   auto* action = new QAction(AppIcons::get("new-window"), tr("Open in new window"), window);
@@ -67,8 +52,8 @@ MainWindow::MainWindow(MainWindow& owner, const MainWindow& source, const QStrin
   // Start on the displayed frame, even if the source player is running.
   // Do not start a second audio stream until Play is explicitly requested.
   const bool current = source.selectedVideoFile() == video && source.positionSlider_->maximum() > 0;
-  resumePositions_[video] = current ? source.positionSlider_->value()
-                                    : source.resumePositions_.value(video);
+  playback_.setPosition(video, current ? source.positionSlider_->value()
+                                       : source.playback_.position(video));
   const auto duration = source.playlistModel_->durationAt(source.playlistModel_->indexOf(video));
   if (source.videoInfoCache_.contains(video))
     videoInfoCache_.insert(video, source.videoInfoCache_.value(video));
@@ -83,9 +68,9 @@ void MainWindow::openIndependentPreview(const QString& file) {
     return;
   }
   auto* owner = previewOwner_ ? previewOwner_ : this;
-  if (PlaylistModel::isSupportedImage(file)) {
+  if (MediaTypes::isImage(file)) {
     owner->openImagePreview(file, this);
-  } else if (PlaylistModel::isSupportedVideo(file)) {
+  } else if (MediaTypes::isVideo(file)) {
     owner->showPreviewWindow(new MainWindow(*owner, *this, file), this);
   }
 }
@@ -137,8 +122,7 @@ QString MainWindow::clipboardActionText() const {
 void MainWindow::showClipboardHistory() { presentClipboard(false); }
 
 void MainWindow::presentClipboard(bool fromShortcut) {
-  if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_ || screenshotStarting_ ||
-      screenSelectionOverlay_ || screenRecorder_.isActive()) return;
+  if (QApplication::activeModalWidget() || quitting_ || closeWhenSaved_ || capture_.busy()) return;
   const bool popup = settings_->values().clipboardPopup;
   if (historyDialog_ && historyDialog_->isQuickPopup() != popup) {
     historyDialog_->hide();

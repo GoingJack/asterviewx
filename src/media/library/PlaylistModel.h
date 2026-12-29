@@ -54,14 +54,12 @@ class PlaylistModel final : public QAbstractListModel {
   void setFavorite(int row, bool favorite);
   bool isFavorite(int row) const;
   int indexOf(const QString& filePath) const;
-  static bool isSupportedVideo(const QString& filePath);
-  static bool isSupportedImage(const QString& filePath);
 
  signals:
   void currentIndexChanged(int index);
 
  private:
-  QString normalizedPath(const QString& path) const;
+  QVector<Item> collectNewItems(const QStringList& files, bool keepMissing, bool images);
   void restoreCurrentPath(const QString& path, int fallback = -1);
 
   QVector<Item> items_;

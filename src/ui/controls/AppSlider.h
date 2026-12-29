@@ -2,14 +2,21 @@
 
 #include <QSlider>
 
-// The timeline and volume control both seek directly to the pointer.
-class PlayerSlider final : public QSlider {
+// A click or drag moves the handle directly to the pointer on either axis.
+class AppSlider final : public QSlider {
+  Q_OBJECT
+
  public:
   using QSlider::QSlider;
   int valueAt(int coordinate) const;
   void setValueAt(int coordinate);
 
+ signals:
+  void pointerMoved(int coordinate);
+  void pointerReleased(int coordinate, bool inside);
+
  protected:
+  bool event(QEvent* event) override;
   void sliderChange(SliderChange change) override;
   void paintEvent(QPaintEvent* event) override;
 

@@ -2,6 +2,7 @@
 
 #include "PlaylistModel.h"
 #include "ThumbnailLoader.h"
+#include "base/Format.h"
 #include "ui/AppIcons.h"
 #include "ui/controls/AppControls.h"
 #include "ui/menu/AppMenu.h"
@@ -242,23 +243,6 @@ class MediaList final : public QListView {
   }
 };
 
-QString durationText(qint64 milliseconds) {
-  if (milliseconds <= 0) return QStringLiteral("--:--");
-  const qint64 seconds = milliseconds / 1000;
-  const qint64 hours = seconds / 3600;
-  const qint64 minutes = (seconds % 3600) / 60;
-  const qint64 remainder = seconds % 60;
-  if (hours > 0) {
-    return QStringLiteral("%1:%2:%3")
-        .arg(hours, 2, 10, QLatin1Char('0'))
-        .arg(minutes, 2, 10, QLatin1Char('0'))
-        .arg(remainder, 2, 10, QLatin1Char('0'));
-  }
-  return QStringLiteral("%1:%2")
-      .arg(minutes, 2, 10, QLatin1Char('0'))
-      .arg(remainder, 2, 10, QLatin1Char('0'));
-}
-
 class PlaylistItemDelegate final : public QStyledItemDelegate {
  public:
   explicit PlaylistItemDelegate(std::function<QPixmap(const QString&)> thumbnail,
@@ -339,7 +323,7 @@ class PlaylistItemDelegate final : public QStyledItemDelegate {
     if (missing) {
       metadata = PlaylistPanel::tr("File missing");
     } else if (!imageList) {
-      metadata += QStringLiteral("  ·  ") + durationText(index.data(PlaylistModel::DurationRole).toLongLong());
+      metadata += QStringLiteral("  ·  ") + Format::duration(index.data(PlaylistModel::DurationRole).toLongLong());
     }
     painter->drawText(detail, Qt::AlignLeft | Qt::AlignVCenter, metadata);
     painter->restore();
@@ -715,6 +699,20 @@ int PlaylistPanel::sourceRowAt(int position) const {
     return folderModel_->sourceRow(folderModel_->index(position, 0, folder));
   }
   return sourceIndex(view_->model()->index(position, 0)).row();
+}
+
+QModelIndex PlaylistPanel::replacementForRemoval(const QSet<int>& rows) const {
+  // Choose a neighbour in the active filter before the source rows change.
+  if (!rows.contains(model_->currentIndex())) return {};
+  const int position = browsePosition(model_->currentIndex());
+  const int count = browseCount();
+  for (int direction : {1, -1}) {
+    for (int i = position + direction; i >= 0 && i < count; i += direction) {
+      const int candidate = sourceRowAt(i);
+      if (candidate >= 0 && !rows.contains(candidate)) return model_->index(candidate);
+    }
+  }
+  return {};
 }
 
 void PlaylistPanel::focusSearch() {

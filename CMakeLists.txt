@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(AsterViewX VERSION 1.2.1 LANGUAGES CXX)
 
+option(ASTER_BUILD_APP "Build the desktop application and its multimedia backends" ON)
 option(BUILD_TESTING "Build the Qt regression tests" OFF)
 include(CTest)
 
@@ -11,12 +12,29 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
-find_package(Qt6 QUIET COMPONENTS Widgets OpenGL OpenGLWidgets Network)
+set(qt_components Widgets)
+if(ASTER_BUILD_APP)
+  list(APPEND qt_components OpenGL Network)
+  set(qt6_extra OpenGLWidgets)
+endif()
+find_package(Qt6 QUIET COMPONENTS ${qt_components} ${qt6_extra})
 if(Qt6_FOUND)
   set(QT_PACKAGE Qt6)
 else()
-  find_package(Qt5 5.12 REQUIRED COMPONENTS Widgets OpenGL Network)
+  find_package(Qt5 5.12 REQUIRED COMPONENTS ${qt_components})
   set(QT_PACKAGE Qt5)
+endif()
+
+if(BUILD_TESTING)
+  find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
+endif()
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
+
+include(cmake/Components.cmake)
+if(NOT ASTER_BUILD_APP)
+  return()
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -30,8 +48,14 @@ add_library(asterviewx_core STATIC
   src/app/AppStartup.h
   src/app/MainWindow.cpp
   src/app/MainWindow.h
+  src/app/MainWindowCapture.cpp
+  src/app/MainWindowEvents.cpp
+  src/app/MainWindowLibrary.cpp
+  src/app/MainWindowMenus.cpp
+  src/app/MainWindowPlayback.cpp
   src/app/MainWindowPreview.cpp
   src/app/MainWindowTray.cpp
+  src/app/MainWindowUi.cpp
   src/app/SingleInstance.cpp
   src/app/SingleInstance.h
   src/app/settings/AppSettings.cpp
@@ -39,42 +63,19 @@ add_library(asterviewx_core STATIC
   src/app/settings/AppSettingsDialog.cpp
   src/app/settings/AppSettingsDialog.h
 
-  src/ui/AppIcons.h
-  src/ui/controls/AppCheckBox.cpp
-  src/ui/controls/AppCheckBox.h
-  src/ui/controls/AppControls.cpp
-  src/ui/controls/AppControls.h
-  src/ui/controls/AppRadioButton.cpp
-  src/ui/controls/AppRadioButton.h
-  src/ui/feedback/AppToolTip.cpp
-  src/ui/feedback/AppToolTip.h
-  src/ui/menu/AppMenu.h
-  src/ui/views/AppItemView.cpp
-  src/ui/views/AppItemView.h
-  src/ui/window/CommonWindow.cpp
-  src/ui/window/CommonWindow.h
-
-  src/platform/GlobalShortcut.cpp
-  src/platform/GlobalShortcut.h
-
-  src/media/MediaFiles.cpp
-  src/media/MediaFiles.h
   src/media/VideoFrame.cpp
   src/media/VideoFrame.h
   src/media/VideoMetadataLoader.cpp
   src/media/VideoMetadataLoader.h
   src/media/VideoPreviewLoader.cpp
   src/media/VideoPreviewLoader.h
-  src/media/library/FolderScanner.cpp
-  src/media/library/FolderScanner.h
-  src/media/library/PlaylistModel.cpp
-  src/media/library/PlaylistModel.h
+
   src/media/library/PlaylistPanel.cpp
   src/media/library/PlaylistPanel.h
   src/media/library/ThumbnailLoader.cpp
   src/media/library/ThumbnailLoader.h
-  src/media/player/PlayerSlider.cpp
-  src/media/player/PlayerSlider.h
+  src/media/player/PlaybackController.cpp
+  src/media/player/PlaybackController.h
   src/media/player/VideoEngine.cpp
   src/media/player/VideoEngine.h
   src/media/player/VideoStill.h
@@ -85,12 +86,16 @@ add_library(asterviewx_core STATIC
   src/media/viewer/PinnedScreenshot.cpp
   src/media/viewer/PinnedScreenshot.h
 
+  src/capture/CaptureController.cpp
+  src/capture/CaptureController.h
   src/capture/ScreenSelectionOverlay.cpp
   src/capture/ScreenSelectionOverlay.h
   src/capture/ScreenSelectionOverlay_desktop.cpp
   src/capture/ScreenSelectionOverlay_scroll.cpp
   src/capture/recording/GifEncoder.cpp
   src/capture/recording/GifEncoder.h
+  src/capture/recording/RecordingOutput.cpp
+  src/capture/recording/RecordingOutput.h
   src/capture/recording/RecordingWriter.cpp
   src/capture/recording/RecordingWriter.h
   src/capture/recording/ScreenRecordSetupDialog.cpp
@@ -141,9 +146,8 @@ add_library(asterviewx_core STATIC
   src/ocr/OcrPanel.h
 )
 
-add_executable(asterviewx src/app/main.cpp resources/player-icons.qrc)
+add_executable(asterviewx src/app/main.cpp)
 target_link_libraries(asterviewx PRIVATE asterviewx_core)
-target_include_directories(asterviewx_core PUBLIC src)
 
 if(APPLE OR WIN32)
   add_library(asterviewx_file_index STATIC
@@ -154,19 +158,14 @@ if(APPLE OR WIN32)
     src/filesearch/Reconcile.cpp
     src/filesearch/ResultSort.cpp src/filesearch/ResultSort.h
     src/filesearch/Scanner.cpp src/filesearch/Scanner.h)
-  target_include_directories(asterviewx_file_index PUBLIC src)
-  target_link_libraries(asterviewx_file_index PUBLIC ${QT_PACKAGE}::Core)
+  target_link_libraries(asterviewx_file_index PUBLIC asterviewx_build_options ${QT_PACKAGE}::Core)
   if(APPLE)
     target_sources(asterviewx_file_index PRIVATE src/filesearch/Scanner_mac.cpp src/filesearch/Changes_mac.cpp)
     target_link_libraries(asterviewx_file_index PRIVATE "-framework CoreServices")
   else()
     target_sources(asterviewx_file_index PRIVATE
       src/filesearch/Scanner_win.cpp src/filesearch/Scanner_win.h src/filesearch/Changes_win.cpp)
-    target_compile_definitions(asterviewx_file_index PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00)
     target_link_libraries(asterviewx_file_index PRIVATE advapi32)
-    if(MSVC)
-      target_compile_options(asterviewx_file_index PRIVATE /utf-8)
-    endif()
   endif()
   target_sources(asterviewx_core PRIVATE
     src/filesearch/Engine.cpp src/filesearch/Engine.h
@@ -191,10 +190,8 @@ if(TARGET ${QT_PACKAGE}::lrelease)
 endif()
 
 if(APPLE)
-  enable_language(OBJCXX)
   set_target_properties(asterviewx_core PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
   set(arc_sources
-    src/platform/MacWindow.mm
     src/capture/source/ScreenRecorderService_mac.mm
     src/clipboard/ClipboardPlatform_mac.mm
     src/ocr/OcrEngine_mac.mm
@@ -206,7 +203,6 @@ if(APPLE)
   target_sources(asterviewx PRIVATE "${ASTER_VIEW_X_APP_ICON}")
   target_sources(asterviewx_core PRIVATE
     ${arc_sources}
-    src/platform/MacWindow.h
     src/capture/scroll/ScrollWheel_mac.mm
     src/capture/ScreenSelectionOverlay_mac.mm
     src/capture/screenshot/ScreenshotPicker_mac.mm
@@ -215,7 +211,6 @@ if(APPLE)
     "-framework AVFoundation"
     "-framework AppKit"
     "-framework ApplicationServices"
-    "-framework Carbon"
     "-framework AudioToolbox"
     "-framework CoreGraphics"
     "-framework CoreMedia"
@@ -236,15 +231,12 @@ elseif(WIN32)
   # The test runners keep their console entry points.
   set_target_properties(asterviewx PROPERTIES WIN32_EXECUTABLE TRUE)
   target_sources(asterviewx_core PRIVATE
-    src/ui/menu/MenuPosition.cpp
-    src/ui/menu/MenuPosition.h
     src/ocr/OcrEngine_win.cpp
     src/clipboard/ClipboardPlatform_win.cpp
     src/ocr/OcrEngine_win.h
     src/ocr/OcrTesseract.cpp
     src/ocr/OcrTesseract.h
     src/capture/source/ScreenRecorderService_win.cpp
-    src/platform/WindowsMonitor.h
     src/capture/screenshot/ScreenshotPicker_win.cpp
     src/capture/source/AudioEndpoint_win.cpp
     src/capture/source/AudioEndpoint_win.h
@@ -257,13 +249,8 @@ elseif(WIN32)
     windowsapp
     ole32
   )
-  target_compile_definitions(asterviewx_core PUBLIC
-    WINVER=0x0A00
-    _WIN32_WINNT=0x0A00
-  )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes xcb-keysyms)
+  pkg_check_modules(XCB REQUIRED IMPORTED_TARGET x11 xcb xcb-xfixes)
   pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
   target_sources(asterviewx_core PRIVATE
     src/capture/source/ScreenRecorderService_linux.cpp
@@ -277,13 +264,11 @@ else()
 endif()
 
 target_include_directories(asterviewx_core PRIVATE ${LIBVLC_INCLUDE_DIRS})
-if(MSVC)
-  # Source files contain UTF-8 UI strings; MSVC otherwise decodes them using
-  # the active Windows code page.
-  target_compile_options(asterviewx_core PUBLIC /utf-8 /MP /bigobj)
-endif()
 target_link_libraries(asterviewx_core PUBLIC
-  ${QT_PACKAGE}::Widgets
+  asterviewx_base
+  asterviewx_ui
+  asterviewx_platform
+  asterviewx_media_common
   ${QT_PACKAGE}::Network
   ${QT_PACKAGE}::OpenGL
   LibVLC::LibVLC
@@ -327,19 +312,11 @@ endif()
 install(TARGETS asterviewx RUNTIME DESTINATION bin BUNDLE DESTINATION .)
 include(cmake/Speech.cmake)
 
-# Show the same module tree in IDEs, excluding generated files and resources.
-foreach(target IN ITEMS asterviewx asterviewx_core asterviewx_file_index)
-  if(TARGET ${target})
-    get_target_property(module_sources ${target} SOURCES)
-    list(FILTER module_sources INCLUDE REGEX "^src/")
-    source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" PREFIX src FILES ${module_sources})
-  endif()
-endforeach()
+aster_group_sources(asterviewx asterviewx_core asterviewx_file_index)
 
 if(BUILD_TESTING)
-  find_package(${QT_PACKAGE} REQUIRED COMPONENTS Test)
   if(TARGET asterviewx_file_index)
-    add_executable(asterviewx_file_search_tests tests/FileSearchTests.cpp resources/player-icons.qrc)
+    add_executable(asterviewx_file_search_tests tests/FileSearchTests.cpp)
     target_link_libraries(asterviewx_file_search_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
     add_test(NAME file_search COMMAND asterviewx_file_search_tests)
     set_tests_properties(file_search PROPERTIES TIMEOUT 90 ENVIRONMENT
@@ -359,7 +336,7 @@ if(BUILD_TESTING)
     add_executable(asterviewx_speech_audio_tests tests/SpeechAudioTests.cpp)
     target_link_libraries(asterviewx_speech_audio_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
     add_test(NAME speech_audio COMMAND asterviewx_speech_audio_tests)
-    add_executable(asterviewx_speech_tests tests/SpeechTests.cpp resources/player-icons.qrc)
+    add_executable(asterviewx_speech_tests tests/SpeechTests.cpp)
     add_dependencies(asterviewx_speech_tests asterviewx)
     if(APPLE)
       set_target_properties(asterviewx_speech_tests PROPERTIES MACOSX_BUNDLE TRUE)
@@ -376,9 +353,9 @@ if(BUILD_TESTING)
       set_property(TEST speech APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
     endif()
   endif()
-  add_executable(asterviewx_tests tests/MediaTests.cpp resources/player-icons.qrc)
+  add_executable(asterviewx_tests tests/MediaTests.cpp)
   target_link_libraries(asterviewx_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
-  add_executable(asterviewx_scroll_tests tests/ScrollTests.cpp resources/player-icons.qrc)
+  add_executable(asterviewx_scroll_tests tests/ScrollTests.cpp)
   target_link_libraries(asterviewx_scroll_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   add_test(NAME scroll COMMAND asterviewx_scroll_tests)
   set_tests_properties(scroll PROPERTIES TIMEOUT 90 ENVIRONMENT
@@ -386,7 +363,7 @@ if(BUILD_TESTING)
   if(WIN32)
     set_property(TEST scroll APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
   endif()
-  add_executable(asterviewx_clipboard_tests tests/ClipboardTests.cpp resources/player-icons.qrc)
+  add_executable(asterviewx_clipboard_tests tests/ClipboardTests.cpp)
   target_link_libraries(asterviewx_clipboard_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   add_test(NAME clipboard COMMAND asterviewx_clipboard_tests)
   set_tests_properties(clipboard PROPERTIES TIMEOUT 60 ENVIRONMENT
@@ -405,23 +382,23 @@ if(BUILD_TESTING)
   add_executable(asterviewx_ocr_overlay_tests tests/OcrOverlayTests.cpp)
   target_link_libraries(asterviewx_ocr_overlay_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   add_test(NAME ocr_overlay COMMAND asterviewx_ocr_overlay_tests)
-  add_executable(asterviewx_ocr_viewer_tests tests/OcrViewerTests.cpp resources/player-icons.qrc)
+  add_executable(asterviewx_ocr_viewer_tests tests/OcrViewerTests.cpp)
   target_link_libraries(asterviewx_ocr_viewer_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   add_test(NAME ocr_viewer COMMAND asterviewx_ocr_viewer_tests)
   set_tests_properties(ocr_viewer PROPERTIES TIMEOUT 120 ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
   if(WIN32)
     set_property(TEST ocr_viewer APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")
-    add_executable(asterviewx_ocr_windows_tests tests/OcrWindowsTests.cpp resources/player-icons.qrc)
+    add_executable(asterviewx_ocr_windows_tests tests/OcrWindowsTests.cpp)
     target_link_libraries(asterviewx_ocr_windows_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
     add_test(NAME ocr_windows COMMAND asterviewx_ocr_windows_tests)
     set_tests_properties(ocr_windows PROPERTIES TIMEOUT 90 ENVIRONMENT
       "QT_QPA_PLATFORM=offscreen;QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts;QT_FORCE_STDERR_LOGGING=1")
   endif()
-  add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp resources/player-icons.qrc)
+  add_executable(asterviewx_desktop_tests tests/DesktopTests.cpp)
   target_link_libraries(asterviewx_desktop_tests PRIVATE asterviewx_core ${QT_PACKAGE}::Test)
   if(QT_PACKAGE STREQUAL "Qt6" AND Qt6Core_VERSION VERSION_GREATER_EQUAL 6.5)
-    add_executable(asterviewx_multiscreen_tests tests/MultiScreenTests.cpp resources/player-icons.qrc)
+    add_executable(asterviewx_multiscreen_tests tests/MultiScreenTests.cpp)
     target_link_libraries(asterviewx_multiscreen_tests PRIVATE asterviewx_core Qt6::Test)
     foreach(layout IN ITEMS horizontal vertical triple)
       set(config "virtual-screens")

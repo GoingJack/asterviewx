@@ -1,12 +1,12 @@
 #pragma once
 
+#include "capture/CaptureController.h"
 #include "capture/recording/ScreenRecorderService.h"
-#include "capture/source/ScreenRecordOptions.h"
-#include "media/player/PlayerSlider.h"
-#include "media/player/VideoEngine.h"
+#include "media/library/PlaylistNavigation.h"
+#include "media/player/PlaybackController.h"
+#include "ui/controls/AppSlider.h"
 #include "ui/window/CommonWindow.h"
 
-#include <QElapsedTimer>
 #include <QHash>
 #include <QModelIndex>
 #include <QSet>
@@ -29,17 +29,15 @@ class QFrame;
 class QKeyEvent;
 class QLabel;
 class ImageViewerWindow;
-class FolderScanner;
+class LibraryController;
 class PlaylistModel;
 class PlaylistPanel;
 class QPushButton;
 class QPropertyAnimation;
-class QScreen;
 class QResizeEvent;
 class QShowEvent;
 class QStackedWidget;
 class QTimer;
-class ScreenSelectionOverlay;
 class VideoPreviewLoader;
 class VideoMetadataLoader;
 class YuvOpenGLWidget;
@@ -81,7 +79,6 @@ class MainWindow final : public CommonWindow {
   void applyPlaybackSettings();
   void switchRenderer();
   void updatePosition(qint64 timeMs, qint64 durationMs);
-  void updateState(int state);
   void beginSeek();
   void finishSeek();
   void updateVolume(int value);
@@ -106,6 +103,8 @@ class MainWindow final : public CommonWindow {
 #endif
 
  private:
+  static constexpr int kSeekStepMs = 5000;
+
   // A detached video uses the same playback pipeline and transport controls
   // with a single-file model and no application services or saved library.
   MainWindow(MainWindow& owner, const MainWindow& source, const QString& video);
@@ -127,24 +126,23 @@ class MainWindow final : public CommonWindow {
   ImageViewerWindow* createImagePreview(CommonWindow* window, QAction* action, const QString& title);
   void showPreviewWindow(CommonWindow* window, QWidget* source);
   void buildWelcomePage();
-  void buildLibraryControls();
-  void connectRecordingSignals();
+  void setupAppServices();
+  void connectCaptureSignals();
   void connectLibrarySignals();
   void buildUi();
   void connectSignals();
+  void connectPlaybackSignals();
+  void connectPlaylistSignals();
   void showPlayer();
   void updateTray();
   bool trayAvailable() const;
   QString recordingActionText() const;
   void addToPlaylist(const QStringList& files, bool playFirstAdded);
   void addToImageList(const QStringList& files, bool showFirstAdded);
-  void scanFolder(const QString& directory, bool images, bool showFirstAdded);
-  void playPlaylistIndex(int index, bool forcePlay = true,
-                         bool previewOnly = false);
+  void playPlaylistIndex(int index, bool play = true);
   void previewVideoIndex(int index);
   void showPausedVideoFrameAt(qint64 timeMs);
   void stepVideoFrame(bool backward);
-  void requestPlaybackSeek(qint64 timeMs);
   void seekBy(qint64 milliseconds);
   bool handlePlaybackArrow(QWidget* target, const QKeyEvent* event);
   void updatePlayButton(bool showPlay);
@@ -155,7 +153,8 @@ class MainWindow final : public CommonWindow {
   QString selectedVideoFile() const;
   bool canCaptureVideoFrame() const;
   QImage currentVideoFrame() const;
-  void invalidatePreview();
+  void showLiveVideo();
+  QString checkedVideoFile(int index);
   void updateTimelinePreview(int sliderX);
   void positionTimelinePreview();
   void hideTimelinePreview();
@@ -170,15 +169,13 @@ class MainWindow final : public CommonWindow {
   void setDropHighlight(bool active);
   void removePlaylistItems(const QModelIndexList& indexes);
   void clearPlaylist();
-  void loadCurrent(qint64 restoreTime = -1, bool forcePlay = false,
-                   bool allowAutoPlay = true);
+  void loadCurrent(qint64 timeMs);
   void handlePlaybackEnded();
   int adjacentIndex(bool forward, bool automatic) const;
   void restoreSettings();
   void saveSettings();
   void scheduleSaveSettings();
   void toggleFullScreen();
-  QString formattedTime(qint64 milliseconds, qint64 durationMs = 0) const;
   VideoEngine::RenderMode selectedRenderMode() const;
   void layoutControls();
   void showVolumeSlider();
@@ -192,27 +189,17 @@ class MainWindow final : public CommonWindow {
   void updatePlaylistPanelMinimumWidth();
   void showRecordNotice(const QString& text);
   void showVolumeNotice(int value);
-  void createScreenSelectionOverlay();
-  void destroyScreenSelectionOverlay();
-  void startScreenRecording(QScreen* screen, const QRect& screenRect,
-                            const ScreenRecordOptions& options);
-  void handleScreenShot(const QImage& image);
-  void saveLongScreenshot(const QImage& image, const QString& path, bool copy);
-  void finishScreenShot();
-  void loadSavedScreenshots();
-  void loadSavedRecordings();
 
   MainWindow* previewOwner_ = nullptr;
   QSet<CommonWindow*> previews_;
   QAction* openPreviewAction_ = nullptr;
   VideoEngine engine_;
+  PlaybackController playback_{engine_, [this] { return selectedVideoFile(); }};
   ScreenRecorderService screenRecorder_;
-  ScreenSelectionOverlay* screenSelectionOverlay_ = nullptr;
+  CaptureController capture_{this, screenRecorder_};
   bool restoreWindowAfterRecording_ = false;
   bool recordingWasFullScreen_ = false;
   bool closeWhenSaved_ = false;
-  QStringList captureDirectories_;
-  bool screenshotStarting_ = false;
   AppSettings* settings_ = nullptr;
   ClipboardHistory* history_ = nullptr;
   ClipboardDialog* historyDialog_ = nullptr;
@@ -248,28 +235,23 @@ class MainWindow final : public CommonWindow {
   AppMenu* playbackRateMenu_ = nullptr;
   QPushButton* muteButton_ = nullptr;
   QPushButton* homeRecordButton_ = nullptr;
-  PlayerSlider* positionSlider_ = nullptr;
-  PlayerSlider* volumeSlider_ = nullptr;
+  AppSlider* positionSlider_ = nullptr;
+  AppSlider* volumeSlider_ = nullptr;
   QLabel* timeLabel_ = nullptr;
   QTimer* volumeHideTimer_ = nullptr;
   QTimer* controlsHideTimer_ = nullptr;
   QGraphicsOpacityEffect* controlsOpacity_ = nullptr;
   QPropertyAnimation* controlsAnimation_ = nullptr;
+  LibraryController* library_ = nullptr;
   PlaylistModel* playlistModel_ = nullptr;
   PlaylistModel* imageModel_ = nullptr;
   QFrame* playlistSeparator_ = nullptr;
   PlaylistPanel* playlistPanel_ = nullptr;
   ImageViewerWindow* imageViewer_ = nullptr;
-  VideoPreviewLoader* videoPreviewLoader_ = nullptr;
   VideoPreviewLoader* timelinePreviewLoader_ = nullptr;
   VideoMetadataLoader* videoMetadataLoader_ = nullptr;
   bool showingImage_ = false;
   bool showingImageList_ = false;
-  bool showingStaticVideoPreview_ = false;
-  bool waitingForPlaybackFrame_ = false;
-  bool playbackStarting_ = false;
-  bool pauseWhenPlaybackStarts_ = false;
-  bool vlcPlaybackStarted_ = false;
   bool autoPlay_ = true;
   bool nativeRenderer_ = false;
   bool showFps_ = true;
@@ -287,31 +269,19 @@ class MainWindow final : public CommonWindow {
   };
   QHash<QString, VideoInfo> videoInfoCache_;
 
-  enum class PlayMode { Sequential = 0, RepeatOne, RepeatAll, Shuffle };
+  using PlayMode = PlaylistNavigation::Order;
   PlayMode playMode_ = PlayMode::Sequential;
-  QHash<QString, qint64> resumePositions_;
-  bool seeking_ = false;
-  bool resumeAfterSeek_ = false;
-  qint64 pendingVlcSeekTimeMs_ = -1;
   QPoint lastControlsCursorPosition_;
   int controlsIdleTimeMs_ = 0;
   int collapsedMinimumWidth_ = 640;
   bool restoringSettings_ = false;
   bool startupSelectionPending_ = true;
   bool openGlAvailable_ = true;
-  bool stepPending_ = false;
-  int extraSteps_ = 0;
-  qint64 previewTimeUs_ = -1;
-  QElapsedTimer seekTimer_;
   QHash<QString, QString> subtitles_;
-  quint64 videoPreviewRequestId_ = 0;
   quint64 timelinePreviewRequestId_ = 0;
   qint64 pendingTimelinePreviewTimeMs_ = 0;
   int pendingTimelinePreviewSliderX_ = 0;
   QString timelinePreviewPath_;
   QTimer* timelinePreviewTimer_ = nullptr;
-  quint64 activeVideoFrameGeneration_ = 0;
-  QString videoPreviewPath_;
   QTimer* settingsSaveTimer_ = nullptr;
-  QSet<FolderScanner*> folderScanners_;
 };

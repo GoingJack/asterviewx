@@ -20,8 +20,6 @@ class SpeechDialog final : public CommonDialog {
  public:
   explicit SpeechDialog(const QString& path, QWidget* parent = nullptr);
   ~SpeechDialog() override;
-  static bool isAudioFile(const QString& path);
-  static QString audioPatterns();
   static QString actionText();
   bool busy() const { return job_ != nullptr; }
   QString source() const { return source_; }

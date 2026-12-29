@@ -4,8 +4,7 @@
 #include <QString>
 
 namespace AppIcons {
+void initialize();
 // SVG names are shared by actions, buttons and custom item painters.
-inline QIcon get(const QString& name) {
-  return QIcon(QStringLiteral(":/player-icons/") + name + QStringLiteral(".svg"));
-}
+QIcon get(const QString& name);
 }  // namespace AppIcons

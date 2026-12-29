@@ -75,7 +75,7 @@ void MainWindow::enableSystemTray() {
   fileSearch->setObjectName("trayFileSearch");
   connect(menu, &QMenu::aboutToShow, this, [this, fileSearch] {
     fileSearch->setEnabled(!QApplication::activeModalWidget() && !quitting_ &&
-                           !closeWhenSaved_ && !screenshotStarting_ && !screenSelectionOverlay_);
+                           !closeWhenSaved_ && !capture_.selecting());
   });
 #endif
   menu->addSeparator();
@@ -113,7 +113,7 @@ void MainWindow::updateTray() {
   const bool active = state != State::Stopped;
   const bool dialog = QApplication::activeModalWidget() != nullptr;
   const bool ready = !dialog && !quitting_ && !closeWhenSaved_;
-  const bool idle = ready && !screenshotStarting_ && !screenSelectionOverlay_ && !active;
+  const bool idle = ready && !capture_.busy();
   tray_->setIcon(trayIcon(state));
   tray_->setToolTip(paused ? tr("AsterViewX · Recording paused")
                            : active ? tr("AsterViewX · Recording") : QStringLiteral("AsterViewX"));
@@ -139,12 +139,12 @@ void MainWindow::handleLaunchRequest(const QStringList& files) {
   // Don't expose the player while the desktop is being captured or a
   // selection is in progress. Deliver the request when selection finishes.
   const auto retry = [this, files] { handleLaunchRequest(files); };
-  if (screenshotStarting_) {
+  if (capture_.screenshotPending()) {
     QTimer::singleShot(250, this, retry);
     return;
   }
-  if (screenSelectionOverlay_ && !screenRecorder_.isActive()) {
-    connect(screenSelectionOverlay_, &QObject::destroyed, this, retry, Qt::QueuedConnection);
+  if (capture_.overlay() && !screenRecorder_.isActive()) {
+    connect(capture_.overlay(), &QObject::destroyed, this, retry, Qt::QueuedConnection);
     return;
   }
   showPlayer();
@@ -157,7 +157,7 @@ void MainWindow::showPlayer() {
     dialog->activateWindow();
     return;
   }
-  if (quitting_ || screenshotStarting_ || (screenSelectionOverlay_ && !screenRecorder_.isActive()))
+  if (quitting_ || capture_.screenshotPending() || (capture_.overlay() && !screenRecorder_.isActive()))
     return;
   showAndActivate();
 }

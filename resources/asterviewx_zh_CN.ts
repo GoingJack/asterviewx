@@ -65,7 +65,7 @@
   <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
   <message><source>Extract text (OCR)</source><translation>提取文字 (OCR)</translation></message>
   <message><source>Extract text from clipboard image</source><translation>识别剪贴板图片</translation></message>
-  <message><source>Images (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;All files (*)</source><translation>图片 (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.heic *.heif);;所有文件 (*)</translation></message>
+  <message><source>Images (%1);;All files (*)</source><translation>图片 (%1);;所有文件 (*)</translation></message>
   <message><source>Previous image</source><translation>上一张</translation></message>
   <message><source>Next image</source><translation>下一张</translation></message>
   <message><source>Zoom out</source><translation>缩小</translation></message>
@@ -206,6 +206,16 @@
   <message><source>Path copied</source><translation>已复制路径</translation></message>
 </context>
 <context>
+  <name>CaptureController</name>
+  <message><source>At least 512 MB of free disk space is required to start recording.</source><translation>开始录制需要至少 512 MB 可用磁盘空间。</translation></message>
+  <message><source>Screen recording</source><translation>录屏</translation></message>
+  <message><source>Screenshot</source><translation>截图</translation></message>
+  <message><source>Unable to capture the selected screen.</source><translation>无法截取所选屏幕。</translation></message>
+  <message><source>Unable to create the recordings folder.</source><translation>无法创建录屏文件夹。</translation></message>
+  <message><source>Unable to create the screenshot folder.</source><translation>无法创建截图文件夹。</translation></message>
+  <message><source>Unable to start screen recording.</source><translation>无法开始录屏。</translation></message>
+</context>
+<context>
   <name>MainWindow</name>
   <message><source>File search</source><translation>文件搜索</translation></message>
   <message><source>Clipboard history</source><translation>剪贴板历史</translation></message>
@@ -279,7 +289,7 @@
   <message><source>No tracks loaded</source><translation>暂无可用轨道</translation></message>
   <message><source>Load subtitle file…</source><translation>加载外挂字幕…</translation></message>
   <message><source>Load subtitle</source><translation>加载字幕</translation></message>
-  <message><source>Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.idx)</source><translation>字幕 (*.srt *.ass *.ssa *.vtt *.sub *.idx)</translation></message>
+  <message><source>Subtitles (%1)</source><translation>字幕 (%1)</translation></message>
   <message><source>Screenshot saved and copied to clipboard</source><translation>截图已保存并复制到剪贴板</translation></message>
   <message><source>Play / Pause&#9;Space</source><translation>播放 / 暂停&#9;空格</translation></message>
   <message><source>Previous frame&#9;D</source><translation>上一帧&#9;D</translation></message>
@@ -322,11 +332,6 @@
   <message><source>No video output. Playback stopped.</source><translation>未收到视频画面，播放已停止。</translation></message>
   <message><source>Unable to open with the system player</source><translation>无法使用系统播放器打开</translation></message>
   <message><source>Unable to load the subtitle</source><translation>无法加载字幕</translation></message>
-  <message><source>Unable to capture the selected screen.</source><translation>无法截取所选屏幕。</translation></message>
-  <message><source>Unable to create the recordings folder.</source><translation>无法创建录屏文件夹。</translation></message>
-  <message><source>At least 512 MB of free disk space is required to start recording.</source><translation>开始录制需要至少 512 MB 可用磁盘空间。</translation></message>
-  <message><source>Unable to start screen recording.</source><translation>无法开始录屏。</translation></message>
-  <message><source>Unable to create the screenshot folder.</source><translation>无法创建截图文件夹。</translation></message>
   <message><source>AsterViewX</source><translation>AsterViewX</translation></message>
   <message><source>%1×</source><translation>%1×</translation></message>
   <message><source>OpenGL YUV</source><translation>OpenGL YUV</translation></message>
@@ -811,7 +816,7 @@ Ctrl+Alt+Shift+P 暂停或继续，Ctrl+Alt+Shift+X 停止。</translation></mes
   <message><source>Transcribe audio or video…</source><translation>音视频转文字…</translation></message>
   <message><source>Offline transcription</source><translation>离线音视频转文字</translation></message>
   <message><source>Choose file…</source><translation>选择文件…</translation></message>
-  <message><source>Audio and video (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;All files (*)</source><translation>音视频文件 (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;所有文件 (*)</translation></message>
+  <message><source>Audio and video (%1 %2);;All files (*)</source><translation>音视频文件 (%1 %2);;所有文件 (*)</translation></message>
   <message><source>Discard your unsaved transcript edits?</source><translation>要放弃尚未保存的校对内容吗？</translation></message>
   <message><source>Audio track</source><translation>音轨</translation></message>
   <message><source>Audio track · Automatic</source><translation>音轨 · 自动选择</translation></message>

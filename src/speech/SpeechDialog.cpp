@@ -2,8 +2,8 @@
 
 #include "SpeechAudio.h"
 #include "SpeechJob.h"
-#include "media/MediaFiles.h"
-#include "media/library/PlaylistModel.h"
+#include "base/FileUtils.h"
+#include "media/MediaTypes.h"
 #include "ui/AppIcons.h"
 #include "ui/views/AppItemView.h"
 
@@ -30,9 +30,6 @@
 #include <algorithm>
 
 namespace {
-const QStringList audioExtensions = {"mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
-                                     "wma", "aiff", "aif", "amr", "ape", "mka", "ac3", "caf"};
-
 QString timestamp(qint64 ms, bool precise = false) {
   const auto zero = QLatin1Char('0');
   QString time = QStringLiteral("%1:%2:%3").arg(ms / 3600000, 2, 10, zero)
@@ -55,15 +52,9 @@ QString droppedFile(const QMimeData* data) {
   const auto urls = data->urls();
   if (urls.size() != 1 || !urls.first().isLocalFile()) return {};
   const auto path = urls.first().toLocalFile();
-  return SpeechDialog::isAudioFile(path) || PlaylistModel::isSupportedVideo(path) ? path : QString();
+  return MediaTypes::isAudio(path) || MediaTypes::isVideo(path) ? path : QString();
 }
 }  // namespace
-
-bool SpeechDialog::isAudioFile(const QString& path) {
-  return audioExtensions.contains(QFileInfo(path).suffix().toLower());
-}
-
-QString SpeechDialog::audioPatterns() { return "*." + audioExtensions.join(" *."); }
 
 QString SpeechDialog::actionText() { return tr("Transcribe audio or video…"); }
 
@@ -90,8 +81,8 @@ SpeechDialog::SpeechDialog(const QString& path, QWidget* parent)
   layout->addLayout(file);
   connect(browse_, &QPushButton::clicked, this, [this] {
     const QString path = QFileDialog::getOpenFileName(this, actionText(), source_,
-        tr("Audio and video (%1 *.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts *.mts *.mpeg *.mpg *.wmv);;All files (*)")
-            .arg(audioPatterns()));
+        tr("Audio and video (%1 %2);;All files (*)")
+            .arg(MediaTypes::audioPatterns(), MediaTypes::videoPatterns()));
     if (!path.isEmpty() && path != source_ && canReplace()) setSource(path);
   });
 
@@ -422,13 +413,13 @@ QString SpeechDialog::transcript(bool subtitles) const {
 QString SpeechDialog::writeTranscript(const QString& path, bool subtitles) const {
   const QString text = transcript(subtitles);
   if (text.isEmpty()) return tr("No transcript available.");
-  if (!subtitles) return MediaFiles::writeText(text, path, source_);
-  if (QFileInfo(path).suffix().toLower() != "srt" || MediaFiles::sameFile(source_, path))
+  if (!subtitles) return FileUtils::writeText(text, path, source_);
+  if (QFileInfo(path).suffix().toLower() != "srt" || FileUtils::sameFile(source_, path))
     return tr("Choose a separate .srt file.");
   QBuffer input;
   input.setData(text.toUtf8());
   input.open(QIODevice::ReadOnly);
-  return MediaFiles::copyDevice(input, path);
+  return FileUtils::copyDevice(input, path);
 }
 
 void SpeechDialog::save(bool subtitles) {

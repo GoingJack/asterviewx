@@ -1,6 +1,6 @@
 #include "ThumbnailLoader.h"
 
-#include "PlaylistModel.h"
+#include "media/MediaTypes.h"
 #include "media/VideoPreviewLoader.h"
 
 #include <QImageReader>
@@ -48,7 +48,7 @@ void ThumbnailLoader::run() {
       activePaths_.insert(path);
     }
     QImage image;
-    if (PlaylistModel::isSupportedVideo(path)) {
+    if (MediaTypes::isVideo(path)) {
       const auto frame = VideoPreviewLoader::decodeThumbnail(path, QSize(144, 84), &stopping_);
       if (frame) image = frame->toImage();
     } else {

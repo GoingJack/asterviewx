@@ -15,7 +15,7 @@
 #include "capture/source/ScreenCaptureSource.h"
 #include "clipboard/ClipboardDialog.h"
 #include "clipboard/ClipboardHistory.h"
-#include "media/MediaFiles.h"
+#include "media/ImageExport.h"
 #include "media/VideoPreviewLoader.h"
 #include "media/library/PlaylistModel.h"
 #include "media/library/PlaylistPanel.h"
@@ -443,7 +443,12 @@ class DesktopTests final : public QObject {
     QTRY_VERIFY(!search->isVisible());
     window.activateWindow();
     QTRY_VERIFY(window.isActiveWindow());
+    // Windows can mark the widget active before Qt delivers the native
+    // focus change. Window shortcuts still belong to the previous window.
+    QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
+    QSignalSpy triggered(action, &QAction::triggered);
     QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_COMPARE(triggered.count(), 1);
     QTRY_VERIFY(search->isVisible());
     QTest::keyClick(input, Qt::Key_Return);
     QTRY_VERIFY(!search->isVisible());
@@ -1398,7 +1403,7 @@ class DesktopTests final : public QObject {
     save->click();
     QVERIFY(dialog.isVisible());
     QVERIFY(!QSettings().contains("screenRecord/key"));
-    QVERIFY(!window.screenRecorder_.isActive() && !window.screenshotStarting_);
+    QVERIFY(!window.screenRecorder_.isActive() && !window.capture_.screenshotPending());
     if (qEnvironmentVariableIsSet("ASTERVIEWX_TEST_UI"))
       QVERIFY(dialog.grab().save(images.filePath("settings-conflict.png")));
     QVERIFY(owner.setSequence({}));
@@ -1545,8 +1550,8 @@ class DesktopTests final : public QObject {
     QCOMPARE(window.settings_->values().screenshot, shortcut);
     bool started = false;
     connect(window.settings_, &AppSettings::screenshotRequested, &window, [&] {
-      started = window.screenshotStarting_;
-      window.finishScreenShot();  // Stop before the deferred desktop grab.
+      started = window.capture_.screenshotPending();
+      window.capture_.cancelSelection();  // Stop before the deferred desktop grab.
     });
     QSignalSpy shots(window.settings_, &AppSettings::screenshotRequested);
     QProcess target;
@@ -1557,7 +1562,7 @@ class DesktopTests final : public QObject {
     });
     QVERIFY(target.waitForStarted());
     QTRY_COMPARE_WITH_TIMEOUT(shots.count(), 1, 45000);
-    QVERIFY(started && !window.screenshotStarting_);
+    QVERIFY(started && !window.capture_.screenshotPending());
   }
 
   // Optional interactive probe. Only the target window receives physical key
@@ -1575,8 +1580,8 @@ class DesktopTests final : public QObject {
     // Verify that the real slot ran, then cancel before the deferred desktop grab.
     bool captureStarted = false;
     connect(window.settings_, &AppSettings::screenshotRequested, &window, [&] {
-      captureStarted = window.screenshotStarting_;
-      window.finishScreenShot();
+      captureStarted = window.capture_.screenshotPending();
+      window.capture_.cancelSelection();
     });
     QSignalSpy shots(window.settings_, &AppSettings::screenshotRequested);
     QSignalSpy records(window.settings_, &AppSettings::recordingRequested);
@@ -1649,16 +1654,16 @@ class DesktopTests final : public QObject {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
     hidePlayer();
-    window.screenshotStarting_ = true;
+    window.capture_.scheduleScreenshot(true, ScreenshotUnit::Points);
     // The shortcut can finish before the deferred activation check runs.
     emit qApp->applicationStateChanged(Qt::ApplicationActive);
-    window.finishScreenShot();
+    window.capture_.cancelSelection();
     QCoreApplication::processEvents();
     QVERIFY(!window.isVisible());
-    window.createScreenSelectionOverlay();
+    window.capture_.createOverlay();
     activate();
     QVERIFY(!window.isVisible());
-    window.finishScreenShot();
+    window.capture_.cancelSelection();
     activate();
     QTRY_VERIFY(window.isVisible());
     hidePlayer();
@@ -2002,9 +2007,9 @@ class DesktopTests final : public QObject {
     };
     const auto target = QPoint(progress->width() / 3, progress->height() / 2);
     QTest::mousePress(progress, Qt::LeftButton, {}, progress->rect().center());
-    QVERIFY(window.seeking_);
+    QVERIFY(window.playback_.isSeeking());
     QTest::mouseRelease(progress, Qt::LeftButton, {}, target);
-    QVERIFY(!window.seeking_ && !window.engine_.isPlaying());
+    QVERIFY(!window.playback_.isSeeking() && !window.engine_.isPlaying());
     QTRY_VERIFY(window.canCaptureVideoFrame() && qAbs(progress->value() - 6667) < 250);
     move(window.timeLabel_);
     move(speaker);
@@ -2135,7 +2140,7 @@ class DesktopTests final : public QObject {
     const auto point = list->visualRect(list->currentIndex()).center();
     QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, point);
     QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, point);
-    QTRY_VERIFY(window.vlcPlaybackStarted_ && window.engine_.isPlaying());
+    QTRY_VERIFY(window.playback_.hasStarted() && window.engine_.isPlaying());
     window.toggleFullScreen();
     QTRY_VERIFY(window.isFullScreen());
     QTest::keyClick(handle, Qt::Key_Down);
@@ -2272,7 +2277,7 @@ class DesktopTests final : public QObject {
     openMenu();
     QVERIFY(choose(actions.at(2)));
     window.playCurrent();
-    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_ && window.engine_.isPlaying(), 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.hasStarted() && window.engine_.isPlaying(), 8000);
     openMenu();
     QVERIFY(choose(actions.last()));
     QVERIFY(window.engine_.isPlaying());
@@ -2354,7 +2359,7 @@ class DesktopTests final : public QObject {
     if (!screenshots.isEmpty())
       QVERIFY(window.grab().save(QDir(screenshots).filePath("player.png")));
     window.playCurrent();
-    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.hasStarted(), 8000);
     QTRY_VERIFY_WITH_TIMEOUT(window.engine_.isPlaying(), 5000);
     QTRY_COMPARE(window.videoStack_->currentWidget(), static_cast<QWidget*>(window.yuvWidget_));
     QTRY_VERIFY(window.yuvWidget_->isValid());
@@ -2367,7 +2372,7 @@ class DesktopTests final : public QObject {
     preferences.nativeRenderer = true;
     QVERIFY(window.settings_->save(preferences).isEmpty());
     QTRY_VERIFY_WITH_TIMEOUT(window.engine_.renderMode() == VideoEngine::RenderMode::NativeWindow &&
-                                 window.vlcPlaybackStarted_ && window.engine_.isPlaying(),
+                                 window.playback_.hasStarted() && window.engine_.isPlaying(),
                              8000);
     QTRY_VERIFY_WITH_TIMEOUT(qAbs(window.engine_.time() - position) <= 1800, 3000);
     QCOMPARE(window.videoStack_->currentWidget(), window.nativeWidget_);
@@ -2383,7 +2388,7 @@ class DesktopTests final : public QObject {
     QVERIFY(qAbs(window.positionSlider_->value() - pausedAt) < 350);
     window.togglePlayback();
     QTRY_VERIFY_WITH_TIMEOUT(window.engine_.renderMode() == VideoEngine::RenderMode::OpenGL &&
-                                 window.vlcPlaybackStarted_ && window.engine_.isPlaying(),
+                                 window.playback_.hasStarted() && window.engine_.isPlaying(),
                              8000);
     emit window.yuvWidget_->initializationFailed();
     QTRY_VERIFY_WITH_TIMEOUT(
@@ -2574,7 +2579,7 @@ class DesktopTests final : public QObject {
       QVERIFY(card->geometry().contains(center));
     }
     QTest::qWait(120);  // Allow WindowServer to composite the cards before the grab.
-    const auto cleanup = qScopeGuard([&] { window.finishScreenShot(); });
+    const auto cleanup = qScopeGuard([&] { window.capture_.cancelSelection(); });
     // A failed native grab opens a modal warning inside the deferred capture.
     QTimer::singleShot(2000, &window, [] {
       if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
@@ -2583,8 +2588,8 @@ class DesktopTests final : public QObject {
       }
     });
     window.takeScreenShot();
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 3000);
-    auto* overlay = window.screenSelectionOverlay_;
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay(), 3000);
+    auto* overlay = window.capture_.overlay();
     rootIndex = screens.indexOf(overlay->windowHandle()->screen());
     QVERIFY(rootIndex >= 0);
     // Observe the final image and global rectangle without pinning, saving or copying.
@@ -2706,8 +2711,8 @@ class DesktopTests final : public QObject {
     QImage surface(screen->size(), QImage::Format_RGB32);
     surface.fill(Qt::darkGray);
     const auto start = [&] {
-      window.createScreenSelectionOverlay();
-      auto* overlay = window.screenSelectionOverlay_;
+      window.capture_.createOverlay();
+      auto* overlay = window.capture_.overlay();
       overlay->beginScreenshot(screen, surface, false);
       return overlay;
     };
@@ -2719,7 +2724,7 @@ class DesktopTests final : public QObject {
     QCOMPARE(frontmostProcessId(), target.processId());
     drag(overlay, {40, 60}, {300, 240});
     QTest::keyClick(overlay, Qt::Key_Escape);
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QTest::qWait(150);  // Cocoa delivers process activation asynchronously.
     QVERIFY(window.isVisible());
     QVERIFY(states.isEmpty());
@@ -2744,7 +2749,7 @@ class DesktopTests final : public QObject {
       } else {
         QTest::keyClick(overlay, Qt::Key_Escape);
       }
-      QVERIFY(!window.screenSelectionOverlay_);
+      QVERIFY(!window.capture_.overlay());
       QTRY_COMPARE(frontmostProcessId(), target.processId());
       QCOMPARE(window.isVisible(), playerVisible);
     }
@@ -2886,14 +2891,14 @@ class DesktopTests final : public QObject {
       qInfo() << "Monitor" << i << monitors.last() << "scale" << screen->devicePixelRatio();
     }
     QTest::qWait(120);
-    const auto cleanup = qScopeGuard([&] { window.finishScreenShot(); });
+    const auto cleanup = qScopeGuard([&] { window.capture_.cancelSelection(); });
     QTimer::singleShot(3000, &window, [] {
       if (auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
         warning->reject();
     });
     window.takeScreenShot();
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 3000);
-    auto* overlay = window.screenSelectionOverlay_;
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay(), 3000);
+    auto* overlay = window.capture_.overlay();
     // Inspect the copy signal in memory without writing to disk or the clipboard.
     QVERIFY(disconnect(overlay, nullptr, &window, nullptr));
     QSignalSpy copied(overlay, &ScreenSelectionOverlay::screenshotRequested);
@@ -3039,8 +3044,8 @@ class DesktopTests final : public QObject {
     QVERIFY(QTest::qWaitForWindowExposed(&card));
     QTest::qWait(100);
     emit window.settings_->screenshotRequested();
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
-    auto* overlay = window.screenSelectionOverlay_;
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay(), 1500);
+    auto* overlay = window.capture_.overlay();
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
     const auto frozen = overlay->editor_.image();
     QCOMPARE(frozen.size(), pixels);
@@ -3048,8 +3053,8 @@ class DesktopTests final : public QObject {
     for (bool stale : {false, true}) {
       if (stale) {
         // Reproduce a physical screen size reported as a logical window size.
-        window.createScreenSelectionOverlay();
-        overlay = window.screenSelectionOverlay_;
+        window.capture_.createOverlay();
+        overlay = window.capture_.overlay();
         auto shot = frozen;
         shot.setDevicePixelRatio(screen->devicePixelRatio());
         overlay->beginDesktopScreenshot({{screen, QRect(QPoint(), pixels), shot}});
@@ -3076,7 +3081,7 @@ class DesktopTests final : public QObject {
       const auto scale = screen->devicePixelRatio();
       QCOMPARE(overlay->selectedImage(), frozen.copy(QRect(area.topLeft() * scale, area.size() * scale)));
       QTest::keyClick(overlay, Qt::Key_Escape);
-      QVERIFY(!window.screenSelectionOverlay_);
+      QVERIFY(!window.capture_.overlay());
     }
   }
 
@@ -3177,8 +3182,8 @@ class DesktopTests final : public QObject {
     }
     paint.end();
     const auto edit = [&] {
-      window.createScreenSelectionOverlay();
-      auto* overlay = window.screenSelectionOverlay_;
+      window.capture_.createOverlay();
+      auto* overlay = window.capture_.overlay();
       overlay->beginScreenshot(screen, page.copy(0, 0, 1441, 640), false);
       drag(overlay, {30, 45}, {570, 256});
       overlay->reviewScroll(page, ScreenshotOutput::Edit, false);
@@ -3190,7 +3195,7 @@ class DesktopTests final : public QObject {
     QTest::keyClick(overlay, Qt::Key_Return);
     const auto dispatchMs = clock.elapsed();
     QVERIFY(!overlay->isVisible());
-    QTRY_VERIFY_WITH_TIMEOUT(!window.screenSelectionOverlay_, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.capture_.overlay(), 10000);
     qInfo() << "1441x9123 PNG dispatch ms" << dispatchMs << "completion ms" << clock.elapsed();
     QCOMPARE(clipboard->image().convertToFormat(page.format()), page);
     QDir folder(QSettings().value("paths/pictures").toString() + "/AsterViewX Screenshots");
@@ -3204,11 +3209,11 @@ class DesktopTests final : public QObject {
     answerFileDialog({});
     QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
     QVERIFY(overlay->isVisible());
-    QCOMPARE(overlay, window.screenSelectionOverlay_);
+    QCOMPARE(overlay, window.capture_.overlay());
     const auto path = profile_.filePath("scroll-output.png");
     answerFileDialog(path);
     QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
-    QTRY_VERIFY_WITH_TIMEOUT(!window.screenSelectionOverlay_, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.capture_.overlay(), 10000);
     QCOMPARE(QImage(path).convertToFormat(page.format()), page);
     QCOMPARE(window.imageModel_->rowCount(), 2);
     QCOMPARE(clipboard->text(), QString("keep"));
@@ -3219,13 +3224,13 @@ class DesktopTests final : public QObject {
       if (auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) dialog->accept();
     });
     closeWarning.start(40);
-    window.saveLongScreenshot(page, profile_.filePath("missing/image.png"), true);
+    window.capture_.saveLongScreenshot(page, profile_.filePath("missing/image.png"), true);
     QTRY_VERIFY_WITH_TIMEOUT(overlay->isVisible(), 3000);
-    QCOMPARE(window.screenSelectionOverlay_, overlay);
+    QCOMPARE(window.capture_.overlay(), overlay);
     QCOMPARE(clipboard->text(), QString("keep"));
     QCOMPARE(window.imageModel_->rowCount(), 2);
     QTest::keyClick(overlay, Qt::Key_Escape);
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
   }
 
   void scrollingScreenshotNative() {
@@ -3452,8 +3457,8 @@ class DesktopTests final : public QObject {
     painter.end();
     MainWindow window;
     const int images = window.imageModel_->rowCount();
-    window.createScreenSelectionOverlay();
-    auto* overlay = window.screenSelectionOverlay_;
+    window.capture_.createOverlay();
+    auto* overlay = window.capture_.overlay();
     overlay->beginScreenshot(screen, surface, false);
     QSignalSpy saved(overlay, &ScreenSelectionOverlay::screenshotRequested);
     drag(overlay, {68, 80}, {327, 219});
@@ -3482,7 +3487,7 @@ class DesktopTests final : public QObject {
     } else {
       QTest::keyClick(overlay, Qt::Key_E);
     }
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QCOMPARE(saved.count(), 0);
     QCOMPARE(window.imageModel_->rowCount(), images);
     QCOMPARE(window.previews_.size(), 1);
@@ -3799,11 +3804,11 @@ class DesktopTests final : public QObject {
     QSignalSpy visibility(window.windowHandle(), &QWindow::visibleChanged);
     emit window.settings_->screenshotRequested();
     QVERIFY(window.isVisible() && window.isFullScreen());
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
-    auto* overlay = window.screenSelectionOverlay_;
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay(), 1500);
+    auto* overlay = window.capture_.overlay();
     QCOMPARE(overlay->editor_.image().pixelColor(point), expected);
     QTest::keyClick(overlay, Qt::Key_Escape);
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QVERIFY(window.isVisible() && window.isFullScreen());
     QVERIFY(visibility.isEmpty());
 
@@ -3813,22 +3818,22 @@ class DesktopTests final : public QObject {
     QVERIFY(QTest::qWaitForWindowExposed(&desktop));
     window.showMinimized();
     window.takeScreenShot();
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay(), 1500);
     QVERIFY(window.isMinimized());
-    QTest::keyClick(window.screenSelectionOverlay_, Qt::Key_Escape);
+    QTest::keyClick(window.capture_.overlay(), Qt::Key_Escape);
     QVERIFY(window.isMinimized());
     window.showNormal();
     window.hide();
     window.takeScreenShot();
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_, 1500);
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay(), 1500);
     QVERIFY(!window.isVisible());
-    drag(window.screenSelectionOverlay_, {40, 60}, {300, 240});
+    drag(window.capture_.overlay(), {40, 60}, {300, 240});
 #ifdef Q_OS_MACOS
     emit qApp->applicationStateChanged(Qt::ApplicationActive);
 #endif
-    QTest::keyClick(window.screenSelectionOverlay_, Qt::Key_Return);
+    QTest::keyClick(window.capture_.overlay(), Qt::Key_Return);
     QCoreApplication::processEvents();
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QCOMPARE(window.imageModel_->rowCount(), 1);
     QVERIFY(!QApplication::clipboard()->image().isNull());
     QVERIFY(!window.isVisible());
@@ -3846,8 +3851,8 @@ class DesktopTests final : public QObject {
     QImage surface(screen->size() * 2, QImage::Format_RGB32);
     surface.fill(QColor("#e1e6f1"));
     MainWindow window;
-    window.createScreenSelectionOverlay();
-    auto* overlay = window.screenSelectionOverlay_;
+    window.capture_.createOverlay();
+    auto* overlay = window.capture_.overlay();
     overlay->beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
     drag(overlay, {68, 80}, {327, 219});
@@ -3856,7 +3861,7 @@ class DesktopTests final : public QObject {
     QSignalSpy saved(overlay, &ScreenSelectionOverlay::screenshotSaveAsRequested);
     answerFileDialog({});
     QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
-    QCOMPARE(window.screenSelectionOverlay_, overlay);
+    QCOMPARE(window.capture_.overlay(), overlay);
     QVERIFY(overlay->isVisible() && toolbar(*overlay)->isVisible());
     QCOMPARE(saved.count(), 1);
     const QImage pixels = saved.first().first().value<QImage>();
@@ -3865,13 +3870,13 @@ class DesktopTests final : public QObject {
     const auto path = profile_.filePath("screenshot-output.png");
     answerFileDialog(path);
     QTest::keyClick(overlay, Qt::Key_S, Qt::ControlModifier);
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QVERIFY(!window.isVisible());
     QCOMPARE(QImage(path).convertToFormat(pixels.format()), pixels);
     window.showMaximized();
     QTRY_VERIFY(window.isMaximized());
-    window.createScreenSelectionOverlay();
-    overlay = window.screenSelectionOverlay_;
+    window.capture_.createOverlay();
+    overlay = window.capture_.overlay();
     overlay->beginScreenshot(screen, surface, false);
     QVERIFY(QTest::qWaitForWindowExposed(overlay));
     drag(overlay, {68, 80}, {327, 219});
@@ -3879,7 +3884,7 @@ class DesktopTests final : public QObject {
     QTest::keyClick(overlay, Qt::Key_A);
     drag(overlay, {120, 130}, {251, 186});
     QTest::keyClick(overlay, Qt::Key_T, Qt::ControlModifier);
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QVERIFY(window.isVisible() && window.isMaximized());
     QPointer<PinnedScreenshot> pin;
     for (auto* widget : QApplication::topLevelWidgets())
@@ -3989,7 +3994,7 @@ class DesktopTests final : public QObject {
     window.show();
     window.openMediaFiles({red, blue});
     window.playCurrent();
-    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.hasStarted(), 8000);
     window.previewVideoIndex(1);
     QTRY_VERIFY(solid(window.currentVideoFrame(), 2));
     window.copyCurrentFile();
@@ -4029,7 +4034,7 @@ class DesktopTests final : public QObject {
     editor.add({ScreenshotEditor::Text, {120, 20}, {}, "标注"});
     editor.add({ScreenshotEditor::Mosaic, {50, 30}, {100, 80}, {}});
     const auto shot = editor.selection(QRect(5, 7, 200, 120));
-    window.handleScreenShot(shot);
+    window.capture_.saveScreenshot(shot);
     const auto png = window.imageModel_->fileAt(0);
     QVERIFY(QFileInfo::exists(png));
     const auto clipboard = QApplication::clipboard()->image();
@@ -4096,7 +4101,7 @@ class DesktopTests final : public QObject {
     QVERIFY(original.open(QIODevice::WriteOnly));
     QCOMPARE(original.write("keep"), qint64(4));
     original.close();
-    QVERIFY(!MediaFiles::writeImage(pixels, dest).isEmpty());
+    QVERIFY(!ImageExport::write(pixels, dest).isEmpty());
     QVERIFY(original.open(QIODevice::ReadOnly));
     QCOMPARE(original.readAll(), QByteArray("keep"));
     original.close();
@@ -4169,11 +4174,11 @@ class DesktopTests final : public QObject {
     QVERIFY(window.settings_->registered(QKeySequence("Ctrl+Alt+Shift+J")));
     QVERIFY(!window.isActiveWindow());
     QCOMPARE(QProcess::execute("xdotool", {"key", "ctrl+alt+shift+j"}), 0);
-    QTRY_VERIFY_WITH_TIMEOUT(window.screenSelectionOverlay_ != nullptr, 3500);
-    auto* overlay = window.screenSelectionOverlay_;
+    QTRY_VERIFY_WITH_TIMEOUT(window.capture_.overlay() != nullptr, 3500);
+    auto* overlay = window.capture_.overlay();
     drag(overlay, {40, 40}, {53, 53});
     QTest::keyClick(overlay, Qt::Key_Return);
-    QTRY_VERIFY(window.screenSelectionOverlay_ == nullptr);
+    QTRY_VERIFY(window.capture_.overlay() == nullptr);
     QTRY_VERIFY(window.isVisible());
     const auto shot = QApplication::clipboard()->image();
     QVERIFY(solid(shot, 1));
@@ -4234,8 +4239,8 @@ class DesktopTests final : public QObject {
     });
     QVERIFY(window.homeRecordButton_->isVisible());
     window.homeRecordButton_->click();
-    QVERIFY2(window.screenSelectionOverlay_, qPrintable(dialogError));
-    auto* controls = toolbar(*window.screenSelectionOverlay_);
+    QVERIFY2(window.capture_.overlay(), qPrintable(dialogError));
+    auto* controls = toolbar(*window.capture_.overlay());
     QVERIFY(controls && controls->isVisible());
     auto* start = controls->findChild<QPushButton*>("captureAction");
     QVERIFY(start);
@@ -4244,7 +4249,7 @@ class DesktopTests final : public QObject {
         window.screenRecorder_.isRecording() || failed.count() || !dialogError.isEmpty(), 8000);
     QVERIFY2(window.screenRecorder_.isRecording(), qPrintable(dialogError));
     QVERIFY(!window.isVisible());
-    QVERIFY(!window.screenSelectionOverlay_->isVisible());
+    QVERIFY(!window.capture_.overlay()->isVisible());
     QVERIFY(!controls->isVisible());
     QTest::qWait(400);
     using State = ScreenRecorderService::State;
@@ -4266,7 +4271,7 @@ class DesktopTests final : public QObject {
     const QString path = finished.first().first().toString();
     QCOMPARE(QFileInfo(path).absolutePath(), storage.path());
     QCOMPARE(QFileInfo(path).suffix(), gif ? QStringLiteral("gif") : QStringLiteral("mp4"));
-    QVERIFY(!window.screenSelectionOverlay_);
+    QVERIFY(!window.capture_.overlay());
     QCOMPARE((gif ? window.imageModel_ : window.playlistModel_)->files(), QStringList{path});
     QTRY_COMPARE(window.isVisible(), !gif);
     QString error;

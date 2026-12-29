@@ -10,6 +10,31 @@
 
 OCR 是按需调用的本地功能。Windows 优先使用系统 SDK，打包时内置 Tesseract。macOS 链接系统 Vision 框架。Linux 运行时调用 Tesseract 5，无需开发头文件。详见[引擎选型和目录结构](OCR.md)。
 
+## 单独构建通用组件
+
+[Components.cmake](../cmake/Components.cmake) 定义以下静态库。用 `-DASTER_BUILD_APP=OFF` 可跳过播放器、录屏编码、OCR 与转写的构建，无需准备 VLC、FFmpeg 和语音模型。完整应用默认开启，`asterviewx_core` 和测试直接链接这些库。
+
+| 目标 | 代码和依赖 |
+| --- | --- |
+| `asterviewx_base` | [文件保护与复制](../src/base/FileUtils.h)、[时间与大小格式化](../src/base/Format.h)，仅依赖 Qt Core |
+| `asterviewx_platform` | [全局快捷键](../src/platform/GlobalShortcut.h)与系统窗口适配，使用 Qt Gui 和系统接口 |
+| `asterviewx_ui` | [主题](../src/ui/AppStyle.h)、图标资源、窗口、菜单、控件和提示，使用 Qt Widgets，内部链接 `asterviewx_platform` |
+| `asterviewx_media_common` | 文件类型、图片导出、播放列表、目录扫描、播放顺序和会话读写，依赖 Qt Gui 和 `asterviewx_base` |
+
+Windows 示例使用同一个 Qt 套件的运行库、Qt Test、平台和 SVG 插件。Linux X11 还需安装 `pkg-config`、`xcb` 和 `xcb-keysyms` 开发包。
+
+```powershell
+$qt = 'C:\Qt\6.5.10\msvc2019_64'
+$env:Path = "$qt\bin;$env:Path"
+$env:QT_PLUGIN_PATH = "$qt\plugins"
+cmake -S . -B build/components -G 'Visual Studio 17 2022' -A x64 `
+  "-DCMAKE_PREFIX_PATH=$qt" -DASTER_BUILD_APP=OFF -DBUILD_TESTING=ON
+cmake --build build/components --config Release --parallel
+ctest --test-dir build/components -C Release --output-on-failure
+```
+
+只需界面库时可指定 `--target asterviewx_ui`。应用或测试链接该目标后可调用 `applyAppStyle` 初始化字体与样式。`AppIcons::get` 会自动注册库内图标。
+
 ## 离线转写组件
 
 发布构建需要 FFmpeg 的 `swresample` 开发库和 C 编译器。在首次配置前，在有网络的构建机上运行一次以下命令。它只准备固定版本的源码和模型，逐项校验 SHA-256。
@@ -42,6 +67,8 @@ Windows 的 VLC SDK 请使用 [VideoLAN 的 7z 包](https://download.videolan.or
 # 也可以直接启动发布目录中的程序
 .\dist\AsterViewX\asterviewx.exe
 ```
+
+Windows 上可用 `-DesktopTest` 在编译部署后打开真实窗口，播放合成样本。`-Test` 运行常规 CTest，两者可一起使用。详见[前台测试](../TESTING.md#桌面集成)。
 
 [Windows OCR 脚本](../scripts/build-ocr-windows.ps1)会在首次构建时用 `curl.exe` 获取 Tesseract 5.5.6、Leptonica 1.87.0 源码及简体中文、英文模型和许可，逐项校验 SHA-256。之后可以断网构建，也可提前将 `third_party\ocr-sources` 缓存复制到离线构建机。引擎使用 MSVC 独立静态编译，不依赖已安装的 Tesseract。程序运行时不联网下载组件。
 
@@ -128,19 +155,23 @@ open "dist/AsterViewX Dev.app"
 
 `src/app` 负责应用启动、主窗口和设置，`media`、`capture`、`clipboard`、`ocr`、`speech` 和 `filesearch` 按功能组织。业务专用控件与对应功能放在一起，多个功能共用的控件放在 `src/ui`，跨功能的原生系统操作放在 `src/platform`。例如录屏和长截图都使用 [ScreenCaptureSource](../src/capture/source/ScreenCaptureSource.h)，采集实现仍放在 `capture/source`。
 
-同目录的头文件直接按文件名引用，跨目录引用从 `src` 起写，例如 `#include "ui/controls/AppControls.h"`。新增源文件需同步加入 [CMakeLists.txt](../CMakeLists.txt) 或 [Speech.cmake](../cmake/Speech.cmake)，Visual Studio 会按同一目录结构显示。
+同目录的头文件直接按文件名引用，跨目录引用从 `src` 起写，例如 `#include "ui/controls/AppControls.h"`。新增源文件需按所属目标加入 [Components.cmake](../cmake/Components.cmake)、[CMakeLists.txt](../CMakeLists.txt) 或 [Speech.cmake](../cmake/Speech.cmake)，Visual Studio 会按同一目录结构显示。
 
 | 模块 | 职责 |
 | --- | --- |
 | [AppControls](../src/ui/controls/AppControls.h)、[AppIcons](../src/ui/AppIcons.h)、[AppCheckBox](../src/ui/controls/AppCheckBox.h)、[AppRadioButton](../src/ui/controls/AppRadioButton.h) | 搜索框、图标按钮、提示与无障碍名称、整行复选和单选控件 |
 | [CommonWindow](../src/ui/window/CommonWindow.h)、[AppMenu](../src/ui/menu/AppMenu.h)、[AppToolTip](../src/ui/feedback/AppToolTip.h)、[AppItemView](../src/ui/views/AppItemView.h) | 窗口与对话框边框、菜单、浮动提示和列表交互 |
 | [GlobalShortcut](../src/platform/GlobalShortcut.h)、[WindowsMonitor](../src/platform/WindowsMonitor.h)、[MacWindow](../src/platform/MacWindow.h) | 全局快捷键、Windows 显示器与 macOS 窗口操作 |
-| [MainWindow](../src/app/MainWindow.cpp)、[PlaylistPanel](../src/media/library/PlaylistPanel.cpp) | 交互、媒体选择、分组、搜索和续播 |
+| [MainWindow](../src/app/MainWindow.cpp)、[界面](../src/app/MainWindowUi.cpp)、[事件](../src/app/MainWindowEvents.cpp)、[菜单](../src/app/MainWindowMenus.cpp) | 应用服务接线、窗口生命周期、布局、输入与菜单 |
+| [LibraryController](../src/media/library/LibraryController.cpp)、[PlaylistPanel](../src/media/library/PlaylistPanel.cpp)、[主窗口媒体库](../src/app/MainWindowLibrary.cpp) | 媒体分流、异步扫描、录制结果恢复、分组搜索与选中项 |
+| [PlayerSession](../src/media/PlayerSession.cpp)、[PlaylistNavigation](../src/media/library/PlaylistNavigation.cpp) | 播放列表、收藏、续播位置和播放顺序 |
+| [PlaybackController](../src/media/player/PlaybackController.cpp)、[主窗口播放控件](../src/app/MainWindowPlayback.cpp)、[AppSlider](../src/ui/controls/AppSlider.h) | 播放和预览切换、逐帧、跳转与滑块交互 |
+| [CaptureController](../src/capture/CaptureController.cpp)、[主窗口截图录屏](../src/app/MainWindowCapture.cpp)、[RecordingOutput](../src/capture/recording/RecordingOutput.cpp) | 选区生命周期、截图写入、录屏输出验证和入库通知 |
 | [MainWindowPreview](../src/app/MainWindowPreview.cpp)、[SingleInstance](../src/app/SingleInstance.cpp) | 独立预览窗口与单实例启动 |
 | [AppSettings](../src/app/settings/AppSettings.cpp)、[AppSettingsDialog](../src/app/settings/AppSettingsDialog.cpp)、[MainWindowTray](../src/app/MainWindowTray.cpp) | 快捷键注册、冲突检查、应用设置与托盘菜单 |
 | [ClipboardHistory](../src/clipboard/ClipboardHistory.cpp)、[ClipboardStore](../src/clipboard/ClipboardStore.cpp)、[ClipboardDialog](../src/clipboard/ClipboardDialog.cpp)、[ClipboardPlatform](../src/clipboard/ClipboardPlatform.h) | 剪贴板监听、容量与保留策略、历史预览和直接粘贴 |
 | [VideoEngine](../src/media/player/VideoEngine.cpp)、[VideoPreviewLoader](../src/media/VideoPreviewLoader.cpp) | libVLC 播放、帧队列、FFmpeg 预览与逐帧定位 |
-| [MediaFiles](../src/media/MediaFiles.cpp)、[ImageViewerWindow](../src/media/viewer/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
+| [FileUtils](../src/base/FileUtils.cpp)、[ImageExport](../src/media/ImageExport.cpp)、[ImageViewerWindow](../src/media/viewer/ImageViewerWindow.cpp) | 文件保护、原件复制、图片浏览与导出 |
 | [OcrEngine](../src/ocr/OcrEngine.h)、[OcrJob](../src/ocr/OcrJob.cpp)、[OcrLayout](../src/ocr/OcrLayout.cpp)、[OcrOverlay](../src/ocr/OcrOverlay.cpp)、[OcrPanel](../src/ocr/OcrPanel.cpp) | 离线识别、文字位置映射、图上选取、查找和文本导出 |
 | [ScreenshotPicker](../src/capture/screenshot/ScreenshotPicker.cpp)、[ScreenSelectionOverlay](../src/capture/ScreenSelectionOverlay.cpp)、[ScreenshotToolbar](../src/capture/screenshot/ScreenshotToolbar.cpp)、[ScreenshotEditor](../src/capture/screenshot/ScreenshotEditor.cpp)、[PinnedScreenshot](../src/media/viewer/PinnedScreenshot.cpp) | 选区、放大镜、工具栏、截图标注和贴图 |
 | [ScrollCapture](../src/capture/scroll/ScrollCapture.cpp)、[ScrollAlignment](../src/capture/scroll/ScrollAlignment.cpp)、[ScrollStitcher](../src/capture/scroll/ScrollStitcher.cpp)、[ScrollWheel](../src/capture/scroll/ScrollWheel.cpp)、[ScrollCapturePanel](../src/capture/scroll/ScrollCapturePanel.cpp) | 长截图采集线程、位移复核、分块拼接、自动滚动和实时裁剪 |

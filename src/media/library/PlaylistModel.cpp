@@ -1,5 +1,9 @@
 #include "PlaylistModel.h"
 
+#include "base/FileUtils.h"
+#include "base/Format.h"
+#include "media/MediaTypes.h"
+
 #include <QColor>
 #include <QDataStream>
 #include <QDir>
@@ -10,25 +14,6 @@
 #include <QUrl>
 
 #include <algorithm>
-
-namespace {
-
-QString formattedDuration(qint64 milliseconds) {
-  if (milliseconds <= 0) return QStringLiteral("--:--");
-  const qint64 seconds = milliseconds / 1000;
-  const qint64 hours = seconds / 3600;
-  const qint64 minutes = (seconds % 3600) / 60;
-  const qint64 remainder = seconds % 60;
-  if (hours > 0) {
-    return QStringLiteral("%1:%2:%3").arg(hours, 2, 10, QLatin1Char('0'))
-        .arg(minutes, 2, 10, QLatin1Char('0'))
-        .arg(remainder, 2, 10, QLatin1Char('0'));
-  }
-  return QStringLiteral("%1:%2").arg(minutes, 2, 10, QLatin1Char('0'))
-      .arg(remainder, 2, 10, QLatin1Char('0'));
-}
-
-}  // namespace
 
 PlaylistModel::PlaylistModel(QObject* parent) : QAbstractListModel(parent) {}
 
@@ -47,7 +32,7 @@ QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
       return QStringLiteral("%1%2\n%3")
           .arg(index.row() == currentIndex_ ? QStringLiteral("▶  ") : QString(),
                info.fileName(),
-          missing ? tr("File missing") : formattedDuration(item.durationMs));
+          missing ? tr("File missing") : Format::duration(item.durationMs));
     case Qt::ForegroundRole:
       if (missing) return QColor(255, 112, 112);
       return {};
@@ -158,7 +143,7 @@ bool PlaylistModel::dropMimeData(const QMimeData* data, Qt::DropAction action,
       QDirIterator iterator(path, QDir::Files, QDirIterator::Subdirectories);
       while (iterator.hasNext()) {
         const QString child = iterator.next();
-        if (isSupportedVideo(child)) files << child;
+        if (MediaTypes::isVideo(child)) files << child;
       }
     }
     return addFiles(files) >= 0;
@@ -202,17 +187,23 @@ bool PlaylistModel::removeRows(int row, int count, const QModelIndex& parent) {
   return true;
 }
 
-int PlaylistModel::addFiles(const QStringList& files, bool keepMissing, bool images) {
+QVector<PlaylistModel::Item> PlaylistModel::collectNewItems(const QStringList& files,
+                                                             bool keepMissing, bool images) {
   QVector<Item> additions;
   additions.reserve(files.size());
   for (const QString& path : files) {
-    const QString normalized = normalizedPath(path);
+    const QString normalized = FileUtils::normalizedPath(path);
     if (normalized.isEmpty() || knownPaths_.contains(normalized)) continue;
     if ((!QFileInfo::exists(normalized) && !keepMissing) ||
-        !(images ? isSupportedImage(normalized) : isSupportedVideo(normalized))) continue;
+        !(images ? MediaTypes::isImage(normalized) : MediaTypes::isVideo(normalized))) continue;
     knownPaths_.insert(normalized);
     additions.push_back({normalized, 0});
   }
+  return additions;
+}
+
+int PlaylistModel::addFiles(const QStringList& files, bool keepMissing, bool images) {
+  const auto additions = collectNewItems(files, keepMissing, images);
   if (additions.isEmpty()) return -1;
   const int first = items_.size();
   beginInsertRows({}, first, first + additions.size() - 1);
@@ -224,16 +215,7 @@ int PlaylistModel::addFiles(const QStringList& files, bool keepMissing, bool ima
 
 int PlaylistModel::prependFiles(const QStringList& files, bool keepMissing,
                                 bool images) {
-  QVector<Item> additions;
-  additions.reserve(files.size());
-  for (const QString& path : files) {
-    const QString normalized = normalizedPath(path);
-    if (normalized.isEmpty() || knownPaths_.contains(normalized)) continue;
-    if ((!QFileInfo::exists(normalized) && !keepMissing) ||
-        !(images ? isSupportedImage(normalized) : isSupportedVideo(normalized))) continue;
-    knownPaths_.insert(normalized);
-    additions.push_back({normalized, 0});
-  }
+  const auto additions = collectNewItems(files, keepMissing, images);
   if (additions.isEmpty()) return -1;
   beginInsertRows({}, 0, additions.size() - 1);
   for (int i = additions.size() - 1; i >= 0; --i) items_.prepend(additions[i]);
@@ -316,33 +298,9 @@ bool PlaylistModel::isFavorite(int row) const {
 }
 
 int PlaylistModel::indexOf(const QString& filePath) const {
-  const QString normalized = normalizedPath(filePath);
+  const QString normalized = FileUtils::normalizedPath(filePath);
   for (int i = 0; i < items_.size(); ++i) if (items_[i].filePath == normalized) return i;
   return -1;
-}
-
-bool PlaylistModel::isSupportedVideo(const QString& filePath) {
-  static const QSet<QString> extensions = {
-      QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov"),
-      QStringLiteral("avi"), QStringLiteral("webm"), QStringLiteral("flv"),
-      QStringLiteral("m4v"), QStringLiteral("ts"), QStringLiteral("mts"),
-      QStringLiteral("mpeg"), QStringLiteral("mpg"), QStringLiteral("wmv")};
-  return extensions.contains(QFileInfo(filePath).suffix().toLower());
-}
-
-bool PlaylistModel::isSupportedImage(const QString& filePath) {
-  static const QSet<QString> extensions = {
-      QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
-      QStringLiteral("gif"), QStringLiteral("bmp"), QStringLiteral("webp"),
-      QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("heic"),
-      QStringLiteral("heif")};
-  return extensions.contains(QFileInfo(filePath).suffix().toLower());
-}
-
-QString PlaylistModel::normalizedPath(const QString& path) const {
-  QFileInfo info(path);
-  const QString canonical = info.canonicalFilePath();
-  return canonical.isEmpty() ? info.absoluteFilePath() : canonical;
 }
 
 void PlaylistModel::restoreCurrentPath(const QString& path, int fallback) {

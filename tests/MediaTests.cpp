@@ -7,8 +7,12 @@
 #include "capture/recording/RecordingWriter.h"
 #include "capture/recording/ScreenRecordSetupDialog.h"
 #include "capture/screenshot/ScreenshotEditor.h"
-#include "media/MediaFiles.h"
+#include "base/FileUtils.h"
+#include "capture/recording/RecordingOutput.h"
+#include "media/ImageExport.h"
 #include "media/VideoPreviewLoader.h"
+#include "media/MediaTypes.h"
+#include "media/library/LibraryController.h"
 #include "media/library/PlaylistModel.h"
 #include "media/library/PlaylistPanel.h"
 #include "media/library/ThumbnailLoader.h"
@@ -16,14 +20,8 @@
 #include "media/viewer/ImageViewerWindow.h"
 #include "platform/GlobalShortcut.h"
 #include "ui/controls/AppCheckBox.h"
-#include "ui/controls/AppControls.h"
 #include "ui/controls/AppRadioButton.h"
-#include "ui/feedback/AppToolTip.h"
-#ifdef Q_OS_WIN
-#include "ui/menu/MenuPosition.h"
-#endif
 
-#include <QAction>
 #include <QApplication>
 #include <QBuffer>
 #include <QCheckBox>
@@ -33,13 +31,11 @@
 #include <QDropEvent>
 #include <QFile>
 #include <QFileInfo>
-#include <QHelpEvent>
 #include <QImageReader>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
-#include <QListWidget>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
@@ -151,14 +147,14 @@ class MediaTests final : public QObject {
     const auto dest = dir.filePath("目标.mp4");
     QVERIFY(writeBytes(source, "original"));
     QVERIFY(writeBytes(dest, "keep"));
-    QVERIFY(!MediaFiles::copyOriginal(source, source).isEmpty());
+    QVERIFY(!FileUtils::copyOriginal(source, source).isEmpty());
     QCOMPARE(readBytes(source), QByteArray("original"));
-    QVERIFY(!MediaFiles::copyOriginal(dir.filePath("missing"), dest).isEmpty());
+    QVERIFY(!FileUtils::copyOriginal(dir.filePath("missing"), dest).isEmpty());
     QCOMPARE(readBytes(dest), QByteArray("keep"));
     BrokenInput broken;
-    QVERIFY(!MediaFiles::copyDevice(broken, dest).isEmpty());
+    QVERIFY(!FileUtils::copyDevice(broken, dest).isEmpty());
     QCOMPARE(readBytes(dest), QByteArray("keep"));
-    QVERIFY(MediaFiles::copyOriginal(source, dest).isEmpty());
+    QVERIFY(FileUtils::copyOriginal(source, dest).isEmpty());
     QCOMPARE(readBytes(dest), QByteArray("original"));
   }
 
@@ -171,13 +167,13 @@ class MediaTests final : public QObject {
     std::filesystem::create_hard_link(std::filesystem::u8path(original.toUtf8().constData()),
                                       std::filesystem::u8path(link.toUtf8().constData()), ec);
     if (ec) QSKIP("Underlying filesystem does not support hard links");
-    QVERIFY(MediaFiles::sameFile(original, link));
-    QVERIFY(!MediaFiles::copyOriginal(original, link).isEmpty());
+    QVERIFY(FileUtils::sameFile(original, link));
+    QVERIFY(!FileUtils::copyOriginal(original, link).isEmpty());
     const QString textLink = dir.filePath("alias.txt");
     std::filesystem::create_hard_link(std::filesystem::u8path(original.toUtf8().constData()),
                                       std::filesystem::u8path(textLink.toUtf8().constData()), ec);
     QVERIFY(!ec);
-    QVERIFY(!MediaFiles::writeText("OCR", textLink, original).isEmpty());
+    QVERIFY(!FileUtils::writeText("OCR", textLink, original).isEmpty());
     QCOMPARE(readBytes(textLink), QByteArray("keep"));
     QCOMPARE(readBytes(original), QByteArray("keep"));
     QCOMPARE(readBytes(link), QByteArray("keep"));
@@ -188,17 +184,17 @@ class MediaTests final : public QObject {
     QImage image(48, 32, QImage::Format_RGB32);
     image.fill(Qt::red);
     const QString path = dir.filePath("照片.png");
-    QVERIFY(MediaFiles::writeImage(image, path).isEmpty());
+    QVERIFY(ImageExport::write(image, path).isEmpty());
     QCOMPARE(QImageReader::imageFormat(path), QByteArray("png"));
     QCOMPARE(QImage(path).size(), image.size());
-    QVERIFY(!MediaFiles::writeImage(image, path, path).isEmpty());
-    QCOMPARE(MediaFiles::imageDestination("img", "JPEG (*.jpg *.jpeg)"), QString("img.jpg"));
+    QVERIFY(!ImageExport::write(image, path, path).isEmpty());
+    QCOMPARE(ImageExport::destination("img", "JPEG (*.jpg *.jpeg)"), QString("img.jpg"));
   }
 
   void recordingsArePrivateUntilValidated() {
     QTemporaryDir dir;
     const QString dest = dir.filePath("test.mp4");
-    MediaFiles::RecordingOutput output;
+    RecordingOutput output;
     QVERIFY(output.prepare(dest).isEmpty());
     const QString work = output.workingPath();
     QVERIFY(writeBytes(work, "incomplete file"));
@@ -214,11 +210,11 @@ class MediaTests final : public QObject {
   void failedRecordingAndRestart() {
     const QString dir = profile_.filePath("AsterViewX Recordings");
     const QString dest = QDir(dir).filePath("AsterViewX Recording failed.mp4");
-    MediaFiles::RecordingOutput output;
+    RecordingOutput output;
     QVERIFY(output.prepare(dest).isEmpty());
     const QString part = output.workingPath();
     QVERIFY(writeBytes(part, "incomplete"));
-    QVERIFY(!PlaylistModel::isSupportedVideo(part));
+    QVERIFY(!MediaTypes::isVideo(part));
     MainWindow first;
     QCOMPARE(first.playlistModel_->rowCount(), 0);
     first.saveSettings();
@@ -236,7 +232,7 @@ class MediaTests final : public QObject {
       QSKIP("Run tests/make_media.py for fixtures");
     QTemporaryDir dir;
     const QString dest = dir.filePath("screen.mp4");
-    MediaFiles::RecordingOutput output;
+    RecordingOutput output;
     QVERIFY(output.prepare(dest).isEmpty());
     const auto part = output.workingPath();
     QVERIFY(QFile::copy(fixtures_.filePath("红色.mp4"), part));
@@ -310,7 +306,7 @@ class MediaTests final : public QObject {
     }
     MainWindow window;
     window.openMediaFiles({files[0]});
-    window.scanFolder(dir.path(), true, false);
+    window.library_->scanFolder(dir.path(), true, false);
     QTRY_COMPARE_WITH_TIMEOUT(window.imageModel_->rowCount(), 300, 10000);
     auto* model = window.imageModel_;
     auto* viewer = window.imageViewer_;
@@ -334,7 +330,7 @@ class MediaTests final : public QObject {
     viewer->rotateRight();
     QCOMPARE(viewer->renderedImage().size(), QSize(32, 80));
     const QString exported = dir.filePath("export.png");
-    QVERIFY(MediaFiles::writeImage(viewer->renderedImage(), exported, files[0]).isEmpty());
+    QVERIFY(ImageExport::write(viewer->renderedImage(), exported, files[0]).isEmpty());
     QCOMPARE(QImageReader::imageFormat(exported), QByteArray("png"));
     QCOMPARE(QImage(exported).size(), QSize(32, 80));
     QCOMPARE(QImage(files[0]).size(), QSize(80, 32));
@@ -469,9 +465,9 @@ class MediaTests final : public QObject {
     window.dropEvent(&drop);
     QVERIFY(drop.isAccepted());
     QTRY_COMPARE(window.imageModel_->rowCount(), 3);
-    QTRY_VERIFY(window.folderScanners_.isEmpty());
+    QTRY_VERIFY(!window.library_->isScanning());
     window.openMediaFiles({folder.path(), current});
-    QTRY_VERIFY(window.folderScanners_.isEmpty());
+    QTRY_VERIFY(!window.library_->isScanning());
     QCOMPARE(window.imageModel_->rowCount(), 3);
     QCOMPARE(window.imageViewer_->currentFile(), current);
     auto* search = window.playlistPanel_->findChild<QLineEdit*>("mediaSearch");
@@ -593,20 +589,20 @@ class MediaTests final : public QObject {
     QTRY_VERIFY_WITH_TIMEOUT(window.canCaptureVideoFrame(), 5000);
     QVERIFY(window.currentVideoFrame().pixelColor(100, 100).red() > 200);
     window.playCurrent();
-    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 8000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.hasStarted(), 8000);
     window.previewVideoIndex(1);
     QCOMPARE(window.engine_.currentFile(), red);
     QCOMPARE(window.selectedVideoFile(), blue);
     QVERIFY(!window.canCaptureVideoFrame());
     QTRY_VERIFY_WITH_TIMEOUT(window.canCaptureVideoFrame(), 5000);
     QVERIFY(window.currentVideoFrame().pixelColor(100, 100).blue() > 200);
-    QCOMPARE(window.previewTimeUs_, 0);
+    QCOMPARE(window.playback_.previewTimeUs(), 0);
     window.stepVideoFrame(false);
-    QTRY_VERIFY(!window.stepPending_);
-    QCOMPARE(window.previewTimeUs_, 33333);
+    QTRY_VERIFY(!window.playback_.isStepping());
+    QCOMPARE(window.playback_.previewTimeUs(), 33333);
     window.stepVideoFrame(true);
-    QTRY_VERIFY(!window.stepPending_);
-    QCOMPARE(window.previewTimeUs_, 0);
+    QTRY_VERIFY(!window.playback_.isStepping());
+    QCOMPARE(window.playback_.previewTimeUs(), 0);
     window.openMediaFiles({red});
     QCOMPARE(window.selectedVideoFile(), red);
     QCOMPARE(window.playlistModel_->rowCount(), 2);
@@ -640,7 +636,7 @@ class MediaTests final : public QObject {
   void timelinePixelMapping() {
     QWidget controls;
     controls.setObjectName("controls");
-    PlayerSlider slider(Qt::Horizontal, &controls);
+    AppSlider slider(Qt::Horizontal, &controls);
     // These spans catch rounding at the last pixel of long videos and
     // overflow on tracks wider than 4096 pixels. No decoder is required.
     for (int width : {384, 4800}) {
@@ -742,7 +738,7 @@ class MediaTests final : public QObject {
     QTest::keyClick(window.playButton_, Qt::Key_Left, Qt::KeypadModifier);
     QCOMPARE(progress->value(), 5000);
     QTRY_VERIFY(window.canCaptureVideoFrame());
-    QCOMPARE(window.previewTimeUs_, 5000000);
+    QCOMPARE(window.playback_.previewTimeUs(), 5000000);
     QVERIFY(!window.engine_.isPlaying());
 
     QTest::keyClick(progress, Qt::Key_Up);
@@ -760,21 +756,21 @@ class MediaTests final : public QObject {
     progress->setSliderDown(true);
     QTest::keyClick(progress, Qt::Key_Right);
     QCOMPARE(progress->value(), 5000);
-    QVERIFY(window.seeking_);
+    QVERIFY(window.playback_.isSeeking());
     progress->setSliderDown(false);
 
     QKeyEvent repeat(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier, QString(), true);
     for (int i = 0; i < 3; ++i) QCoreApplication::sendEvent(progress, &repeat);
     QCOMPARE(progress->value(), 19999);
-    const auto request = window.videoPreviewRequestId_;
+    QSignalSpy cleared(&window.playback_, &PlaybackController::previewCleared);
     QCoreApplication::sendEvent(progress, &repeat);
-    QCOMPARE(window.videoPreviewRequestId_, request);
+    QCOMPARE(cleared.count(), 0);
     for (int i = 0; i < 4; ++i) QTest::keyClick(&window, Qt::Key_Left);
     QCOMPARE(progress->value(), 0);
     QCOMPARE(window.selectedVideoFile(), movie);
 
     window.playCurrent();
-    QTRY_VERIFY(window.vlcPlaybackStarted_ && window.engine_.isPlaying());
+    QTRY_VERIFY(window.playback_.hasStarted() && window.engine_.isPlaying());
     const int start = progress->value();
     QTest::keyClick(window.videoStack_, Qt::Key_Right);
     QTest::keyClick(window.videoStack_, Qt::Key_Right);
@@ -799,9 +795,9 @@ class MediaTests final : public QObject {
     QTRY_VERIFY(window.positionSlider_->maximum() >= 19999);
     window.seekBy(10000);
     QTRY_VERIFY(window.canCaptureVideoFrame());
-    QCOMPARE(window.previewTimeUs_, 10000000);
+    QCOMPARE(window.playback_.previewTimeUs(), 10000000);
     window.playCurrent();
-    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.hasStarted(), 5000);
     // The initial seek must take effect before VLC displays the movie.
     QVERIFY2(window.engine_.time() >= 9500, qPrintable(QString::number(window.engine_.time())));
     auto* slider = window.positionSlider_;
@@ -819,7 +815,7 @@ class MediaTests final : public QObject {
       QCOMPARE(slider->value(), target);
       QCOMPARE(paintedKnobCenter(slider), point.x());
       window.updatePosition(target, slider->maximum());
-      QCOMPARE(window.pendingVlcSeekTimeMs_, -1);
+      QVERIFY(!window.playback_.hasPendingSeek());
     }
     QVERIFY(window.engine_.isPlaying());
     for (int position : {2000, 13500, 4000, 7000}) {
@@ -827,7 +823,7 @@ class MediaTests final : public QObject {
       window.positionSlider_->setValue(position);
       window.finishSeek();
     }
-    QTRY_VERIFY_WITH_TIMEOUT(window.pendingVlcSeekTimeMs_ < 0, 2500);
+    QTRY_VERIFY_WITH_TIMEOUT(!window.playback_.hasPendingSeek(), 2500);
     QTRY_VERIFY(window.engine_.time() >= 6500 && window.engine_.time() < 9500);
     window.engine_.pause();
     QTRY_VERIFY(!window.engine_.isPlaying());
@@ -835,27 +831,27 @@ class MediaTests final : public QObject {
     QTRY_VERIFY(window.canCaptureVideoFrame());
     window.stepVideoFrame(false);
     window.stepVideoFrame(false);
-    QTRY_VERIFY(!window.stepPending_);
-    QCOMPARE(window.previewTimeUs_, 5033333);
+    QTRY_VERIFY(!window.playback_.isStepping());
+    QCOMPARE(window.playback_.previewTimeUs(), 5033333);
     window.openMediaFiles({photo});
     QVERIFY(window.showingImage_);
     QTest::qWait(120);
     window.setListMode(false);
     QTRY_VERIFY(window.canCaptureVideoFrame());
-    QCOMPARE(window.previewTimeUs_, 5033333);
+    QCOMPARE(window.playback_.previewTimeUs(), 5033333);
     QVERIFY(!window.engine_.isPlaying());
     window.setListMode(true);
     window.imageModel_->clear();
     QTRY_VERIFY(!window.showingImage_);
     window.setListMode(false);
     QTRY_VERIFY(window.canCaptureVideoFrame());
-    QCOMPARE(window.previewTimeUs_, 5033333);
+    QCOMPARE(window.playback_.previewTimeUs(), 5033333);
     window.showPausedVideoFrameAt(20000);
     QTRY_VERIFY(window.canCaptureVideoFrame());
-    QCOMPARE(window.previewTimeUs_, 19983333);
+    QCOMPARE(window.playback_.previewTimeUs(), 19983333);
     window.seekBy(-10000);
     QTRY_VERIFY(window.canCaptureVideoFrame());
-    QVERIFY(qAbs(window.previewTimeUs_ - 10000000) < 1000);
+    QVERIFY(qAbs(window.playback_.previewTimeUs() - 10000000) < 1000);
   }
 
   void rapidSelectionAndBusyUi() {
@@ -875,7 +871,7 @@ class MediaTests final : public QObject {
     QTRY_VERIFY(window.canCaptureVideoFrame());
     QVERIFY(window.currentVideoFrame().pixelColor(100, 100).blue() > 200);
     window.playCurrent();
-    QTRY_VERIFY_WITH_TIMEOUT(window.vlcPlaybackStarted_, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.hasStarted(), 5000);
     int pictures = 0;
     connect(&window.engine_, &VideoEngine::frameReady, &window,
             [&](quint64, const VideoFramePtr&) { ++pictures; });
@@ -934,7 +930,7 @@ class MediaTests final : public QObject {
     const QRect area(0, 0, 180, 90);
     const auto exported = editor.selection(area);
     const auto path = profile_.filePath("annotated.png");
-    QVERIFY(MediaFiles::writeImage(exported, path).isEmpty());
+    QVERIFY(ImageExport::write(exported, path).isEmpty());
     QCOMPARE(QImage(path).convertToFormat(exported.format()), exported);
     editor.undo();
     QCOMPARE(editor.image(), text);
@@ -1014,178 +1010,6 @@ class MediaTests final : public QObject {
     QCOMPARE(editor.image(), expected);
     editor.undo();
     QCOMPARE(editor.image(), source);
-  }
-
-#ifdef Q_OS_WIN
-  void contextMenuPlacement() {
-    const QRect work(-1440, -900, 1440, 852);
-    const QSize size(240, 180);
-    const auto popup = [&](QPoint pos, QRect anchor, QRect parent = {}) {
-      return QRect(MenuPosition::forPopup(work, QRect(pos, size), anchor, parent), size);
-    };
-    const QRect middle(work.center(), QSize(1, 1));
-    QCOMPARE(popup(middle.topLeft(), middle).topLeft(), middle.topLeft());
-
-    // Fits on the monitor, but the last 24 pixels would cover the taskbar.
-    const QRect click(-425, -204, 1, 1);
-    const auto above = popup(click.topLeft(), click);
-    QCOMPARE(above.bottom(), click.top() - 1);
-    QCOMPARE(above.left(), click.left());
-    const QRect button(-500, -105, 94, 34);
-    QCOMPARE(popup(button.bottomLeft(), button).bottom(), button.top() - 1);
-    const QRect side(-216, -600, 1, 1);
-    QCOMPARE(popup(side.topLeft(), side).right(), side.left() - 1);
-
-    const QRect parent(-385, -400, 175, 345);
-    const auto submenu = popup({-216, -190}, {}, parent);
-    QVERIFY(work.contains(submenu));
-    QCOMPARE(submenu.right(), parent.left() - 1);
-    QCOMPARE(submenu.bottom(), work.bottom());
-    const auto keyboard = popup({-220, -190}, {});
-    QCOMPARE(keyboard.bottomRight(), work.bottomRight());
-
-    // At 1600 x 900 and 200% scaling the edit menu can be taller than
-    // either half of the work area. Leave room for the point on one side.
-    const QRect compact(0, 0, 800, 402);
-    const QRect center(399, 191, 1, 1);
-    const QRect tall(399, 1, 165, 233);
-    const QRect edit(MenuPosition::forPopup(compact, tall, center), tall.size());
-    const QSize traySize(264, 233);
-    const QRect tray(MenuPosition::forTray(compact, center, traySize), traySize);
-    for (const auto& rect : {edit, tray}) {
-      QVERIFY(compact.contains(rect));
-      QVERIFY(!rect.intersects(center));
-    }
-  }
-
-  void trayMenuPlacement() {
-    // A secondary display to the left and above the primary, in Qt coordinates.
-    const QRect work(-1440, -900, 1440, 852);
-    const QRect bottom(-400, -48, 32, 48);
-    const QRect top(-400, -948, 32, 48);
-    const QRect left(-1488, -400, 48, 32);
-    const QRect right(0, -400, 48, 32);
-    const QRect overflow(-160, -180, 40, 40);
-    for (QSize size : {QSize(264, 226), QSize(301, 255)}) {
-      const auto menu = [&](QRect icon) {
-        return QRect(MenuPosition::forTray(work, icon, size), size);
-      };
-      for (auto icon : {bottom, top, left, right, overflow, QRect(-32, -48, 32, 48)}) {
-        QVERIFY(work.contains(menu(icon)));
-        QVERIFY(!menu(icon).intersects(icon));
-      }
-      QVERIFY(qAbs(menu(bottom).center().x() - bottom.center().x()) <= 1);
-      QCOMPARE(menu(bottom).bottom(), work.bottom() - 4);
-      QCOMPARE(menu(top).top(), work.top() + 4);
-      QCOMPARE(menu(left).left(), work.left() + 4);
-      QCOMPARE(menu(right).right(), work.right() - 4);
-      QCOMPARE(menu(overflow).bottom(), overflow.top() - 5);
-    }
-  }
-#endif
-
-  void sharedControls() {
-    QWidget host;
-    auto* search = AppControls::searchEdit(&host, "Find");
-    QCOMPARE(search->placeholderText(), QString("Find"));
-    QCOMPARE(search->accessibleName(), search->placeholderText());
-    QVERIFY(search->isClearButtonEnabled());
-    QVERIFY(!search->actions().isEmpty());
-    QVERIFY(!search->actions().first()->icon().isNull());
-    auto* named = AppControls::searchEdit(&host, "Find…", "Search files");
-    QCOMPARE(named->accessibleName(), QString("Search files"));
-
-    auto* action = AppControls::iconButton(&host, "play", "Play", 19);
-    QCOMPARE(action->iconSize(), QSize(19, 19));
-    QVERIFY(!action->icon().isNull());
-    QCOMPARE(action->toolTip(), QString("Play"));
-    QCOMPARE(action->accessibleName(), action->toolTip());
-    AppControls::setHint(action, "Pause");
-    QCOMPARE(action->toolTip(), QString("Pause"));
-    QCOMPARE(action->accessibleName(), action->toolTip());
-
-    AppCheckBox option("Enable", &host);
-    option.resize(280, 32);
-    QTest::mouseClick(&option, Qt::LeftButton, Qt::NoModifier, QPoint(270, 16));
-    QVERIFY(option.isChecked());
-  }
-
-  void appToolTips() {
-    const auto visibleTip = []() -> QWidget* {
-      for (auto* widget : QApplication::topLevelWidgets())
-        if (widget->isVisible() && widget->objectName() == "appToolTip") return widget;
-      return nullptr;
-    };
-    const auto hover = [](QWidget* widget, QPoint pos) {
-      QHelpEvent event(QEvent::ToolTip, pos, widget->mapToGlobal(pos));
-      QApplication::sendEvent(widget, &event);
-    };
-    const auto screen = QApplication::primaryScreen()->availableGeometry();
-    QWidget window(nullptr, Qt::FramelessWindowHint);
-    window.resize(180, 100);
-    window.move(screen.center() - window.rect().center());
-    auto* action = new QPushButton(&window);
-    action->setGeometry(window.width() - 32, window.height() - 32, 32, 32);
-    action->setToolTip(QStringLiteral("创建"));
-    window.show();
-    // Hover off-center to distinguish control anchoring from cursor positioning.
-    hover(action, {3, 3});
-    auto* tip = visibleTip();
-    QVERIFY(tip);
-    QCOMPARE(tip->windowType(), Qt::ToolTip);
-    QCOMPARE(tip->accessibleName(), action->toolTip());
-    QVERIFY(!tip->hasFocus());
-    QVERIFY(tip->testAttribute(Qt::WA_TransparentForMouseEvents));
-    QVERIFY(tip->geometry().top() > action->mapToGlobal(action->rect().bottomLeft()).y());
-    QVERIFY(qAbs(tip->geometry().center().x() - action->mapToGlobal(action->rect().center()).x()) <= 1);
-    const auto image = tip->grab().toImage();
-    // Only the arrow should be opaque near the top. The bottom corners are rounded.
-    const int y = image.height() / 16;
-    QVERIFY(image.pixelColor(image.width() / 2, y).alpha() > 128);
-    QCOMPARE(image.pixelColor(image.width() / 4, y).alpha(), 0);
-    QCOMPARE(image.pixelColor(0, image.height() - 1).alpha(), 0);
-    const int singleLineHeight = tip->height();
-    action->setToolTip(action->toolTip());
-    QCOMPARE(visibleTip(), tip);
-    QEvent leave(QEvent::Leave);
-    QApplication::sendEvent(action, &leave);
-    QVERIFY(!visibleTip());
-
-    AppToolTip::showText(action, "Message", AppToolTip::Placement::Above);
-    QVERIFY(visibleTip());
-    QVERIFY(visibleTip()->geometry().bottom() < action->mapToGlobal(QPoint()).y());
-    AppToolTip::hideText();
-    QVERIFY(!visibleTip());
-
-    window.move(screen.bottomRight() - window.rect().bottomRight());
-    hover(action, action->rect().center());
-    tip = visibleTip();
-    QVERIFY(tip);
-    QVERIFY(screen.contains(tip->geometry()));
-    QVERIFY(tip->geometry().bottom() < action->mapToGlobal(QPoint()).y());
-    delete action;
-    QVERIFY(!visibleTip());
-
-    QListWidget list(&window);
-    list.setGeometry(window.rect());
-    auto* item = new QListWidgetItem("Preview", &list);
-    const auto text = QStringLiteral("<b>A & B</b>\n") + QString(300, 'x');
-    item->setToolTip(text);
-    list.show();
-    hover(list.viewport(), list.visualItemRect(item).center());
-    tip = visibleTip();
-    QVERIFY(tip);
-    QCOMPARE(tip->accessibleName(), text);
-    QVERIFY(tip->height() > singleLineHeight);
-    QVERIFY(screen.contains(tip->geometry()));
-    list.clear();
-    QVERIFY(!visibleTip());
-    hover(&window, window.rect().center());
-    QVERIFY(!visibleTip());
-    AppToolTip::showText(&window, "Message", AppToolTip::Placement::Center);
-    QVERIFY(visibleTip());
-    window.hide();
-    QVERIFY(!visibleTip());
   }
 
   void recordingControls() {
@@ -1750,7 +1574,7 @@ class MediaTests final : public QObject {
   void gifRoundTrip() {
     QTemporaryDir dir;
     const QString destination = dir.filePath("动图.gif");
-    MediaFiles::RecordingOutput output;
+    RecordingOutput output;
     QVERIFY(output.prepare(destination).isEmpty());
     {
       GifEncoder encoder(output.workingPath(), 160, 96, 10);
@@ -1772,7 +1596,7 @@ class MediaTests final : public QObject {
     // GIF stores the delay little-endian in hundredths of a second.
     QCOMPARE(int(uchar(gif.at(lastControl + 4))) + 256 * int(uchar(gif.at(lastControl + 5))), 10);
     const QString copy = dir.filePath("copy.gif");
-    QVERIFY(MediaFiles::copyOriginal(destination, copy).isEmpty());
+    QVERIFY(FileUtils::copyOriginal(destination, copy).isEmpty());
     QCOMPARE(readBytes(copy), readBytes(destination));
     QVERIFY(output.prepare(dir.filePath("broken.gif")).isEmpty());
     auto partial = readBytes(destination);
