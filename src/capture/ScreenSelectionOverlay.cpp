@@ -741,30 +741,28 @@ void ScreenSelectionOverlay::paintCanvas(QWidget* view, int index) {
     // clips it, so no artificial outline appears along the display seam.
     if (!surfaces_.isEmpty()) p.translate(-desktop_.tile(index).topLeft());
   }
+  const QColor selectionMask(0, 0, 0, 105);
+  const auto shadeOutside = [&](const QRect& area) {
+    QPainterPath shaded;
+    shaded.addRect(canvasRect());
+    shaded.addRect(area);
+    p.fillPath(shaded, selectionMask);
+  };
   if ((recording_ || starting_) && !options_.fullScreen) {
     // Keep the selected area transparent and its surrounding mask visible
     // throughout recording; only the resize affordances disappear.
-    QPainterPath shaded;
-    shaded.addRect(canvasRect());
-    shaded.addRect(selection_);
-    p.fillPath(shaded, QColor(0, 0, 0, 105));
+    shadeOutside(selection_);
     p.setPen(QPen(QColor("#5b73ff"), 2));
     p.drawRect(selection_.adjusted(1, 1, -1, -1));
   } else if (recording_ || starting_) {
     // Full-screen recording has no visible selection decoration.
   } else if (selection_.isEmpty() && !hoverRect_.isEmpty()) {
-    QPainterPath shaded;
-    shaded.addRect(canvasRect());
-    shaded.addRect(hoverRect_);
-    p.fillPath(shaded, QColor(5, 9, 20, 115));
+    shadeOutside(hoverRect_);
     p.setBrush(Qt::NoBrush);
     p.setPen(QPen(QColor("#6590ff"), 2));
     p.drawRect(hoverRect_.adjusted(1, 1, -1, -1));
   } else if (!selection_.isNull()) {
-    QPainterPath shaded;
-    shaded.addRect(canvasRect());
-    shaded.addRect(selection_);
-    p.fillPath(shaded, QColor(0, 0, 0, 105));
+    shadeOutside(selection_);
     // Use a 2px selection stroke. The control points are
     // deliberately smaller (10px diameter) than the previous 14px ones.
     p.setPen(QPen(QColor("#5b73ff"), 2));
@@ -779,7 +777,7 @@ void ScreenSelectionOverlay::paintCanvas(QWidget* view, int index) {
       p.drawEllipse(pt, 5, 5);
   } else {
     p.resetTransform();
-    p.fillRect(view->rect(), QColor(0, 0, 0, 105));
+    p.fillRect(view->rect(), selectionMask);
     QFont hintFont = font();
     hintFont.setPixelSize(15);
     p.setFont(hintFont);

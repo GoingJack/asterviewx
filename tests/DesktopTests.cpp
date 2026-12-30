@@ -3774,14 +3774,32 @@ class DesktopTests final : public QObject {
     surface.fill(Qt::white);
     ScreenSelectionOverlay overlay;
     overlay.beginScreenshot(screen, surface, false);
-    overlay.hoverRect_ = QRect(40, 40, 120, 80);
 
     // Render the overlay without the cursor-dependent magnifier.
     QImage preview(surface.size(), QImage::Format_RGB32);
-    overlay.render(&preview, {}, {}, QWidget::DrawWindowBackground);
+    const auto outsideColor = [&] {
+      overlay.render(&preview, {}, {}, QWidget::DrawWindowBackground);
+      return preview.pixelColor(20, 80);
+    };
+    const auto mask = outsideColor();
+    QVERIFY(mask.lightness() < 200);
+    const QRect area(40, 40, 120, 80);
+    overlay.hoverRect_ = area;
+    QCOMPARE(outsideColor(), mask);
     QCOMPARE(preview.pixelColor(100, 80), surface.pixelColor(100, 80));
     QCOMPARE(preview.pixelColor(41, 80), QColor("#6590ff"));
-    QVERIFY(preview.pixelColor(20, 80).lightness() < 200);
+
+    QTest::mousePress(&overlay, Qt::LeftButton, {}, area.topLeft());
+    QCOMPARE(outsideColor(), mask);
+    const auto end = area.bottomRight();
+    QMouseEvent move(QEvent::MouseMove, QPointF(end), QPointF(overlay.mapToGlobal(end)),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&overlay, &move);
+    QCOMPARE(overlay.selection(), area);
+    QCOMPARE(outsideColor(), mask);
+    QCOMPARE(preview.pixelColor(100, 80), surface.pixelColor(100, 80));
+    QTest::mouseRelease(&overlay, Qt::LeftButton, {}, end);
+    QCOMPARE(outsideColor(), mask);
   }
 
   void screenshotKeepsPlayerVisible() {
